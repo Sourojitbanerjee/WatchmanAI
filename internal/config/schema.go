@@ -1,0 +1,549 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config loads, defaults, validates, and hashes Watchman policies.
+package config
+
+import (
+	"sync/atomic"
+	"time"
+)
+
+// Operating modes for Watchman.
+const (
+	ModeStrict     = "strict"
+	ModeBalanced   = "balanced"
+	ModeAudit      = "audit"
+	ModePermissive = "permissive"
+)
+
+// Action constants for scanner and policy verdicts.
+const (
+	ActionBlock    = "block"
+	ActionRedirect = "redirect"
+	ActionWarn     = "warn"
+	ActionAsk      = "ask"
+	ActionStrip    = "strip"
+	ActionForward  = "forward"
+	ActionAllow    = "allow"
+	ActionDefer    = "defer"
+	ActionStepUp   = "step_up"
+	ActionRedact   = "redact"
+)
+
+// MCP response trust classes.
+const (
+	ResponseTrustUntrusted = "untrusted"
+	ResponseTrustReasoning = "reasoning"
+)
+
+// New-tool admission policies for MCP tool scanning.
+const (
+	NewToolAdmit    = "admit"
+	NewToolWithhold = "withhold"
+)
+
+// Severity constants for rules and event emission.
+const (
+	SeverityCritical = "critical"
+	SeverityHigh     = "high"
+	SeverityMedium   = "medium"
+	SeverityLow      = "low"
+	SeverityInfo     = "info"
+)
+
+// Confidence constants for rule bundles.
+const (
+	ConfidenceHigh   = "high"
+	ConfidenceMedium = "medium"
+	ConfidenceLow    = "low"
+)
+
+// Header scanning modes for request body inspection.
+const (
+	HeaderModeSensitive = "sensitive"
+	HeaderModeAll       = "all"
+)
+
+// Origin policy constants for WebSocket mediation.
+const (
+	OriginPolicyRewrite = "rewrite"
+	OriginPolicyForward = "forward"
+)
+
+// DLP checksum validator identifiers.
+const (
+	ValidatorLuhn  = "luhn"
+	ValidatorMod97 = "mod97"
+	ValidatorABA   = "aba"
+	ValidatorWIF   = "wif"
+	ValidatorDEA   = "dea"
+	ValidatorNPI   = "npi"
+)
+
+// Browser shield constants.
+const (
+	ShieldStrictnessStandard = "standard"
+	ShieldStrictnessStrict   = "strict"
+	ShieldOversizeScanHead   = "scan_head"
+	ShieldOversizeBlock      = "block"
+	ShieldOversizeAllow      = "allow"
+)
+
+// Airlock lockdown tiers.
+const (
+	AirlockTierNone = "none"
+	AirlockTierSoft = "soft"
+	AirlockTierHard = "hard"
+)
+
+// Operational defaults and environment variable names.
+const (
+	DefaultListen           = "127.0.0.1:8888"
+	DefaultUserAgent        = "Watchman Fetch/1.0"
+	DefaultLogFormat        = "json"
+	DefaultLogOutput        = "stdout"
+	DefaultLogLevel         = "info"
+	DefaultMaxURLLength     = 8000
+	DefaultMaxGap           = 3
+	DefaultCertTTL          = "24h"
+	DefaultSyslogTag        = "watchman"
+	HashDefaults            = "defaults"
+	WatchmanAgentHeader     = "X-Watchman-Agent"
+	EnvKillSwitchAPIToken   = "WATCHMAN_KILLSWITCH_API_TOKEN" //nolint:gosec // env var name, not a credential
+	MaxBestEffortHorizon    = 30 * 24 * time.Hour
+	MaxConfigFileBytes      = 16 * 1024 * 1024
+	MaxKillSwitchTokenBytes = 4096
+)
+
+// Warning is a non-fatal configuration diagnostic returned alongside ValidateWithWarnings.
+type Warning struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// Config is the top-level Watchman policy and runtime configuration.
+type Config struct {
+	Version             int                 `yaml:"version" json:"version"`
+	Mode                string              `yaml:"mode" json:"mode"`
+	Enforce             *bool               `yaml:"enforce" json:"enforce"`
+	ExplainBlocks       *bool               `yaml:"explain_blocks" json:"explain_blocks"`
+	APIAllowlist        []string            `yaml:"api_allowlist" json:"api_allowlist"`
+	TrustedDomains      []string            `yaml:"trusted_domains" json:"trusted_domains"`
+	Internal            []string            `yaml:"internal" json:"internal"`
+	Suppress            []SuppressEntry     `yaml:"suppress" json:"suppress"`
+	FetchProxy          FetchProxy          `yaml:"fetch_proxy" json:"fetch_proxy"`
+	ForwardProxy        ForwardProxy        `yaml:"forward_proxy" json:"forward_proxy"`
+	WebSocketProxy      WebSocketProxy      `yaml:"websocket_proxy" json:"websocket_proxy"`
+	TLSInterception     TLSInterception     `yaml:"tls_interception" json:"tls_interception"`
+	SSRF                SSRF                `yaml:"ssrf" json:"ssrf"`
+	DNS                 DNS                 `yaml:"dns" json:"dns"`
+	DLP                 DLP                 `yaml:"dlp" json:"dlp"`
+	CanaryTokens        CanaryTokens        `yaml:"canary_tokens" json:"canary_tokens"`
+	SeedPhraseDetection SeedPhraseDetection `yaml:"seed_phrase_detection" json:"seed_phrase_detection"`
+	RequestBodyScanning RequestBodyScanning `yaml:"request_body_scanning" json:"request_body_scanning"`
+	ResponseScanning    ResponseScanning    `yaml:"response_scanning" json:"response_scanning"`
+	Rules               Rules               `yaml:"rules" json:"rules"`
+	MCPInputScanning    MCPInputScanning    `yaml:"mcp_input_scanning" json:"mcp_input_scanning"`
+	MCPToolScanning     MCPToolScanning     `yaml:"mcp_tool_scanning" json:"mcp_tool_scanning"`
+	MCPToolPolicy       MCPToolPolicy       `yaml:"mcp_tool_policy" json:"mcp_tool_policy"`
+	MCPSessionBinding   MCPSessionBinding   `yaml:"mcp_session_binding" json:"mcp_session_binding"`
+	ToolChainDetection  ToolChainDetection  `yaml:"tool_chain_detection" json:"tool_chain_detection"`
+	A2AScanning         A2AScanning         `yaml:"a2a_scanning" json:"a2a_scanning"`
+	BrowserShield       BrowserShield       `yaml:"browser_shield" json:"browser_shield"`
+	MediaPolicy         MediaPolicy         `yaml:"media_policy" json:"media_policy"`
+	KillSwitch          KillSwitch          `yaml:"kill_switch" json:"kill_switch"`
+	AdaptiveEnforcement AdaptiveEnforcement `yaml:"adaptive_enforcement" json:"adaptive_enforcement"`
+	SessionProfiling    SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
+	Airlock             Airlock             `yaml:"airlock" json:"airlock"`
+	Sandbox             Sandbox             `yaml:"sandbox" json:"sandbox"`
+	FileSentry          FileSentry          `yaml:"file_sentry" json:"file_sentry"`
+	FlightRecorder      FlightRecorder      `yaml:"flight_recorder" json:"flight_recorder"`
+	Logging             LoggingConfig       `yaml:"logging" json:"-"`
+	MetricsListen       string              `yaml:"metrics_listen" json:"-"`
+	Emit                EmitConfig          `yaml:"emit" json:"-"`
+	HealthWatchdog      HealthWatchdog      `yaml:"health_watchdog" json:"-"`
+
+	rawBytes                   []byte        `yaml:"-" json:"-"`
+	runtimeConfigDir           string        `yaml:"-" json:"-"`
+	canonicalHashCache         *atomic.Value `yaml:"-" json:"-"`
+	resolvedKillSwitchAPIToken string        `yaml:"-" json:"-"`
+	killSwitchTokenResolved    bool          `yaml:"-" json:"-"`
+}
+
+// SuppressEntry suppresses a specific rule match on a specific path/URL pattern.
+type SuppressEntry struct {
+	Rule   string `yaml:"rule" json:"rule"`
+	Path   string `yaml:"path" json:"path"`
+	Reason string `yaml:"reason,omitempty" json:"reason,omitempty"`
+}
+
+// FetchProxy configures the /fetch mediation endpoint and shared URL scanner defaults.
+type FetchProxy struct {
+	Listen         string     `yaml:"listen" json:"-"`
+	TimeoutSeconds int        `yaml:"timeout_seconds" json:"timeout_seconds"`
+	MaxResponseMB  int        `yaml:"max_response_mb" json:"max_response_mb"`
+	UserAgent      string     `yaml:"user_agent" json:"user_agent"`
+	Monitoring     Monitoring `yaml:"monitoring" json:"monitoring"`
+}
+
+// Monitoring configures URL-level detection thresholds, blocklists, and exclusions.
+type Monitoring struct {
+	MaxURLLength               int                    `yaml:"max_url_length" json:"max_url_length"`
+	EntropyThreshold           float64                `yaml:"entropy_threshold" json:"entropy_threshold"`
+	SubdomainEntropyThreshold  float64                `yaml:"subdomain_entropy_threshold" json:"subdomain_entropy_threshold"`
+	MaxReqPerMinute            int                    `yaml:"max_requests_per_minute" json:"max_requests_per_minute"`
+	Blocklist                  []string               `yaml:"blocklist" json:"blocklist"`
+	SubdomainEntropyExclusions []string               `yaml:"subdomain_entropy_exclusions" json:"subdomain_entropy_exclusions"`
+	PathEntropyExclusions      []PathEntropyExclusion `yaml:"path_entropy_exclusions" json:"path_entropy_exclusions"`
+	ScanNestedURLs             *bool                  `yaml:"scan_nested_urls" json:"scan_nested_urls"`
+}
+
+// PathEntropyExclusion exempts a specific host+prefix route from URL path entropy alerts.
+type PathEntropyExclusion struct {
+	Host       string `yaml:"host" json:"host"`
+	PathPrefix string `yaml:"path_prefix" json:"path_prefix"`
+	Reason     string `yaml:"reason,omitempty" json:"reason,omitempty"`
+}
+
+// ForwardProxy configures HTTP proxy and CONNECT tunnel handling.
+type ForwardProxy struct {
+	Enabled            bool   `yaml:"enabled" json:"enabled"`
+	Listen             string `yaml:"listen" json:"-"`
+	MaxTunnelSeconds   int    `yaml:"max_tunnel_seconds" json:"max_tunnel_seconds"`
+	IdleTimeoutSeconds int    `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
+	SNIVerification    *bool  `yaml:"sni_verification" json:"sni_verification"`
+	SNIRequireTLS      bool   `yaml:"sni_require_tls" json:"sni_require_tls"`
+}
+
+// WebSocketProxy configures bidirectional WebSocket mediation.
+type WebSocketProxy struct {
+	Enabled                  bool     `yaml:"enabled" json:"enabled"`
+	MaxMessageBytes          int      `yaml:"max_message_bytes" json:"max_message_bytes"`
+	MaxConcurrentConnections int      `yaml:"max_concurrent_connections" json:"max_concurrent_connections"`
+	ScanTextFrames           *bool    `yaml:"scan_text_frames" json:"scan_text_frames"`
+	AllowBinaryFrames        bool     `yaml:"allow_binary_frames" json:"allow_binary_frames"`
+	ForwardCookies           bool     `yaml:"forward_cookies" json:"forward_cookies"`
+	StripCompression         *bool    `yaml:"strip_compression" json:"strip_compression"`
+	MaxConnectionSeconds     int      `yaml:"max_connection_seconds" json:"max_connection_seconds"`
+	IdleTimeoutSeconds       int      `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
+	OriginPolicy             string   `yaml:"origin_policy" json:"origin_policy"`
+	ContentEntropyExclusions []string `yaml:"content_entropy_exclusions" json:"content_entropy_exclusions"`
+}
+
+// TLSInterception configures optional local-CA MITM inspection.
+type TLSInterception struct {
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	CACertPath         string   `yaml:"ca_cert_path" json:"-"`
+	CAKeyPath          string   `yaml:"ca_key_path" json:"-"`
+	PassthroughDomains []string `yaml:"passthrough_domains" json:"passthrough_domains"`
+	CertTTL            string   `yaml:"cert_ttl" json:"cert_ttl"`
+	CertCacheSize      int      `yaml:"cert_cache_size" json:"cert_cache_size"`
+	MaxResponseBytes   int64    `yaml:"max_response_bytes" json:"max_response_bytes"`
+}
+
+// SSRF configures destination IP and metadata protection.
+type SSRF struct {
+	AllowPrivateIPs   bool  `yaml:"allow_private_ips" json:"allow_private_ips"`
+	BlockMetadata     *bool `yaml:"block_metadata" json:"block_metadata"`
+	DNSTimeoutSeconds int   `yaml:"dns_timeout_seconds" json:"dns_timeout_seconds"`
+	FailClosed        *bool `yaml:"fail_closed" json:"fail_closed"`
+}
+
+// DNS configures upstream resolution controls for SSRF defense.
+type DNS struct {
+	Servers        []string `yaml:"servers" json:"servers"`
+	TimeoutSeconds int      `yaml:"timeout_seconds" json:"timeout_seconds"`
+	MaxIPsPerHost  int      `yaml:"max_ips_per_host" json:"max_ips_per_host"`
+}
+
+// DLP configures credential and secret leak detection.
+type DLP struct {
+	Enabled         *bool        `yaml:"enabled" json:"enabled"`
+	ScanEnv         bool         `yaml:"scan_env" json:"scan_env"`
+	SecretsFile     string       `yaml:"secrets_file" json:"-"`
+	IncludeDefaults *bool        `yaml:"include_defaults" json:"include_defaults"`
+	CardBareAction  string       `yaml:"card_bare_action" json:"card_bare_action"`
+	Patterns        []DLPPattern `yaml:"patterns" json:"patterns"`
+}
+
+// DLPPattern defines a custom or built-in secret detector.
+type DLPPattern struct {
+	Name      string `yaml:"name" json:"name"`
+	Regex     string `yaml:"regex" json:"regex"`
+	Severity  string `yaml:"severity" json:"severity"`
+	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
+	Validator string `yaml:"validator,omitempty" json:"validator,omitempty"`
+}
+
+// CanaryTokens configures tripwire decoy tokens.
+type CanaryTokens struct {
+	Enabled bool     `yaml:"enabled" json:"enabled"`
+	Tokens  []string `yaml:"tokens" json:"-"`
+}
+
+// SeedPhraseDetection configures BIP-39 mnemonic detection.
+type SeedPhraseDetection struct {
+	Enabled        *bool `yaml:"enabled" json:"enabled"`
+	MinWords       int   `yaml:"min_words" json:"min_words"`
+	VerifyChecksum *bool `yaml:"verify_checksum" json:"verify_checksum"`
+}
+
+// RequestBodyScanning configures outbound HTTP request header and body DLP/entropy scanning.
+type RequestBodyScanning struct {
+	Enabled                  bool     `yaml:"enabled" json:"enabled"`
+	Action                   string   `yaml:"action" json:"action"`
+	MaxBodyBytes             int64    `yaml:"max_body_bytes" json:"max_body_bytes"`
+	ScanHeaders              bool     `yaml:"scan_headers" json:"scan_headers"`
+	HeaderMode               string   `yaml:"header_mode" json:"header_mode"`
+	SensitiveHeaders         []string `yaml:"sensitive_headers" json:"sensitive_headers"`
+	ContentEntropyEnabled    bool     `yaml:"content_entropy_enabled" json:"content_entropy_enabled"`
+	ContentEntropyAction     string   `yaml:"content_entropy_action" json:"content_entropy_action"`
+	ContentEntropyThreshold  float64  `yaml:"content_entropy_threshold" json:"content_entropy_threshold"`
+	ContentEntropyMinLength  int      `yaml:"content_entropy_min_length" json:"content_entropy_min_length"`
+	ContentEntropyExclusions []string `yaml:"content_entropy_exclusions" json:"content_entropy_exclusions"`
+}
+
+// ResponseScanning configures prompt injection scanning on inbound content.
+type ResponseScanning struct {
+	Enabled      bool                  `yaml:"enabled" json:"enabled"`
+	Action       string                `yaml:"action" json:"action"`
+	MaxScanBytes int64                 `yaml:"max_scan_bytes" json:"max_scan_bytes"`
+	Patterns     []ResponseScanPattern `yaml:"patterns" json:"patterns"`
+}
+
+// ResponseScanPattern defines a prompt-injection detection pattern.
+type ResponseScanPattern struct {
+	Name   string `yaml:"name" json:"name"`
+	Regex  string `yaml:"regex" json:"regex"`
+	Action string `yaml:"action,omitempty" json:"action,omitempty"`
+}
+
+// Rules configures external signed rule bundle loading.
+type Rules struct {
+	RulesDir                   string       `yaml:"rules_dir" json:"-"`
+	MinConfidence              string       `yaml:"min_confidence" json:"min_confidence"`
+	IncludeExperimental        bool         `yaml:"include_experimental" json:"include_experimental"`
+	AllowDegraded              bool         `yaml:"allow_degraded" json:"allow_degraded"`
+	TrustEmbeddedKeys          bool         `yaml:"trust_embedded_keys" json:"trust_embedded_keys"`
+	AllowUnversionedBundleLoad bool         `yaml:"allow_unversioned_bundle_load" json:"allow_unversioned_bundle_load"`
+	Disabled                   []string     `yaml:"disabled" json:"disabled"`
+	TrustedKeys                []TrustedKey `yaml:"trusted_keys" json:"trusted_keys"`
+}
+
+// TrustedKey identifies an Ed25519 public key trusted to verify rule bundles.
+type TrustedKey struct {
+	Name      string `yaml:"name" json:"name"`
+	PublicKey string `yaml:"public_key" json:"public_key"`
+	Tier      string `yaml:"tier,omitempty" json:"tier,omitempty"`
+}
+
+// MCPInputScanning configures outbound MCP request argument scanning.
+type MCPInputScanning struct {
+	Enabled      bool   `yaml:"enabled" json:"enabled"`
+	Action       string `yaml:"action" json:"action"`
+	OnParseError string `yaml:"on_parse_error" json:"on_parse_error"`
+}
+
+// MCPToolScanning configures MCP tool listing and response inspection.
+type MCPToolScanning struct {
+	Enabled          bool   `yaml:"enabled" json:"enabled"`
+	Action           string `yaml:"action" json:"action"`
+	NewToolAdmission string `yaml:"new_tool_admission" json:"new_tool_admission"`
+	DetectDrift      bool   `yaml:"detect_drift" json:"detect_drift"`
+}
+
+// MCPToolPolicy configures allow/deny/ask rules per MCP tool.
+type MCPToolPolicy struct {
+	Enabled       bool             `yaml:"enabled" json:"enabled"`
+	DefaultAction string           `yaml:"default_action" json:"default_action"`
+	QuarantineDir string           `yaml:"quarantine_dir" json:"-"`
+	Rules         []ToolPolicyRule `yaml:"rules" json:"rules"`
+}
+
+// ToolPolicyRule defines a single MCP tool policy match.
+type ToolPolicyRule struct {
+	Tool   string `yaml:"tool" json:"tool"`
+	Action string `yaml:"action" json:"action"`
+	Reason string `yaml:"reason,omitempty" json:"reason,omitempty"`
+}
+
+// MCPSessionBinding binds MCP sessions to caller identities and limits.
+type MCPSessionBinding struct {
+	Enabled     bool `yaml:"enabled" json:"enabled"`
+	MaxSessions int  `yaml:"max_sessions" json:"max_sessions"`
+}
+
+// ToolChainDetection configures multi-step tool sequence anomaly detection.
+type ToolChainDetection struct {
+	Enabled  bool           `yaml:"enabled" json:"enabled"`
+	Action   string         `yaml:"action" json:"action"`
+	MaxGap   int            `yaml:"max_gap" json:"max_gap"`
+	Patterns []ChainPattern `yaml:"patterns" json:"patterns"`
+}
+
+// ChainPattern defines a forbidden or high-risk sequence of tool invocations.
+type ChainPattern struct {
+	Name     string   `yaml:"name" json:"name"`
+	Sequence []string `yaml:"sequence" json:"sequence"`
+	Severity string   `yaml:"severity" json:"severity"`
+	Action   string   `yaml:"action,omitempty" json:"action,omitempty"`
+}
+
+// A2AScanning configures Agent-to-Agent protocol inspection.
+type A2AScanning struct {
+	Enabled         bool   `yaml:"enabled" json:"enabled"`
+	Action          string `yaml:"action" json:"action"`
+	ScanAgentCards  bool   `yaml:"scan_agent_cards" json:"scan_agent_cards"`
+	DetectCardDrift bool   `yaml:"detect_card_drift" json:"detect_card_drift"`
+}
+
+// BrowserShield configures HTML/browser response sanitization.
+type BrowserShield struct {
+	Enabled               bool     `yaml:"enabled" json:"enabled"`
+	Strictness            string   `yaml:"strictness" json:"strictness"`
+	MaxShieldBytes        int64    `yaml:"max_shield_bytes" json:"max_shield_bytes"`
+	OversizeAction        string   `yaml:"oversize_action" json:"oversize_action"`
+	StripExtensionProbing bool     `yaml:"strip_extension_probing" json:"strip_extension_probing"`
+	StripHiddenTraps      bool     `yaml:"strip_hidden_traps" json:"strip_hidden_traps"`
+	StripTrackingPixels   bool     `yaml:"strip_tracking_pixels" json:"strip_tracking_pixels"`
+	ExemptDomains         []string `yaml:"exempt_domains" json:"exempt_domains"`
+}
+
+// MediaPolicy configures multimodal media stripping and limits.
+type MediaPolicy struct {
+	Enabled         *bool    `yaml:"enabled" json:"enabled"`
+	StripAudioVideo *bool    `yaml:"strip_audio_video" json:"strip_audio_video"`
+	StripMetadata   *bool    `yaml:"strip_metadata" json:"strip_metadata"`
+	AllowedTypes    []string `yaml:"allowed_types" json:"allowed_types"`
+	MaxBytes        int64    `yaml:"max_bytes" json:"max_bytes"`
+}
+
+// KillSwitch configures emergency deny-all controls.
+type KillSwitch struct {
+	Enabled        bool     `yaml:"enabled" json:"enabled"`
+	Listen         string   `yaml:"listen" json:"-"`
+	SentinelFile   string   `yaml:"sentinel_file" json:"-"`
+	APIToken       string   `yaml:"api_token" json:"-"`
+	APITokenFile   string   `yaml:"api_token_file" json:"-"`
+	Message        string   `yaml:"message" json:"message"`
+	HealthExempt   *bool    `yaml:"health_exempt" json:"health_exempt"`
+	MetricsExempt  *bool    `yaml:"metrics_exempt" json:"metrics_exempt"`
+	APIExempt      *bool    `yaml:"api_exempt" json:"api_exempt"`
+	AllowlistCIDRs []string `yaml:"allowlist_cidrs" json:"allowlist_cidrs"`
+}
+
+// AdaptiveEnforcement configures automatic session escalation/de-escalation.
+type AdaptiveEnforcement struct {
+	Enabled                   bool `yaml:"enabled" json:"enabled"`
+	LevelDurationSeconds      int  `yaml:"level_duration_seconds" json:"level_duration_seconds"`
+	DeescalationCheckSeconds  int  `yaml:"deescalation_check_seconds" json:"deescalation_check_seconds"`
+	CooperativeToolDownweight bool `yaml:"cooperative_tool_downweight" json:"cooperative_tool_downweight"`
+}
+
+// SessionProfiling configures per-session behavioral burst thresholds.
+type SessionProfiling struct {
+	Enabled                bool   `yaml:"enabled" json:"enabled"`
+	AnomalyAction          string `yaml:"anomaly_action" json:"anomaly_action"`
+	DomainBurst            int    `yaml:"domain_burst" json:"domain_burst"`
+	WindowMinutes          int    `yaml:"window_minutes" json:"window_minutes"`
+	MaxSessions            int    `yaml:"max_sessions" json:"max_sessions"`
+	SessionTTLMinutes      int    `yaml:"session_ttl_minutes" json:"session_ttl_minutes"`
+	CleanupIntervalSeconds int    `yaml:"cleanup_interval_seconds" json:"cleanup_interval_seconds"`
+}
+
+// Airlock configures automatic session lockdown tiers.
+type Airlock struct {
+	Enabled  bool            `yaml:"enabled" json:"enabled"`
+	Triggers AirlockTriggers `yaml:"triggers" json:"triggers"`
+	Timers   AirlockTimers   `yaml:"timers" json:"timers"`
+}
+
+// AirlockTriggers maps severity levels to airlock lockdown tiers.
+type AirlockTriggers struct {
+	OnElevated string `yaml:"on_elevated" json:"on_elevated"`
+	OnHigh     string `yaml:"on_high" json:"on_high"`
+	OnCritical string `yaml:"on_critical" json:"on_critical"`
+}
+
+// AirlockTimers configures lockdown durations.
+type AirlockTimers struct {
+	SoftMinutes  int `yaml:"soft_minutes" json:"soft_minutes"`
+	HardMinutes  int `yaml:"hard_minutes" json:"hard_minutes"`
+	DrainMinutes int `yaml:"drain_minutes" json:"drain_minutes"`
+}
+
+// Sandbox configures OS-level child process containment.
+type Sandbox struct {
+	Enabled          bool   `yaml:"enabled" json:"enabled"`
+	Strict           bool   `yaml:"strict" json:"strict"`
+	BestEffort       bool   `yaml:"best_effort" json:"best_effort"`
+	BestEffortReason string `yaml:"best_effort_reason" json:"-"`
+	BestEffortExpiry string `yaml:"best_effort_expiry" json:"-"`
+}
+
+// FileSentry configures filesystem write monitoring for agent subprocesses.
+type FileSentry struct {
+	Enabled        bool     `yaml:"enabled" json:"enabled"`
+	BestEffort     bool     `yaml:"best_effort" json:"best_effort"`
+	WatchPaths     []string `yaml:"watch_paths" json:"-"`
+	ScanContent    *bool    `yaml:"scan_content" json:"scan_content"`
+	IgnorePatterns []string `yaml:"ignore_patterns" json:"ignore_patterns"`
+	Action         string   `yaml:"action" json:"action"`
+	MaxFileBytes   int64    `yaml:"max_file_bytes" json:"max_file_bytes"`
+}
+
+// FlightRecorder configures signed, hash-chained security action receipts.
+type FlightRecorder struct {
+	Enabled            bool   `yaml:"enabled" json:"enabled"`
+	Dir                string `yaml:"dir" json:"-"`
+	SigningKeyPath     string `yaml:"signing_key_path" json:"-"`
+	RequireReceipts    bool   `yaml:"require_receipts" json:"require_receipts"`
+	CheckpointInterval int    `yaml:"checkpoint_interval" json:"checkpoint_interval"`
+	Redact             *bool  `yaml:"redact" json:"redact"`
+	SignCheckpoints    *bool  `yaml:"sign_checkpoints" json:"sign_checkpoints"`
+	MaxEntriesPerFile  int    `yaml:"max_entries_per_file" json:"max_entries_per_file"`
+}
+
+// LoggingConfig configures structured runtime and audit logging.
+type LoggingConfig struct {
+	Format         string `yaml:"format"`
+	Output         string `yaml:"output"`
+	File           string `yaml:"file"`
+	Level          string `yaml:"level"`
+	IncludeAllowed bool   `yaml:"include_allowed"`
+	IncludeBlocked bool   `yaml:"include_blocked"`
+}
+
+// EmitConfig configures asynchronous audit event sinks.
+type EmitConfig struct {
+	Webhook WebhookConfig `yaml:"webhook"`
+	Syslog  SyslogConfig  `yaml:"syslog"`
+	OTLP    OTLPConfig    `yaml:"otlp"`
+}
+
+// WebhookConfig configures HTTP webhook event emission.
+type WebhookConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	URL     string `yaml:"url"`
+}
+
+// SyslogConfig configures syslog event emission.
+type SyslogConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Network string `yaml:"network"`
+	Address string `yaml:"address"`
+	Tag     string `yaml:"tag"`
+}
+
+// OTLPConfig configures OpenTelemetry log/event export.
+type OTLPConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Endpoint string `yaml:"endpoint"`
+}
+
+// HealthWatchdog configures internal runtime health monitoring.
+type HealthWatchdog struct {
+	Enabled         bool `yaml:"enabled"`
+	IntervalSeconds int  `yaml:"interval_seconds"`
+}

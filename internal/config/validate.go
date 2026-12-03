@@ -1,0 +1,518 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Validate checks cfg for structural, syntactic, and security errors.
+func (c *Config) Validate() error {
+	_, err := c.ValidateWithWarnings()
+	return err
+}
+
+// ValidateWithWarnings checks cfg for errors and returns non-fatal operator
+// advisories alongside any error.
+func (c *Config) ValidateWithWarnings() ([]Warning, error) {
+	if c == nil {
+		return nil, fmt.Errorf("config must not be nil")
+	}
+
+	var warnings []Warning
+
+	if err := c.validateFiniteNumbers(); err != nil {
+		return warnings, err
+	}
+	if c.Version != 1 {
+		return warnings, fmt.Errorf("unsupported config version %d (expected 1)", c.Version)
+	}
+	if err := c.validateMode(); err != nil {
+		return warnings, err
+	}
+	if c.Mode == ModeAudit && c.EnforceEnabled() {
+		warnings = append(warnings, Warning{
+			Field:   "mode",
+			Message: "mode is audit while enforce is true; ordinary policy findings will still block unless enforce: false is set",
+		})
+	}
+	if err := c.validateHostsAndCIDRs(&warnings); err != nil {
+		return warnings, err
+	}
+	if err := c.validateProxies(); err != nil {
+		return warnings, err
+	}
+	if err := c.validateDetection(&warnings); err != nil {
+		return warnings, err
+	}
+	if err := c.validateMCP(); err != nil {
+		return warnings, err
+	}
+	if err := c.validateEnforcement(); err != nil {
+		return warnings, err
+	}
+	if err := c.validateOperations(); err != nil {
+		return warnings, err
+	}
+
+	return warnings, nil
+}
+
+func (c *Config) validateMode() error {
+	switch c.Mode {
+	case ModeStrict, ModeBalanced, ModeAudit, ModePermissive:
+		return nil
+	default:
+		return fmt.Errorf("invalid mode %q (allowed: strict, balanced, audit, permissive)", c.Mode)
+	}
+}
+
+func (c *Config) validateHostsAndCIDRs(warnings *[]Warning) error {
+	for i, cidr := range c.Internal {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return fmt.Errorf("internal[%d] %q: invalid CIDR: %w", i, cidr, err)
+		}
+	}
+	for i, cidr := range c.KillSwitch.AllowlistCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return fmt.Errorf("kill_switch.allowlist_cidrs[%d] %q: invalid CIDR: %w", i, cidr, err)
+		}
+	}
+
+	highRiskExfil := map[string]bool{
+		"api.telegram.org": true,
+		"discord.com":      true,
+		"discordapp.com":   true,
+		"hooks.slack.com":  true,
+		"pastebin.com":     true,
+		"transfer.sh":      true,
+	}
+
+	for i, pat := range c.APIAllowlist {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("api_allowlist[%d]: %w", i, err)
+		}
+		norm := strings.ToLower(strings.TrimPrefix(pat, "*."))
+		if highRiskExfil[norm] {
+			*warnings = append(*warnings, Warning{
+				Field:   "api_allowlist",
+				Message: fmt.Sprintf("%q is a common data-exfiltration destination; ensure this exception is intentional", pat),
+			})
+		}
+	}
+
+	for i, pat := range c.TrustedDomains {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("trusted_domains[%d]: %w", i, err)
+		}
+		if strings.HasPrefix(pat, "*.") {
+			*warnings = append(*warnings, Warning{
+				Field:   "trusted_domains",
+				Message: fmt.Sprintf("wildcard trusted domain %q exempts all subdomains from private-IP SSRF checks", pat),
+			})
+		}
+	}
+
+	for i, pat := range c.FetchProxy.Monitoring.Blocklist {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("fetch_proxy.monitoring.blocklist[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+func validateHostPattern(pat string) error {
+	if pat == "" || strings.TrimSpace(pat) != pat || strings.ContainsAny(pat, " \t\r\n/\\") {
+		return fmt.Errorf("invalid host pattern %q", pat)
+	}
+	if strings.Contains(pat, "://") {
+		return fmt.Errorf("host pattern %q must not contain URL scheme", pat)
+	}
+	if pat == "*" || pat == "*.*" {
+		return fmt.Errorf("overly broad wildcard host pattern %q is not allowed", pat)
+	}
+	if strings.Count(pat, "*") > 1 || (strings.Contains(pat, "*") && !strings.HasPrefix(pat, "*.")) {
+		return fmt.Errorf("wildcard host pattern %q may only start with '*.'", pat)
+	}
+	return nil
+}
+
+func (c *Config) validateProxies() error {
+	if err := validateListenAddr(c.FetchProxy.Listen, "fetch_proxy.listen", true); err != nil {
+		return err
+	}
+	if c.FetchProxy.TimeoutSeconds <= 0 {
+		return fmt.Errorf("fetch_proxy.timeout_seconds must be positive")
+	}
+	if c.FetchProxy.MaxResponseMB <= 0 {
+		return fmt.Errorf("fetch_proxy.max_response_mb must be positive")
+	}
+	m := c.FetchProxy.Monitoring
+	if m.MaxURLLength <= 0 {
+		return fmt.Errorf("fetch_proxy.monitoring.max_url_length must be positive")
+	}
+	if m.EntropyThreshold <= 0 || m.EntropyThreshold > 8 {
+		return fmt.Errorf("fetch_proxy.monitoring.entropy_threshold must be in (0, 8]")
+	}
+	if m.SubdomainEntropyThreshold <= 0 || m.SubdomainEntropyThreshold > 8 {
+		return fmt.Errorf("fetch_proxy.monitoring.subdomain_entropy_threshold must be in (0, 8]")
+	}
+	if m.MaxReqPerMinute < 0 {
+		return fmt.Errorf("fetch_proxy.monitoring.max_requests_per_minute must not be negative")
+	}
+	for i, ex := range m.PathEntropyExclusions {
+		if strings.TrimSpace(ex.Host) == "" || strings.TrimSpace(ex.PathPrefix) == "" {
+			return fmt.Errorf("fetch_proxy.monitoring.path_entropy_exclusions[%d] requires host and path_prefix", i)
+		}
+	}
+
+	if err := validateListenAddr(c.ForwardProxy.Listen, "forward_proxy.listen", false); err != nil {
+		return err
+	}
+	if c.ForwardProxy.MaxTunnelSeconds <= 0 || c.ForwardProxy.IdleTimeoutSeconds <= 0 {
+		return fmt.Errorf("forward_proxy timeouts must be positive")
+	}
+
+	if c.WebSocketProxy.MaxMessageBytes <= 0 || c.WebSocketProxy.MaxConcurrentConnections <= 0 ||
+		c.WebSocketProxy.MaxConnectionSeconds <= 0 || c.WebSocketProxy.IdleTimeoutSeconds <= 0 {
+		return fmt.Errorf("websocket_proxy limits and timeouts must be positive")
+	}
+	switch c.WebSocketProxy.OriginPolicy {
+	case OriginPolicyRewrite, OriginPolicyForward:
+	default:
+		return fmt.Errorf("websocket_proxy.origin_policy %q must be %q or %q", c.WebSocketProxy.OriginPolicy, OriginPolicyRewrite, OriginPolicyForward)
+	}
+
+	if c.TLSInterception.Enabled {
+		if c.TLSInterception.CACertPath == "" || c.TLSInterception.CAKeyPath == "" {
+			return fmt.Errorf("tls_interception.ca_cert_path and ca_key_path are required when tls_interception.enabled is true")
+		}
+	}
+	if ttl, err := time.ParseDuration(c.TLSInterception.CertTTL); err != nil || ttl <= 0 {
+		return fmt.Errorf("tls_interception.cert_ttl %q must be a positive duration", c.TLSInterception.CertTTL)
+	}
+	if c.TLSInterception.CertCacheSize <= 0 || c.TLSInterception.MaxResponseBytes <= 0 {
+		return fmt.Errorf("tls_interception.cert_cache_size and max_response_bytes must be positive")
+	}
+
+	if c.SSRF.DNSTimeoutSeconds <= 0 || c.DNS.TimeoutSeconds <= 0 || c.DNS.MaxIPsPerHost <= 0 {
+		return fmt.Errorf("ssrf/dns timeouts and max_ips_per_host must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateDetection(warnings *[]Warning) error {
+	if !isAllowedAction(c.DLP.CardBareAction, ActionBlock, ActionWarn, ActionAllow) {
+		return fmt.Errorf("dlp.card_bare_action %q must be block, warn, or allow", c.DLP.CardBareAction)
+	}
+	for i, p := range c.DLP.Patterns {
+		if strings.TrimSpace(p.Name) == "" {
+			return fmt.Errorf("dlp.patterns[%d].name must not be empty", i)
+		}
+		if p.Regex == "" {
+			return fmt.Errorf("dlp.patterns[%d].regex must not be empty", i)
+		}
+		if _, err := regexp.Compile(p.Regex); err != nil {
+			return fmt.Errorf("dlp.patterns[%d] (%s): invalid regex: %w", i, p.Name, err)
+		}
+		if p.Severity != "" && !isAllowedSeverity(p.Severity) {
+			return fmt.Errorf("dlp.patterns[%d] (%s): invalid severity %q", i, p.Name, p.Severity)
+		}
+		if p.Action != "" && !isAllowedAction(p.Action, ActionBlock, ActionWarn, ActionRedact, ActionAllow) {
+			return fmt.Errorf("dlp.patterns[%d] (%s): invalid action %q", i, p.Name, p.Action)
+		}
+		if p.Validator != "" && !isAllowedValidator(p.Validator) {
+			return fmt.Errorf("dlp.patterns[%d] (%s): invalid validator %q", i, p.Name, p.Validator)
+		}
+	}
+
+	if c.SeedPhraseDetection.MinWords < 12 {
+		return fmt.Errorf("seed_phrase_detection.min_words must be at least 12")
+	}
+
+	if !isAllowedAction(c.RequestBodyScanning.Action, ActionBlock, ActionWarn, ActionRedact, ActionAllow) {
+		return fmt.Errorf("request_body_scanning.action %q is invalid", c.RequestBodyScanning.Action)
+	}
+	if c.RequestBodyScanning.MaxBodyBytes <= 0 {
+		return fmt.Errorf("request_body_scanning.max_body_bytes must be positive")
+	}
+	if c.RequestBodyScanning.HeaderMode != HeaderModeSensitive && c.RequestBodyScanning.HeaderMode != HeaderModeAll {
+		return fmt.Errorf("request_body_scanning.header_mode %q must be sensitive or all", c.RequestBodyScanning.HeaderMode)
+	}
+	if !isAllowedAction(c.RequestBodyScanning.ContentEntropyAction, ActionBlock, ActionWarn, ActionAllow) {
+		return fmt.Errorf("request_body_scanning.content_entropy_action %q is invalid", c.RequestBodyScanning.ContentEntropyAction)
+	}
+	if c.RequestBodyScanning.ContentEntropyThreshold <= 0 || c.RequestBodyScanning.ContentEntropyThreshold > 8 {
+		return fmt.Errorf("request_body_scanning.content_entropy_threshold must be in (0, 8]")
+	}
+	if c.RequestBodyScanning.ContentEntropyMinLength <= 0 {
+		return fmt.Errorf("request_body_scanning.content_entropy_min_length must be positive")
+	}
+
+	if !isAllowedAction(c.ResponseScanning.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
+		return fmt.Errorf("response_scanning.action %q is invalid", c.ResponseScanning.Action)
+	}
+	if c.ResponseScanning.MaxScanBytes <= 0 {
+		return fmt.Errorf("response_scanning.max_scan_bytes must be positive")
+	}
+	for i, p := range c.ResponseScanning.Patterns {
+		if strings.TrimSpace(p.Name) == "" || p.Regex == "" {
+			return fmt.Errorf("response_scanning.patterns[%d] requires name and regex", i)
+		}
+		if _, err := regexp.Compile(p.Regex); err != nil {
+			return fmt.Errorf("response_scanning.patterns[%d] (%s): invalid regex: %w", i, p.Name, err)
+		}
+		if p.Action != "" && !isAllowedAction(p.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
+			return fmt.Errorf("response_scanning.patterns[%d] (%s): invalid action %q", i, p.Name, p.Action)
+		}
+	}
+
+	for i, s := range c.Suppress {
+		if strings.TrimSpace(s.Rule) == "" || strings.TrimSpace(s.Path) == "" {
+			return fmt.Errorf("suppress[%d] requires both rule and path", i)
+		}
+	}
+
+	switch c.Rules.MinConfidence {
+	case ConfidenceHigh, ConfidenceMedium, ConfidenceLow:
+	default:
+		return fmt.Errorf("rules.min_confidence %q must be high, medium, or low", c.Rules.MinConfidence)
+	}
+	for i, k := range c.Rules.TrustedKeys {
+		if strings.TrimSpace(k.Name) == "" {
+			return fmt.Errorf("rules.trusted_keys[%d].name must not be empty", i)
+		}
+		if !isLowerHexLen(k.PublicKey, 64) {
+			return fmt.Errorf("rules.trusted_keys[%d] (%s): public_key must be 64 lowercase hex characters", i, k.Name)
+		}
+	}
+
+	if c.DLP.Enabled != nil && !*c.DLP.Enabled {
+		*warnings = append(*warnings, Warning{
+			Field:   "dlp.enabled",
+			Message: "configurable DLP is disabled; immutable core DLP rules remain documented for Phase 2 detection",
+		})
+	}
+
+	return nil
+}
+
+func (c *Config) validateMCP() error {
+	if !isAllowedAction(c.MCPInputScanning.Action, ActionBlock, ActionWarn, ActionRedact, ActionAllow) {
+		return fmt.Errorf("mcp_input_scanning.action %q is invalid", c.MCPInputScanning.Action)
+	}
+	if !isAllowedAction(c.MCPInputScanning.OnParseError, ActionBlock, ActionWarn) {
+		return fmt.Errorf("mcp_input_scanning.on_parse_error %q must be block or warn", c.MCPInputScanning.OnParseError)
+	}
+	if !isAllowedAction(c.MCPToolScanning.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
+		return fmt.Errorf("mcp_tool_scanning.action %q is invalid", c.MCPToolScanning.Action)
+	}
+	if c.MCPToolScanning.NewToolAdmission != NewToolAdmit && c.MCPToolScanning.NewToolAdmission != NewToolWithhold {
+		return fmt.Errorf("mcp_tool_scanning.new_tool_admission %q must be admit or withhold", c.MCPToolScanning.NewToolAdmission)
+	}
+	if !isAllowedAction(c.MCPToolPolicy.DefaultAction, ActionAllow, ActionBlock, ActionAsk, ActionWarn) {
+		return fmt.Errorf("mcp_tool_policy.default_action %q is invalid", c.MCPToolPolicy.DefaultAction)
+	}
+	for i, r := range c.MCPToolPolicy.Rules {
+		if strings.TrimSpace(r.Tool) == "" {
+			return fmt.Errorf("mcp_tool_policy.rules[%d].tool must not be empty", i)
+		}
+		if !isAllowedAction(r.Action, ActionAllow, ActionBlock, ActionAsk, ActionWarn, ActionDefer) {
+			return fmt.Errorf("mcp_tool_policy.rules[%d].action %q is invalid", i, r.Action)
+		}
+	}
+	if c.MCPSessionBinding.MaxSessions <= 0 {
+		return fmt.Errorf("mcp_session_binding.max_sessions must be positive")
+	}
+	if !isAllowedAction(c.ToolChainDetection.Action, ActionBlock, ActionWarn, ActionAllow) {
+		return fmt.Errorf("tool_chain_detection.action %q is invalid", c.ToolChainDetection.Action)
+	}
+	if c.ToolChainDetection.MaxGap < 0 {
+		return fmt.Errorf("tool_chain_detection.max_gap must not be negative")
+	}
+	for i, p := range c.ToolChainDetection.Patterns {
+		if strings.TrimSpace(p.Name) == "" || len(p.Sequence) < 2 {
+			return fmt.Errorf("tool_chain_detection.patterns[%d] requires name and at least 2 sequence steps", i)
+		}
+	}
+	if !isAllowedAction(c.A2AScanning.Action, ActionBlock, ActionWarn, ActionAllow) {
+		return fmt.Errorf("a2a_scanning.action %q is invalid", c.A2AScanning.Action)
+	}
+	if c.BrowserShield.Strictness != ShieldStrictnessStandard && c.BrowserShield.Strictness != ShieldStrictnessStrict {
+		return fmt.Errorf("browser_shield.strictness %q must be standard or strict", c.BrowserShield.Strictness)
+	}
+	switch c.BrowserShield.OversizeAction {
+	case ShieldOversizeScanHead, ShieldOversizeBlock, ShieldOversizeAllow:
+	default:
+		return fmt.Errorf("browser_shield.oversize_action %q is invalid", c.BrowserShield.OversizeAction)
+	}
+	if c.BrowserShield.MaxShieldBytes <= 0 {
+		return fmt.Errorf("browser_shield.max_shield_bytes must be positive")
+	}
+	if c.MediaPolicy.MaxBytes <= 0 {
+		return fmt.Errorf("media_policy.max_bytes must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateEnforcement() error {
+	if err := c.validateKillSwitchTokenSource(); err != nil {
+		return err
+	}
+	if err := validateListenAddr(c.KillSwitch.Listen, "kill_switch.listen", false); err != nil {
+		return err
+	}
+	if c.AdaptiveEnforcement.LevelDurationSeconds <= 0 || c.AdaptiveEnforcement.DeescalationCheckSeconds <= 0 {
+		return fmt.Errorf("adaptive_enforcement durations must be positive")
+	}
+	if !isAllowedAction(c.SessionProfiling.AnomalyAction, ActionBlock, ActionWarn, ActionAllow) {
+		return fmt.Errorf("session_profiling.anomaly_action %q is invalid", c.SessionProfiling.AnomalyAction)
+	}
+	if c.SessionProfiling.DomainBurst <= 0 || c.SessionProfiling.WindowMinutes <= 0 ||
+		c.SessionProfiling.MaxSessions <= 0 || c.SessionProfiling.SessionTTLMinutes <= 0 ||
+		c.SessionProfiling.CleanupIntervalSeconds <= 0 {
+		return fmt.Errorf("session_profiling thresholds and intervals must be positive")
+	}
+	for _, tier := range []string{c.Airlock.Triggers.OnElevated, c.Airlock.Triggers.OnHigh, c.Airlock.Triggers.OnCritical} {
+		switch tier {
+		case AirlockTierNone, AirlockTierSoft, AirlockTierHard:
+		default:
+			return fmt.Errorf("invalid airlock trigger tier %q", tier)
+		}
+	}
+	if c.Airlock.Timers.SoftMinutes <= 0 || c.Airlock.Timers.HardMinutes <= 0 || c.Airlock.Timers.DrainMinutes <= 0 {
+		return fmt.Errorf("airlock timer minutes must be positive")
+	}
+	if c.Sandbox.BestEffort && c.Sandbox.Strict {
+		return fmt.Errorf("sandbox.strict and sandbox.best_effort cannot both be true")
+	}
+	if c.Sandbox.BestEffortExpiry != "" {
+		exp, err := time.Parse(time.RFC3339, c.Sandbox.BestEffortExpiry)
+		if err != nil {
+			return fmt.Errorf("sandbox.best_effort_expiry %q must be RFC3339: %w", c.Sandbox.BestEffortExpiry, err)
+		}
+		if exp.After(time.Now().Add(MaxBestEffortHorizon)) {
+			return fmt.Errorf("sandbox.best_effort_expiry exceeds maximum %s horizon", MaxBestEffortHorizon)
+		}
+	}
+	if !isAllowedAction(c.FileSentry.Action, ActionWarn, ActionBlock) {
+		return fmt.Errorf("file_sentry.action %q must be warn or block", c.FileSentry.Action)
+	}
+	if c.FileSentry.MaxFileBytes <= 0 {
+		return fmt.Errorf("file_sentry.max_file_bytes must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateOperations() error {
+	if c.FlightRecorder.CheckpointInterval <= 0 || c.FlightRecorder.MaxEntriesPerFile <= 0 {
+		return fmt.Errorf("flight_recorder.checkpoint_interval and max_entries_per_file must be positive")
+	}
+	if c.Logging.Format != "json" && c.Logging.Format != "text" {
+		return fmt.Errorf("logging.format %q must be json or text", c.Logging.Format)
+	}
+	switch c.Logging.Output {
+	case "stdout", "stderr", "file", "both":
+	default:
+		return fmt.Errorf("logging.output %q must be stdout, stderr, file, or both", c.Logging.Output)
+	}
+	if (c.Logging.Output == "file" || c.Logging.Output == "both") && strings.TrimSpace(c.Logging.File) == "" {
+		return fmt.Errorf("logging.file is required when logging.output is %q", c.Logging.Output)
+	}
+	switch c.Logging.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("logging.level %q must be debug, info, warn, or error", c.Logging.Level)
+	}
+	if err := validateListenAddr(c.MetricsListen, "metrics_listen", false); err != nil {
+		return err
+	}
+	if c.Emit.Webhook.Enabled {
+		u, err := url.Parse(c.Emit.Webhook.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("emit.webhook.url %q must be a valid http or https URL", c.Emit.Webhook.URL)
+		}
+	}
+	if c.Emit.Syslog.Enabled {
+		if c.Emit.Syslog.Network != "udp" && c.Emit.Syslog.Network != "tcp" {
+			return fmt.Errorf("emit.syslog.network %q must be udp or tcp", c.Emit.Syslog.Network)
+		}
+		if err := validateListenAddr(c.Emit.Syslog.Address, "emit.syslog.address", true); err != nil {
+			return err
+		}
+	}
+	if c.Emit.OTLP.Enabled && strings.TrimSpace(c.Emit.OTLP.Endpoint) == "" {
+		return fmt.Errorf("emit.otlp.endpoint is required when emit.otlp.enabled is true")
+	}
+	if c.HealthWatchdog.IntervalSeconds <= 0 {
+		return fmt.Errorf("health_watchdog.interval_seconds must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateKillSwitchTokenSource() error {
+	if c.KillSwitch.APIToken != "" && c.KillSwitch.APITokenFile != "" {
+		return fmt.Errorf("kill_switch.api_token and kill_switch.api_token_file are mutually exclusive")
+	}
+	return nil
+}
+
+func validateListenAddr(addr, field string, required bool) error {
+	if addr == "" {
+		if required {
+			return fmt.Errorf("%s must not be empty", field)
+		}
+		return nil
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return fmt.Errorf("%s %q must be host:port", field, addr)
+	}
+	return nil
+}
+
+func isAllowedAction(action string, allowed ...string) bool {
+	for _, a := range allowed {
+		if action == a {
+			return true
+		}
+	}
+	return false
+}
+
+func isAllowedSeverity(sev string) bool {
+	switch sev {
+	case SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow, SeverityInfo:
+		return true
+	default:
+		return false
+	}
+}
+
+func isAllowedValidator(v string) bool {
+	switch v {
+	case ValidatorLuhn, ValidatorMod97, ValidatorABA, ValidatorWIF, ValidatorDEA, ValidatorNPI:
+		return true
+	default:
+		return false
+	}
+}
+
+func isLowerHexLen(s string, wantLen int) bool {
+	if len(s) != wantLen {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}

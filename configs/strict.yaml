@@ -1,0 +1,97 @@
+# Watchman configuration preset: strict
+# Airtight allowlist-only egress with blocking enforcement on all detection surfaces.
+
+version: 1
+mode: strict
+enforce: true
+explain_blocks: false
+
+api_allowlist:
+  - "*.anthropic.com"
+  - "*.openai.com"
+  - "github.com"
+  - "*.github.com"
+  - "registry.npmjs.org"
+
+fetch_proxy:
+  listen: "127.0.0.1:8888"
+  timeout_seconds: 20
+  max_response_mb: 5
+  user_agent: "Watchman Fetch/1.0"
+  monitoring:
+    max_url_length: 4096
+    entropy_threshold: 4.0
+    subdomain_entropy_threshold: 3.8
+    max_requests_per_minute: 30
+    scan_nested_urls: true
+    blocklist:
+      - "*.pastebin.com"
+      - "*.hastebin.com"
+      - "*.paste.ee"
+      - "*.transfer.sh"
+      - "*.file.io"
+      - "*.requestbin.com"
+
+forward_proxy:
+  enabled: true
+  max_tunnel_seconds: 180
+  idle_timeout_seconds: 60
+  sni_verification: true
+  sni_require_tls: true
+
+request_body_scanning:
+  enabled: true
+  action: block
+  max_body_bytes: 2097152
+  scan_headers: true
+  header_mode: all
+  content_entropy_enabled: true
+  content_entropy_action: block
+  content_entropy_threshold: 4.2
+  content_entropy_min_length: 24
+
+response_scanning:
+  enabled: true
+  action: block
+
+dlp:
+  enabled: true
+  scan_env: true
+  include_defaults: true
+  card_bare_action: block
+
+mcp_input_scanning:
+  enabled: true
+  action: block
+  on_parse_error: block
+
+mcp_tool_scanning:
+  enabled: true
+  action: block
+  new_tool_admission: withhold
+  detect_drift: true
+
+mcp_tool_policy:
+  enabled: true
+  default_action: ask
+
+adaptive_enforcement:
+  enabled: true
+  level_duration_seconds: 600
+  deescalation_check_seconds: 30
+  cooperative_tool_downweight: true
+
+flight_recorder:
+  enabled: true
+  require_receipts: true
+  redact: true
+  sign_checkpoints: true
+  checkpoint_interval: 500
+  max_entries_per_file: 10000
+
+logging:
+  format: json
+  output: stdout
+  level: info
+  include_allowed: true
+  include_blocked: true

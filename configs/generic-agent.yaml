@@ -1,0 +1,87 @@
+# Watchman configuration preset: generic-agent
+# General onboarding posture for autonomous agents and MCP toolchains.
+
+version: 1
+mode: balanced
+enforce: true
+explain_blocks: false
+
+api_allowlist:
+  - "*.anthropic.com"
+  - "*.openai.com"
+  - "generativelanguage.googleapis.com"
+  - "github.com"
+  - "*.github.com"
+  - "registry.npmjs.org"
+
+fetch_proxy:
+  listen: "127.0.0.1:8888"
+  timeout_seconds: 30
+  max_response_mb: 10
+  user_agent: "Watchman Fetch/1.0"
+  monitoring:
+    max_url_length: 8000
+    entropy_threshold: 4.5
+    subdomain_entropy_threshold: 4.0
+    max_requests_per_minute: 60
+    scan_nested_urls: true
+    blocklist:
+      - "*.pastebin.com"
+      - "*.hastebin.com"
+      - "*.paste.ee"
+      - "*.transfer.sh"
+      - "*.file.io"
+      - "*.requestbin.com"
+
+forward_proxy:
+  enabled: true
+  max_tunnel_seconds: 300
+  idle_timeout_seconds: 120
+  sni_verification: true
+  sni_require_tls: true
+
+request_body_scanning:
+  enabled: true
+  action: warn
+  max_body_bytes: 5242880
+  scan_headers: true
+  header_mode: sensitive
+  content_entropy_enabled: true
+  content_entropy_action: warn
+  content_entropy_threshold: 4.5
+  content_entropy_min_length: 32
+
+response_scanning:
+  enabled: true
+  action: warn
+
+dlp:
+  enabled: true
+  scan_env: true
+  include_defaults: true
+  card_bare_action: block
+
+mcp_input_scanning:
+  enabled: true
+  action: warn
+  on_parse_error: block
+
+mcp_tool_scanning:
+  enabled: true
+  action: warn
+  new_tool_admission: admit
+  detect_drift: true
+
+flight_recorder:
+  enabled: true
+  redact: true
+  sign_checkpoints: true
+  checkpoint_interval: 1000
+  max_entries_per_file: 10000
+
+logging:
+  format: json
+  output: stdout
+  level: info
+  include_allowed: true
+  include_blocked: true

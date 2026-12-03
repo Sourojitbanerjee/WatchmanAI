@@ -1,0 +1,135 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"sync/atomic"
+)
+
+// Hash returns the SHA-256 hex digest of the raw YAML config bytes, or
+// HashDefaults when constructed via Defaults().
+func (c *Config) Hash() string {
+	if c == nil || c.rawBytes == nil {
+		return HashDefaults
+	}
+	return sha256Hex(c.rawBytes)
+}
+
+// CanonicalPolicyHash returns a deterministic SHA-256 hex digest over the
+// policy-semantic fields of Config. It is insensitive to YAML formatting,
+// comments, key ordering, and operational plumbing (listen sockets, log sinks,
+// file paths), while changing whenever enforcement policy changes.
+func (c *Config) CanonicalPolicyHash() string {
+	if c == nil {
+		return ""
+	}
+	if c.canonicalHashCache == nil {
+		return c.computeCanonicalPolicyHash()
+	}
+	if cached, ok := c.canonicalHashCache.Load().(string); ok && cached != "" {
+		return cached
+	}
+	h := c.computeCanonicalPolicyHash()
+	c.canonicalHashCache.Store(h)
+	return h
+}
+
+func (c *Config) computeCanonicalPolicyHash() string {
+	data, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return sha256Hex(data)
+}
+
+// Clone returns a deep copy of Config with an isolated canonical hash cache.
+func (c *Config) Clone() *Config {
+	if c == nil {
+		return nil
+	}
+	clone := *c
+	clone.canonicalHashCache = &atomic.Value{}
+	clone.Enforce = cloneBoolPtr(c.Enforce)
+	clone.ExplainBlocks = cloneBoolPtr(c.ExplainBlocks)
+	clone.rawBytes = slices.Clone(c.rawBytes)
+	clone.APIAllowlist = slices.Clone(c.APIAllowlist)
+	clone.TrustedDomains = slices.Clone(c.TrustedDomains)
+	clone.Internal = slices.Clone(c.Internal)
+	clone.Suppress = slices.Clone(c.Suppress)
+
+	clone.FetchProxy.Monitoring.Blocklist = slices.Clone(c.FetchProxy.Monitoring.Blocklist)
+	clone.FetchProxy.Monitoring.SubdomainEntropyExclusions = slices.Clone(c.FetchProxy.Monitoring.SubdomainEntropyExclusions)
+	clone.FetchProxy.Monitoring.PathEntropyExclusions = slices.Clone(c.FetchProxy.Monitoring.PathEntropyExclusions)
+	clone.FetchProxy.Monitoring.ScanNestedURLs = cloneBoolPtr(c.FetchProxy.Monitoring.ScanNestedURLs)
+
+	clone.ForwardProxy.SNIVerification = cloneBoolPtr(c.ForwardProxy.SNIVerification)
+
+	clone.WebSocketProxy.ScanTextFrames = cloneBoolPtr(c.WebSocketProxy.ScanTextFrames)
+	clone.WebSocketProxy.StripCompression = cloneBoolPtr(c.WebSocketProxy.StripCompression)
+	clone.WebSocketProxy.ContentEntropyExclusions = slices.Clone(c.WebSocketProxy.ContentEntropyExclusions)
+
+	clone.TLSInterception.PassthroughDomains = slices.Clone(c.TLSInterception.PassthroughDomains)
+	clone.SSRF.BlockMetadata = cloneBoolPtr(c.SSRF.BlockMetadata)
+	clone.SSRF.FailClosed = cloneBoolPtr(c.SSRF.FailClosed)
+	clone.DNS.Servers = slices.Clone(c.DNS.Servers)
+
+	clone.DLP.Enabled = cloneBoolPtr(c.DLP.Enabled)
+	clone.DLP.IncludeDefaults = cloneBoolPtr(c.DLP.IncludeDefaults)
+	clone.DLP.Patterns = slices.Clone(c.DLP.Patterns)
+	clone.CanaryTokens.Tokens = slices.Clone(c.CanaryTokens.Tokens)
+	clone.SeedPhraseDetection.Enabled = cloneBoolPtr(c.SeedPhraseDetection.Enabled)
+	clone.SeedPhraseDetection.VerifyChecksum = cloneBoolPtr(c.SeedPhraseDetection.VerifyChecksum)
+
+	clone.RequestBodyScanning.SensitiveHeaders = slices.Clone(c.RequestBodyScanning.SensitiveHeaders)
+	clone.RequestBodyScanning.ContentEntropyExclusions = slices.Clone(c.RequestBodyScanning.ContentEntropyExclusions)
+	clone.ResponseScanning.Patterns = slices.Clone(c.ResponseScanning.Patterns)
+
+	clone.Rules.Disabled = slices.Clone(c.Rules.Disabled)
+	clone.Rules.TrustedKeys = slices.Clone(c.Rules.TrustedKeys)
+	clone.MCPToolPolicy.Rules = slices.Clone(c.MCPToolPolicy.Rules)
+	if c.ToolChainDetection.Patterns != nil {
+		patterns := make([]ChainPattern, len(c.ToolChainDetection.Patterns))
+		for i, p := range c.ToolChainDetection.Patterns {
+			patterns[i] = p
+			patterns[i].Sequence = slices.Clone(p.Sequence)
+		}
+		clone.ToolChainDetection.Patterns = patterns
+	}
+	clone.BrowserShield.ExemptDomains = slices.Clone(c.BrowserShield.ExemptDomains)
+	clone.MediaPolicy.Enabled = cloneBoolPtr(c.MediaPolicy.Enabled)
+	clone.MediaPolicy.StripAudioVideo = cloneBoolPtr(c.MediaPolicy.StripAudioVideo)
+	clone.MediaPolicy.StripMetadata = cloneBoolPtr(c.MediaPolicy.StripMetadata)
+	clone.MediaPolicy.AllowedTypes = slices.Clone(c.MediaPolicy.AllowedTypes)
+
+	clone.KillSwitch.HealthExempt = cloneBoolPtr(c.KillSwitch.HealthExempt)
+	clone.KillSwitch.MetricsExempt = cloneBoolPtr(c.KillSwitch.MetricsExempt)
+	clone.KillSwitch.APIExempt = cloneBoolPtr(c.KillSwitch.APIExempt)
+	clone.KillSwitch.AllowlistCIDRs = slices.Clone(c.KillSwitch.AllowlistCIDRs)
+
+	clone.FileSentry.WatchPaths = slices.Clone(c.FileSentry.WatchPaths)
+	clone.FileSentry.ScanContent = cloneBoolPtr(c.FileSentry.ScanContent)
+	clone.FileSentry.IgnorePatterns = slices.Clone(c.FileSentry.IgnorePatterns)
+
+	clone.FlightRecorder.Redact = cloneBoolPtr(c.FlightRecorder.Redact)
+	clone.FlightRecorder.SignCheckpoints = cloneBoolPtr(c.FlightRecorder.SignCheckpoints)
+
+	return &clone
+}
+
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}

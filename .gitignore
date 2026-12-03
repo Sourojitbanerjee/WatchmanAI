@@ -1,5 +1,24 @@
-# Object file
-*.o
+# Binaries and build outputs
+/watchman
+/watchman-verifier
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.html
 
-# Ada Library Information
+# Object and Ada files
+*.o
 *.ali
+
+# Local configuration / runtime state
+*.local.yaml
+.env
+.watchman/
+
+# OS / editor artifacts
+.DS_Store
+.idea/
+.vscode/

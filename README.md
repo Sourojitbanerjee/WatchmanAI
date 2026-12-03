@@ -61,4 +61,4 @@ If you find a security issue, please avoid publishing sensitive exploit details 
 
 ---
 
-Watchman — Security between AI agents and the outside world.
+Watchman — security between AI agents and the outside world.

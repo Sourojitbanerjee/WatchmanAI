@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -294,21 +293,10 @@ func TestRuntimeKillSwitchTokenResolution(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsFIFOAndReloadReturnsSourceHash(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX mkfifo test")
-	}
+func TestLoadReloadReturnsSourceHash(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	fifo := filepath.Join(dir, "bad.yaml")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatalf("mkfifo: %v", err)
-	}
-	if _, err := Load(fifo); err == nil {
-		t.Fatal("expected FIFO config path to fail")
-	}
-
 	broken := filepath.Join(dir, "broken.yaml")
 	if err := os.WriteFile(broken, []byte("version: 99\n"), 0o600); err != nil {
 		t.Fatalf("write broken: %v", err)

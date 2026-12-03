@@ -9,9 +9,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/canary"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/diag"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/scan"
+	clisigning "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/signing"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 )
 
@@ -37,7 +41,11 @@ Operating modes:
 Quick start:
   watchman presets
   watchman generate config --preset balanced -o watchman.yaml
-  watchman check --config watchman.yaml`,
+  watchman check --config watchman.yaml --url https://example.com
+  watchman test --config watchman.yaml
+  watchman scan .
+  watchman skill-scan
+  watchman explain https://169.254.169.254/latest/meta-data`,
 		Version:       cliutil.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -56,9 +64,16 @@ Quick start:
 	}
 
 	cmd.AddCommand(
+		canary.Cmd(),
 		diag.CheckCmd(),
+		diag.TestCmd(),
+		explainCmd(),
 		generate.Cmd(),
 		presets.Cmd(),
+		rules.Cmd(),
+		scan.Cmd(),
+		clisigning.Cmd(),
+		skillScanCmd(),
 		versionCmd(),
 	)
 

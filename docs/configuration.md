@@ -23,19 +23,22 @@ Available presets:
 
 ## Security-Boolean Defaults
 
-Security-critical booleans (`enforce`, `dlp.enabled`, `dlp.scan_env`, `ssrf.fail_closed`, `ssrf.block_metadata`, `forward_proxy.sni_verification`, `flight_recorder.enabled`, `response_scanning.enabled`, `request_body_scanning.enabled`, `seed_phrase_detection.enabled`) default to **`true`** when omitted or left YAML `null`/blank. Only an explicit `false` disables them.
+Security-critical booleans (`enforce`, `dlp.enabled`, `dlp.scan_env`, `ssrf.fail_closed`, `ssrf.block_metadata`, `forward_proxy.sni_verification`, `flight_recorder.enabled`, `response_scanning.enabled`, `request_body_scanning.enabled`, `seed_phrase_detection.enabled`) default to **`true`** when omitted or YAML `null`. Only an explicit `false` disables them.
 
 Note that `mode: audit` does **not** disable blocking automatically if `enforce` is omitted (`true`). `watchman check` emits an explicit warning when `mode: audit` is combined with `enforce: true`.
 
-## Path Resolution & Containment
+## Phase 2 Detection Policy Fields
 
-- Relative paths for `logging.file`, `dlp.secrets_file`, `rules.rules_dir`, `tls_interception.*`, `kill_switch.*`, and `flight_recorder.*` resolve relative to the configuration file's directory.
-- Relative `file_sentry.watch_paths` entries containing `..` traversal outside the configuration directory are rejected; use absolute paths for external directories.
+- **`ssrf.ip_allowlist`**: CIDRs allowed inside internal ranges. Invalid CIDRs, `/0`, host bits set, and any CIDR overlapping immutable metadata ranges (`169.254.0.0/16`, `168.63.129.16/32`, `100.100.100.200/32`, `fd00:ec2::254/128`, `::ffff:169.254.0.0/112`) are rejected at validation time.
+- **`dns.host_overrides`**: Static hostname-to-IP overrides for internal integration or deterministic tests (rejects empty names, IP literals, wildcards, and empty labels).
+- **`fetch_proxy.monitoring`**: `max_data_per_minute`, `max_requests_per_minute`, `entropy_threshold`, `subdomain_entropy_threshold`, `query_entropy_exclusions`, `path_entropy_exclusions`, `blocklist`.
+- **`dlp`**: `min_env_secret_length` (default `16`), `secrets_file`, `card_bare_action`, `github_enterprise_hosts`, `gitlab_hosts`, and custom `patterns` with `keywords`, `keyword_window`, `validator` (`luhn`, `mod97`, `aba`, `wif`, `dea`, `npi`), and local-only `exempt_domains`.
+- **`canary_tokens`**: Synthetic tripwire decoys (`tokens[].name`, `value`, `env_var`); token secret values are excluded (`json:"-"`) from status/diagnostic exports.
+- **`response_scanning`**: Prompt-injection regexes, `include_defaults`, `max_scan_bytes`, `action` (`block`, `warn`, `strip`), and local `exempt_domains`.
+- **`rules`**: `rules_dir`, `min_confidence`, `include_experimental`, `allow_degraded`, `trust_embedded_keys`, `allow_unversioned_bundle_load`, `disabled`, and `trusted_keys` (64-char lowercase hex Ed25519 keys with optional `tier` binding).
 
-## Runtime Credentials
+## Path Resolution, Runtime Credentials & Policy Hashing
 
-`kill_switch.api_token` and `kill_switch.api_token_file` are mutually exclusive in YAML. `WATCHMAN_KILLSWITCH_API_TOKEN` takes precedence at runtime. When `watchman check --resolve-runtime-credentials` runs, `kill_switch.api_token_file` is read via `securefile.Read` and fails closed on group-write/world permissions (`0o037`).
-
-## Policy Hashing
-
-`Config.Hash()` digests the raw configuration bytes (`"defaults"` when running with built-in defaults). `Config.CanonicalPolicyHash()` produces a 64-character SHA-256 hex digest over policy-semantic fields while remaining invariant to comments, whitespace, key order, and operational plumbing (`logging`, `metrics_listen`, listener ports, and file paths).
+- Relative paths resolve relative to the configuration file's directory; `file_sentry.watch_paths` rejects `..` traversal outside that directory.
+- `kill_switch.api_token` and `kill_switch.api_token_file` are mutually exclusive in YAML. `WATCHMAN_KILLSWITCH_API_TOKEN` takes precedence at runtime. When `watchman check --resolve-runtime-credentials` runs, `kill_switch.api_token_file` is checked via `securefile.Read` (`0o037`).
+- `Config.Hash()` hashes raw config bytes; `Config.CanonicalPolicyHash()` computes a formatting-invariant SHA-256 over semantic policy fields.

@@ -124,6 +124,16 @@ func (c *Config) validateHostsAndCIDRs(warnings *[]Warning) error {
 			return fmt.Errorf("fetch_proxy.monitoring.blocklist[%d]: %w", i, err)
 		}
 	}
+	for i, pat := range c.FetchProxy.Monitoring.SubdomainEntropyExclusions {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("fetch_proxy.monitoring.subdomain_entropy_exclusions[%d]: %w", i, err)
+		}
+	}
+	for i, pat := range c.FetchProxy.Monitoring.QueryEntropyExclusions {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("fetch_proxy.monitoring.query_entropy_exclusions[%d]: %w", i, err)
+		}
+	}
 
 	return nil
 }
@@ -167,6 +177,9 @@ func (c *Config) validateProxies() error {
 	if m.MaxReqPerMinute < 0 {
 		return fmt.Errorf("fetch_proxy.monitoring.max_requests_per_minute must not be negative")
 	}
+	if m.MaxDataPerMinute < 0 {
+		return fmt.Errorf("fetch_proxy.monitoring.max_data_per_minute must not be negative")
+	}
 	for i, ex := range m.PathEntropyExclusions {
 		if strings.TrimSpace(ex.Host) == "" || strings.TrimSpace(ex.PathPrefix) == "" {
 			return fmt.Errorf("fetch_proxy.monitoring.path_entropy_exclusions[%d] requires host and path_prefix", i)
@@ -205,10 +218,118 @@ func (c *Config) validateProxies() error {
 	if c.SSRF.DNSTimeoutSeconds <= 0 || c.DNS.TimeoutSeconds <= 0 || c.DNS.MaxIPsPerHost <= 0 {
 		return fmt.Errorf("ssrf/dns timeouts and max_ips_per_host must be positive")
 	}
+	if err := c.validateSSRFAllowlist(); err != nil {
+		return err
+	}
+	if err := c.validateDNSOverrides(); err != nil {
+		return err
+	}
+	return nil
+}
+
+var nonOverridableSSRFRanges = func() []*net.IPNet {
+	cidrs := []string{
+		"169.254.0.0/16",     // IPv4 link-local (includes AWS/GCP/DO 169.254.169.254 IMDS)
+		"168.63.129.16/32",   // Azure WireServer metadata
+		"100.100.100.200/32", // Alibaba Cloud ECS metadata
+		"fd00:ec2::254/128",  // AWS IMDSv6
+		"fe80::/10",          // IPv6 link-local
+		"224.0.0.0/4",        // IPv4 multicast
+		"ff00::/8",           // IPv6 multicast
+		"0.0.0.0/32",         // IPv4 unspecified
+		"::/128",             // IPv6 unspecified
+	}
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(fmt.Sprintf("config: invalid built-in non-overridable SSRF CIDR %q: %v", c, err))
+		}
+		nets = append(nets, n)
+	}
+	return nets
+}()
+
+func overlappingNonOverridableSSRFRange(allow *net.IPNet) string {
+	if v4 := allow.IP.To4(); v4 != nil && len(allow.IP) == net.IPv6len {
+		if ones, bits := allow.Mask.Size(); bits == 128 && ones >= 96 {
+			allow = &net.IPNet{IP: v4, Mask: net.CIDRMask(ones-96, 32)}
+		}
+	}
+	for _, n := range nonOverridableSSRFRanges {
+		if allow.Contains(n.IP) || n.Contains(allow.IP) {
+			return n.String()
+		}
+	}
+	return ""
+}
+
+func (c *Config) validateSSRFAllowlist() error {
+	for i, cidr := range c.SSRF.IPAllowlist {
+		ip, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return fmt.Errorf("ssrf.ip_allowlist[%d] %q: invalid CIDR: %w", i, cidr, err)
+		}
+		ones, _ := ipNet.Mask.Size()
+		if ones == 0 {
+			return fmt.Errorf("ssrf.ip_allowlist[%d] %q is a catch-all (/0) and would disable SSRF protection", i, cidr)
+		}
+		if !ip.Equal(ipNet.IP) {
+			return fmt.Errorf("ssrf.ip_allowlist[%d] %q has host bits set (did you mean %q?)", i, cidr, ipNet.String())
+		}
+		if bad := overlappingNonOverridableSSRFRange(ipNet); bad != "" {
+			return fmt.Errorf("ssrf.ip_allowlist[%d] %q overlaps the non-overridable %s range and cannot be allowlisted", i, cidr, bad)
+		}
+	}
+	return nil
+}
+
+func (c *Config) validateDNSOverrides() error {
+	seenHosts := make(map[string]string, len(c.DNS.HostOverrides))
+	for host, ips := range c.DNS.HostOverrides {
+		normalizedHost := strings.TrimSuffix(strings.TrimSpace(strings.ToLower(host)), ".")
+		if normalizedHost == "" {
+			return fmt.Errorf("dns.host_overrides: hostname key must be non-empty")
+		}
+		if strings.Contains(normalizedHost, "://") || strings.ContainsAny(normalizedHost, "/*?[]:") {
+			return fmt.Errorf("dns.host_overrides: %q must be a hostname, not a URL, wildcard, IP, or host:port", host)
+		}
+		if strings.HasPrefix(normalizedHost, ".") || strings.HasSuffix(normalizedHost, ".") || strings.Contains(normalizedHost, "..") {
+			return fmt.Errorf("dns.host_overrides: %q has an empty DNS label", host)
+		}
+		if net.ParseIP(normalizedHost) != nil {
+			return fmt.Errorf("dns.host_overrides: %q is an IP literal; only hostnames may have overrides", host)
+		}
+		if prev, ok := seenHosts[normalizedHost]; ok {
+			return fmt.Errorf("dns.host_overrides: %q duplicates %q after hostname normalization", host, prev)
+		}
+		seenHosts[normalizedHost] = host
+		if len(ips) == 0 {
+			return fmt.Errorf("dns.host_overrides[%q]: must provide at least one IP", host)
+		}
+		for i, ip := range ips {
+			if net.ParseIP(ip) == nil {
+				return fmt.Errorf("dns.host_overrides[%q][%d]: invalid IP %q", host, i, ip)
+			}
+		}
+	}
 	return nil
 }
 
 func (c *Config) validateDetection(warnings *[]Warning) error {
+	if c.DLP.MinEnvSecretLength < 0 {
+		return fmt.Errorf("dlp.min_env_secret_length must not be negative")
+	}
+	for i, h := range c.DLP.GitHubEnterpriseHosts {
+		if err := validateExactHost(h); err != nil {
+			return fmt.Errorf("dlp.github_enterprise_hosts[%d]: %w", i, err)
+		}
+	}
+	for i, h := range c.DLP.GitLabHosts {
+		if err := validateExactHost(h); err != nil {
+			return fmt.Errorf("dlp.gitlab_hosts[%d]: %w", i, err)
+		}
+	}
 	if !isAllowedAction(c.DLP.CardBareAction, ActionBlock, ActionWarn, ActionAllow) {
 		return fmt.Errorf("dlp.card_bare_action %q must be block, warn, or allow", c.DLP.CardBareAction)
 	}
@@ -231,6 +352,17 @@ func (c *Config) validateDetection(warnings *[]Warning) error {
 		if p.Validator != "" && !isAllowedValidator(p.Validator) {
 			return fmt.Errorf("dlp.patterns[%d] (%s): invalid validator %q", i, p.Name, p.Validator)
 		}
+		if p.KeywordWindow != nil && *p.KeywordWindow <= 0 {
+			return fmt.Errorf("dlp.patterns[%d] (%s): keyword_window must be positive", i, p.Name)
+		}
+		for j, pat := range p.ExemptDomains {
+			if err := validateHostPattern(pat); err != nil {
+				return fmt.Errorf("dlp.patterns[%d] (%s).exempt_domains[%d]: %w", i, p.Name, j, err)
+			}
+		}
+	}
+	if err := c.validateCanaryTokens(); err != nil {
+		return err
 	}
 
 	if c.SeedPhraseDetection.MinWords < 12 {
@@ -261,6 +393,11 @@ func (c *Config) validateDetection(warnings *[]Warning) error {
 	}
 	if c.ResponseScanning.MaxScanBytes <= 0 {
 		return fmt.Errorf("response_scanning.max_scan_bytes must be positive")
+	}
+	for i, pat := range c.ResponseScanning.ExemptDomains {
+		if err := validateHostPattern(pat); err != nil {
+			return fmt.Errorf("response_scanning.exempt_domains[%d]: %w", i, err)
+		}
 	}
 	for i, p := range c.ResponseScanning.Patterns {
 		if strings.TrimSpace(p.Name) == "" || p.Regex == "" {
@@ -515,4 +652,53 @@ func isLowerHexLen(s string, wantLen int) bool {
 		}
 	}
 	return true
+}
+
+func validateExactHost(host string) error {
+	if err := validateHostPattern(host); err != nil {
+		return err
+	}
+	if strings.Contains(host, "*") {
+		return fmt.Errorf("host %q must be an exact hostname, not a wildcard", host)
+	}
+	return nil
+}
+
+var canaryEnvVarPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (c *Config) validateCanaryTokens() error {
+	if c.CanaryTokens.Enabled && len(c.CanaryTokens.Tokens) == 0 {
+		return fmt.Errorf("canary_tokens.enabled is true but canary_tokens.tokens is empty")
+	}
+	seenNames := make(map[string]struct{}, len(c.CanaryTokens.Tokens))
+	seenValues := make(map[string]struct{}, len(c.CanaryTokens.Tokens))
+	for i := range c.CanaryTokens.Tokens {
+		tok := &c.CanaryTokens.Tokens[i]
+		tok.Name = strings.TrimSpace(tok.Name)
+		tok.Value = strings.TrimSpace(tok.Value)
+		tok.EnvVar = strings.TrimSpace(tok.EnvVar)
+
+		if tok.Name == "" {
+			return fmt.Errorf("canary_tokens.tokens[%d].name is required", i)
+		}
+		if tok.Value == "" {
+			return fmt.Errorf("canary_tokens.tokens[%d].value is required", i)
+		}
+		if len(tok.Value) < 8 {
+			return fmt.Errorf("canary_tokens.tokens[%d].value must be at least 8 characters", i)
+		}
+		key := strings.ToLower(tok.Name)
+		if _, exists := seenNames[key]; exists {
+			return fmt.Errorf("canary_tokens.tokens[%d].name %q is duplicated", i, tok.Name)
+		}
+		seenNames[key] = struct{}{}
+		if _, exists := seenValues[tok.Value]; exists {
+			return fmt.Errorf("canary_tokens.tokens[%d].value is duplicated", i)
+		}
+		seenValues[tok.Value] = struct{}{}
+		if tok.EnvVar != "" && !canaryEnvVarPattern.MatchString(tok.EnvVar) {
+			return fmt.Errorf("canary_tokens.tokens[%d].env_var %q is invalid", i, tok.EnvVar)
+		}
+	}
+	return nil
 }

@@ -2,8 +2,8 @@
 
 **Watchman** is an Apache License 2.0 AI-agent security firewall that mediates agent network and tool traffic, enforces security policies, and produces verifiable evidence of security decisions.
 
-> **Project Status — Phase 1 Complete (Foundation & Watchman Identity)**
-> Phase 1 establishes the Watchman CLI foundation, strict configuration schema/validation/canonical hashing, built-in security presets, and race-resistant filesystem primitives. Network/proxy mediation, detection scanners, MCP proxying, OS sandboxing, and cryptographic receipt generation are scheduled for Phases 2–5. See [Architecture](docs/architecture.md) and [Security Model](docs/security-model.md) for current boundaries.
+> **Project Status — Phase 2 Complete (Detection Engine)**
+> Phases 1 and 2 establish Watchman's CLI/configuration foundation and its complete offline/programmatic detection engine: URL/SSRF/DNS-rebind inspection, multi-layer decoding, DLP/checksum/env/file/seed/canary leak scanning, prompt-injection and Zalgo stego response inspection, agent-context invisible Unicode scanning, skill capability/combo/drift scanning, Ed25519 purpose-bound signing, and fail-closed rule bundle verification. Runtime HTTP/CONNECT/MCP proxy mediation, OS sandboxing, kill switch enforcement, and flight-recorder receipts belong to Phases 3–5. See [Architecture](docs/architecture.md) and [Security Model](docs/security-model.md).
 
 ---
 
@@ -16,37 +16,35 @@ make build
 ./watchman version
 ```
 
-### Inspect Built-in Presets
+### Run Offline Self-Tests & URL/File Checks
 
 ```bash
 ./watchman presets
-```
-
-### Generate and Validate a Configuration
-
-```bash
 ./watchman generate config --preset balanced -o watchman.yaml
-./watchman check --config watchman.yaml
+./watchman check --config watchman.yaml --url https://example.com
+./watchman test --config watchman.yaml
+./watchman scan .
+./watchman skill-scan
+./watchman explain http://169.254.169.254/latest/meta-data/
 ```
 
 ---
 
-## Implemented in Phase 1
+## Implemented Capabilities
 
-- **Watchman CLI (`cmd/watchman`, `internal/cli`)**:
-  - `watchman version` — build and version metadata
-  - `watchman presets` — inspect the 7 built-in security presets (`strict`, `balanced`, `audit`, `claude-code`, `cursor`, `generic-agent`, `hostile-model`)
-  - `watchman generate config` — generate `0600` Watchman YAML configuration files atomically
-  - `watchman check` — strict single-document YAML validation, canonical policy hashing, security warnings, and JSON diagnostics
-- **Configuration & Policy Engine (`internal/config`, `configs/`)**:
-  - Strict decoding (`KnownFields(true)`) rejecting typos and multi-document YAML smuggling
-  - Fail-closed security boolean defaulting (omitted and `null` default to secure values)
-  - Path traversal protection and relative path resolution
-  - Deterministic SHA-256 `CanonicalPolicyHash()`
-- **Secure Filesystem Primitives (`internal/secperm`, `internal/securefile`, `internal/atomicfile`)**:
-  - Cross-platform mode permission enforcement (`secperm`)
-  - Bounded, nonblocking, symlink-contained `O_NOFOLLOW` file reads with `os.SameFile` TOCTOU verification (`securefile`)
-  - Crash-safe `fsync` + atomic rename / exclusive link writes (`atomicfile`)
+### Phase 1 — Foundation & Configuration (`cmd/watchman`, `internal/config`, `internal/securefile`, `internal/atomicfile`, `internal/secperm`)
+- Strict single-document YAML loading (`KnownFields(true)`) with non-finite float rejection, fail-closed security booleans, traversal checks, and deterministic `CanonicalPolicyHash()`.
+- Cross-platform `secperm`, `securefile` (bounded nonblocking `O_NOFOLLOW` + `os.SameFile`), and `atomicfile` primitives.
+
+### Phase 2 — Detection Engine (`internal/scanner`, `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules`, `internal/jsonscan`)
+- **16-Stage URL Security Pipeline**: length cap, CRLF header-injection detection, URL input normalization & scheme allowlist (`http`/`https`, `ws`/`wss` on WS paths), path traversal defense, strict allowlist & blocklist, alternate IP/IPv6 SSRF literal floor (dotless integer, hex, octal, short `inet_aton`, NAT64/6to4/Teredo/IPv4-compat), AWS SigV4 carve-out, immutable core + configurable URL DLP, path/query/subdomain Shannon entropy + exclusions, nested URL inspection, DNS-resolved SSRF defense with dial-time rebind snapshot validation (`ValidateDialTarget`), sliding-window rate limiter & single-use CONNECT `RateReservation`, and per-domain `DataBudget`.
+- **Multi-Layer Decoding & DLP**: bounded 2-phase BFS fixpoint decode across Base64, Base32, Hex, URL encoding, HTML entities, Unicode Tags (`U+E0000..U+E007F`), UTF-16, JSON unicode/control escapes, character codes, quoted-printable, plus per-view `seen`/`seenClean` segment deduplication, JSON string extraction, adjacent hex reassembly, BIP-39 2048-word seed-phrase checksum verification, 6 checksum validators (`luhn`, `mod97`, `aba`, `wif`, `dea`, `npi`), environment & secrets-file matching (`LoadSecretsFile`), and tripwire canary tokens.
+- **Prompt Injection & Zalgo Response Inspection**: raw, Unicode-normalized (`NFKC` + cross-script confusables), invisible-spaced, vowel-folded, recursive whole-string & per-segment decoded views, multi-pass `strip` action with recursive re-verification, and Zalgo combining-mark steganography scoring.
+- **At-Rest Supply-Chain Scanners**:
+  - `watchman scan` (`internal/filescan`): bidi controls, Unicode Tags, zero-width splitters, control characters, UTF-16/binary refusal for agent context files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`, `SOUL.md`, `.cursorrules`, `.clinerules`, `.windsurfrules`).
+  - `watchman skill-scan` (`internal/skillscan`): CommonMark fenced code-block scoping, referenced script containment (`os.SameFile`), direct & co-occurring dangerous combos, lock baselines (`watchman-skill-lock.yaml`), allowlists, and embedded secret/prompt-injection inspection.
+- **Cryptographic Signing & Deny-Only Rule Bundles (`internal/signing`, `internal/rules`, `internal/jsonscan`)**:
+  - Purpose-bound Ed25519 keys (`watchman-ed25519-public-v1` / `JSON`), detached `.sig` verification, canonical JSON duplicate/case-alias prevention, fail-closed signature verification, deny-only `exempt_domains` rejection, `min_watchman` & `required_features` checks, monotonic version & format rollback prevention, and atomic transaction redo recovery.
 
 ---
 
@@ -55,7 +53,7 @@ make build
 - [Architecture & Reference Analysis](docs/architecture.md)
 - [Configuration Reference](docs/configuration.md)
 - [CLI Reference](docs/cli.md)
-- [Security Model & Phase 1 Scope](docs/security-model.md)
+- [Security Model & Scope](docs/security-model.md)
 
 ---
 

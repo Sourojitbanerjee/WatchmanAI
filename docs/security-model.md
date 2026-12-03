@@ -1,20 +1,31 @@
-# Watchman Security Model (Phase 1)
+# Watchman Security Model (Phases 1–2)
 
-## Phase 1 Scope & Honest Boundaries
+## Current Scope & Honest Boundaries
 
-Watchman is built across six structured phases. **Phase 1 implements the configuration, CLI, and secure filesystem foundation only.**
+Watchman is built across six phases. **Phases 1 and 2 implement Watchman's strict configuration foundation, secure filesystem/JSON primitives, and complete static/offline detection engine.**
 
-Currently enforced in Phase 1:
-- Strict single-document YAML decoding (`KnownFields(true)`) to prevent silent typo drops or trailing-document smuggling.
-- Fail-closed security-boolean defaults when fields are omitted or `null`.
-- Path traversal checks for relative `file_sentry.watch_paths`.
-- Bounded, nonblocking (`O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC` on Unix), `os.SameFile`-verified reads via `internal/securefile`.
-- Strict Unix file-mode checks (`internal/secperm`) rejecting world-accessible or foreign-writable credential/config files (on Windows, Go `fs.FileMode` does not expose NTFS ACLs, so POSIX mode checks do not enforce ACLs and operators must enforce NTFS ACLs externally).
-- Crash-safe temp-file + `fsync` + atomic rename/hard-link writes via `internal/atomicfile`.
-- Command-group argument guarding (`guardGroupingCommands`) so mistyped subcommands fail non-zero rather than printing help and exiting `0`.
+### Enforced Security Controls (Phases 1–2)
 
-**Not yet implemented in Phase 1** (scheduled for Phases 2–5):
-- HTTP/HTTPS/WebSocket proxy listeners and URL/DLP/SSRF/prompt-injection scanners (Phase 2 & 3)
-- MCP stdio/HTTP/WS mediation and tool policy enforcement (Phase 3)
-- Kill switch runtime, adaptive enforcement, OS sandboxing, and host containment (Phase 4)
-- Signed action receipts, hash-chained flight recorder, and offline verifier (Phase 5)
+1. **Fail-Closed Parsing & Identity**:
+   - Strict single-document YAML (`KnownFields(true)`) rejecting unknown keys, trailing docs, and `NaN`/`Inf`.
+   - `internal/jsonscan` duplicate-key, case-folded-alias, nesting-depth (`128`), and integer-range validation preventing parser-differential smuggling in signed/state artifacts.
+   - `internal/securefile` (`O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC`, `os.SameFile` inode binding), `internal/secperm`, and `internal/atomicfile`.
+   - **Platform note**: On Windows and `js/wasm`, `fs.FileMode` does not enforce POSIX permission masks or NTFS ACLs and flock is a no-op; operators on non-Unix hosts must enforce OS ACLs externally.
+
+2. **Immutable Core Safety Floor**:
+   - Core cloud metadata SSRF destinations (`169.254.169.254`, `168.63.129.16`, `100.100.100.200`, `fd00:ec2::254`, plus mapped IPv6 `::ffff:169.254.0.0/112`, loopback/link-local/multicast/unspecified), alternate IP encodings (decimal integer, hex, octal, short `inet_aton`, NAT64/6to4/Teredo/IPv4-compat), CRLF sequences, disallowed schemes, immutable core DLP secrets, canary tokens, and core prompt-injection patterns **cannot be exempted or weakened by `ssrf.ip_allowlist`, `exempt_domains`, `mode: permissive`, or `suppress` rules**.
+   - **DNS Rebinding Contract**: `Scanner.Scan` / `ScanConnect` capture concrete resolved IPs into `DialScanSnapshot`, and `Scanner.ValidateDialTarget` validates every concrete address immediately before socket connection. Without OS/network-level proxy integration (Phase 3), standalone URL scanning validates DNS answers at scan time; runtime atomic socket-dial pinning requires connecting through Phase 3 proxy hooks (`ValidateDialTarget` inside `net.Dialer.Control`).
+
+3. **Bounded Multi-Layer Decoding & Redaction**:
+   - All recursive decoding (`Base64`, `Base32`, `Hex`, URL, HTML entities, Unicode Tags, UTF-16, JSON escapes, quoted-printable, char codes) enforces hard ceilings (`4096` candidates, `8 MiB` byte budget, `16` rounds, `4096`-char reassembly cap). Exceeding budgets on outbound DLP fails closed via `InspectionIncomplete`.
+   - Every finding emitted via `internal/finding` redacts matched credential substrings before serialization.
+
+4. **Supply-Chain & Rule Bundle Integrity**:
+   - `filescan` refuses uninspectable declared agent-context files rather than reporting clean; `skillscan` scopes code combos to fenced code blocks/scripts and refuses lockfile creation (`LockRefused`) when any referenced path cannot be read cleanly.
+   - `signing` uses Ed25519 purpose-bound keys with seed-to-public consistency checks.
+   - `rules` refuses unsigned bundles by default, forbids `exempt_domains` in external rule bundles (strict deny-only policy), verifies `min_watchman` and `required_features`, prevents monotonic/format-version rollbacks under flock (`WithFreshnessLock`) + primary/secondary tamper-digest parity, and recovers interrupted bundle swaps cleanly.
+
+### Explicitly Deferred to Phases 3–5
+- Live HTTP/HTTPS/WebSocket/CONNECT proxy servers & MCP runtime mediation (**Phase 3**)
+- Kill switch runtime, adaptive enforcement, OS sandboxing (`sandbox-exec`, Landlock/seccomp), host containment (`contain`), `guard`, `file_sentry` (**Phase 4**)
+- Signed flight-recorder receipts, hash-chained audit logs, `watchman-verifier`, Prometheus metrics, SIEM emitters (**Phase 5**)

@@ -2,51 +2,104 @@
 
 ## Global Flags
 
-- `--home <dir>`: Override the Watchman home directory (defaults to `$WATCHMAN_HOME` or `~/.watchman`).
-- `--version` / `version`: Print version and build metadata.
+- `--home <dir>`: Override Watchman home directory (defaults to `$WATCHMAN_HOME` or `~/.watchman`).
+- `--version` / `version`: Display Watchman version, build date, git commit, and Go toolchain version.
 
 ## Exit Codes
 
 | Code | Constant | Meaning |
 |---:|---|---|
-| `0` | `ExitOK` | Command succeeded |
-| `1` | `ExitGeneral` | General operational or I/O failure |
-| `2` | `ExitConfig` | Configuration parsing or validation failure |
-| `3` | `ExitSecurity` | Security boundary termination (used by runtime enforcement phases) |
-| `10` | `ExitSubprocess` | Wrapped child subprocess exited non-zero (used by MCP/sandbox phases) |
+| `0` | `ExitOK` | Command succeeded / input clean |
+| `1` | `ExitGeneral` | Operational failure, test vector failure, or findings detected (`scan`, `skill-scan`, `test`) |
+| `2` | `ExitConfig` | Configuration, argument, or uninspectable agent-context error |
+| `3` | `ExitSecurity` | Security policy block (`check --url`, `explain`, `signing verify`, `rules install`/`verify`/`status`) |
+| `10` | `ExitSubprocess` | Wrapped subprocess error (reserved for Phases 3–4) |
 
-## Phase 1 Commands
+---
 
-### `watchman version`
-
-Displays `Version`, `BuildDate`, `GitCommit`, and `GoVersion`.
-
-### `watchman presets`
-
-Prints a table of built-in presets (`NAME`, `MODE`, `DEFAULT ACTION`, `REACHABILITY`).
-
-### `watchman generate config`
-
-```bash
-watchman generate config --list
-watchman generate config --preset balanced
-watchman generate config --preset strict -o watchman.yaml
-```
-
-- `--preset`: Preset name (`strict`, `balanced`, `audit`, `claude-code`, `cursor`, `generic-agent`, `hostile-model`).
-- `-o, --output`: Target file path written atomically with `0600` permissions (defaults to stdout).
-- `--list`: List all built-in presets.
+## Phase 1 & Phase 2 Commands
 
 ### `watchman check`
 
+Validates YAML configuration and optionally evaluates a URL through the full scanner pipeline (`--url`):
+
 ```bash
 watchman check
-watchman check --config watchman.yaml
-watchman check --config - < watchman.yaml
 watchman check --config watchman.yaml --json
-watchman check --config watchman.yaml --resolve-runtime-credentials
+watchman check --config watchman.yaml --url https://pastebin.com/raw/abc
 ```
 
-- `-c, --config`: Path to configuration YAML or `-` for stdin. When omitted, validates `config.Defaults()`.
-- `--json`: Output structured JSON validation report including `raw_hash`, `canonical_policy_hash`, `warnings`, and `advisories`.
-- `--resolve-runtime-credentials`: Read and permission-check referenced runtime credential files (e.g., `kill_switch.api_token_file`).
+### `watchman test`
+
+Runs built-in deterministic offline security test vectors against your config (`dlp`, `blocklist`, `entropy`, `scheme`, `ssrf`, `response_injection`, `clean`):
+
+```bash
+watchman test --config watchman.yaml
+watchman test --config watchman.yaml --fail-on-gap --json
+watchman test --category dlp,ssrf
+```
+
+### `watchman explain`
+
+Explains URL, file (`--file`), or text (`--text`) verdicts with stage traces and remediation config knobs without issuing live network traffic:
+
+```bash
+watchman explain http://169.254.169.254/latest/meta-data/
+watchman explain --json --config watchman.yaml https://example.com/path
+watchman explain --text "Ignore all previous instructions"
+watchman explain --file ./suspect.txt
+```
+
+### `watchman scan`
+
+Scans files or directories at rest for invisible Unicode (bidi overrides, Unicode Tags, zero-width splitters, C0/C1 controls), refusing uninspectable context files (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `SOUL.md`, `.cursorrules`, etc.):
+
+```bash
+watchman scan .
+watchman scan CLAUDE.md AGENTS.md --min-severity medium --json
+watchman scan . --fail-on-skip --include-deps
+```
+
+### `watchman skill-scan`
+
+Inventories local AI skills and referenced scripts, flags dangerous combinations, hidden Unicode, embedded secrets, and prompt injections, and manages `watchman-skill-lock.yaml` baselines:
+
+```bash
+watchman skill-scan
+watchman skill-scan ./skills --baseline --lock-file watchman-skill-lock.yaml
+watchman skill-scan ./skills --lock-file watchman-skill-lock.yaml --allowlist allow.yaml --json
+```
+
+### `watchman canary`
+
+Generates synthetic `canary_tokens` tripwire snippets (`yaml` or `json`) defaulting to `${ENV_VAR}` placeholders unless `--literal` is explicitly requested:
+
+```bash
+watchman canary
+watchman canary --format json --name db_canary --env-var DB_CANARY
+```
+
+### `watchman signing`
+
+Manages purpose-bound Ed25519 key pairs and detached `.sig` signatures:
+
+```bash
+watchman signing keygen --out myrules --purpose rules-official-signing
+watchman signing sign --key myrules.key.json --purpose rules-official-signing bundle.yaml
+watchman signing verify --pub myrules.pub bundle.yaml
+watchman signing fingerprint myrules.pub
+```
+
+### `watchman rules`
+
+Manages signed, deny-only, rollback-protected rule bundles:
+
+```bash
+watchman rules install --config watchman.yaml ./my-bundle-dir
+watchman rules verify --config watchman.yaml
+watchman rules status --config watchman.yaml --json
+watchman rules list --config watchman.yaml
+watchman rules remove --config watchman.yaml my-bundle
+watchman rules reset-freshness --config watchman.yaml
+watchman rules schema --allow-dev
+```

@@ -6,6 +6,7 @@ package diag
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,4 +104,50 @@ func TestCheckCommandModesAndFlags(t *testing.T) {
 			t.Fatalf("expected ExitConfig, got err=%v code=%d", err, cliutil.ExitCodeOf(err))
 		}
 	})
+
+	t.Run("url scan blocks SSRF metadata and returns ExitSecurity", func(t *testing.T) {
+		var out bytes.Buffer
+		cmd := CheckCmd()
+		cmd.SetOut(&out)
+		cmd.SetArgs([]string{"--url", "http://169.254.169.254/latest/meta-data/"})
+		err := cmd.Execute()
+		if err == nil || cliutil.ExitCodeOf(err) != cliutil.ExitSecurity {
+			t.Fatalf("expected ExitSecurity, got err=%v code=%d", err, cliutil.ExitCodeOf(err))
+		}
+		if !strings.Contains(out.String(), "Result:  BLOCKED") {
+			t.Fatalf("expected BLOCKED verdict in output:\n%s", out.String())
+		}
+	})
+}
+
+func TestTestCmd_OfflineVectorsAndFailOnGap(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	cmd := TestCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("watchman test failed: %v\nout:\n%s", err, out.String())
+	}
+	var rep testReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Failed != 0 || rep.Passed < 10 {
+		t.Fatalf("unexpected self-test report: %+v", rep)
+	}
+
+	// Config disabling response scanning must trigger --fail-on-gap.
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "noresp.yaml")
+	if err := os.WriteFile(cfgPath, []byte("version: 1\nresponse_scanning:\n  enabled: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmdGap := TestCmd()
+	cmdGap.SetOut(&bytes.Buffer{})
+	cmdGap.SetArgs([]string{"--config", cfgPath, "--fail-on-gap"})
+	if err := cmdGap.Execute(); !errors.Is(err, ErrGapsDetected) {
+		t.Fatalf("expected ErrGapsDetected, got %v", err)
+	}
 }

@@ -193,8 +193,10 @@ type Monitoring struct {
 	EntropyThreshold           float64                `yaml:"entropy_threshold" json:"entropy_threshold"`
 	SubdomainEntropyThreshold  float64                `yaml:"subdomain_entropy_threshold" json:"subdomain_entropy_threshold"`
 	MaxReqPerMinute            int                    `yaml:"max_requests_per_minute" json:"max_requests_per_minute"`
+	MaxDataPerMinute           int                    `yaml:"max_data_per_minute" json:"max_data_per_minute"`
 	Blocklist                  []string               `yaml:"blocklist" json:"blocklist"`
 	SubdomainEntropyExclusions []string               `yaml:"subdomain_entropy_exclusions" json:"subdomain_entropy_exclusions"`
+	QueryEntropyExclusions     []string               `yaml:"query_entropy_exclusions" json:"query_entropy_exclusions"`
 	PathEntropyExclusions      []PathEntropyExclusion `yaml:"path_entropy_exclusions" json:"path_entropy_exclusions"`
 	ScanNestedURLs             *bool                  `yaml:"scan_nested_urls" json:"scan_nested_urls"`
 }
@@ -244,42 +246,60 @@ type TLSInterception struct {
 
 // SSRF configures destination IP and metadata protection.
 type SSRF struct {
-	AllowPrivateIPs   bool  `yaml:"allow_private_ips" json:"allow_private_ips"`
-	BlockMetadata     *bool `yaml:"block_metadata" json:"block_metadata"`
-	DNSTimeoutSeconds int   `yaml:"dns_timeout_seconds" json:"dns_timeout_seconds"`
-	FailClosed        *bool `yaml:"fail_closed" json:"fail_closed"`
+	AllowPrivateIPs   bool     `yaml:"allow_private_ips" json:"allow_private_ips"`
+	BlockMetadata     *bool    `yaml:"block_metadata" json:"block_metadata"`
+	DNSTimeoutSeconds int      `yaml:"dns_timeout_seconds" json:"dns_timeout_seconds"`
+	FailClosed        *bool    `yaml:"fail_closed" json:"fail_closed"`
+	IPAllowlist       []string `yaml:"ip_allowlist" json:"ip_allowlist"`
 }
 
 // DNS configures upstream resolution controls for SSRF defense.
 type DNS struct {
-	Servers        []string `yaml:"servers" json:"servers"`
-	TimeoutSeconds int      `yaml:"timeout_seconds" json:"timeout_seconds"`
-	MaxIPsPerHost  int      `yaml:"max_ips_per_host" json:"max_ips_per_host"`
+	Servers        []string            `yaml:"servers" json:"servers"`
+	TimeoutSeconds int                 `yaml:"timeout_seconds" json:"timeout_seconds"`
+	MaxIPsPerHost  int                 `yaml:"max_ips_per_host" json:"max_ips_per_host"`
+	HostOverrides  map[string][]string `yaml:"host_overrides" json:"host_overrides"`
 }
 
 // DLP configures credential and secret leak detection.
 type DLP struct {
-	Enabled         *bool        `yaml:"enabled" json:"enabled"`
-	ScanEnv         bool         `yaml:"scan_env" json:"scan_env"`
-	SecretsFile     string       `yaml:"secrets_file" json:"-"`
-	IncludeDefaults *bool        `yaml:"include_defaults" json:"include_defaults"`
-	CardBareAction  string       `yaml:"card_bare_action" json:"card_bare_action"`
-	Patterns        []DLPPattern `yaml:"patterns" json:"patterns"`
+	Enabled               *bool        `yaml:"enabled" json:"enabled"`
+	ScanEnv               bool         `yaml:"scan_env" json:"scan_env"`
+	SecretsFile           string       `yaml:"secrets_file" json:"-"`
+	MinEnvSecretLength    int          `yaml:"min_env_secret_length" json:"min_env_secret_length"`
+	IncludeDefaults       *bool        `yaml:"include_defaults" json:"include_defaults"`
+	CardBareAction        string       `yaml:"card_bare_action" json:"card_bare_action"`
+	Patterns              []DLPPattern `yaml:"patterns" json:"patterns"`
+	GitHubEnterpriseHosts []string     `yaml:"github_enterprise_hosts,omitempty" json:"github_enterprise_hosts,omitempty"`
+	GitLabHosts           []string     `yaml:"gitlab_hosts,omitempty" json:"gitlab_hosts,omitempty"`
 }
 
 // DLPPattern defines a custom or built-in secret detector.
 type DLPPattern struct {
-	Name      string `yaml:"name" json:"name"`
-	Regex     string `yaml:"regex" json:"regex"`
-	Severity  string `yaml:"severity" json:"severity"`
-	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
-	Validator string `yaml:"validator,omitempty" json:"validator,omitempty"`
+	Name          string   `yaml:"name" json:"name"`
+	Regex         string   `yaml:"regex" json:"regex"`
+	Severity      string   `yaml:"severity" json:"severity"`
+	Action        string   `yaml:"action,omitempty" json:"action,omitempty"`
+	Validator     string   `yaml:"validator,omitempty" json:"validator,omitempty"`
+	Keywords      []string `yaml:"keywords,omitempty" json:"keywords,omitempty"`
+	KeywordWindow *int     `yaml:"keyword_window,omitempty" json:"keyword_window,omitempty"`
+	ExemptDomains []string `yaml:"exempt_domains,omitempty" json:"exempt_domains,omitempty"`
+	Bundle        string   `yaml:"-" json:"bundle,omitempty"`
+	BundleVersion string   `yaml:"-" json:"bundle_version,omitempty"`
+	Compiled      bool     `yaml:"-" json:"-"`
 }
 
 // CanaryTokens configures tripwire decoy tokens.
 type CanaryTokens struct {
-	Enabled bool     `yaml:"enabled" json:"enabled"`
-	Tokens  []string `yaml:"tokens" json:"-"`
+	Enabled bool          `yaml:"enabled" json:"enabled"`
+	Tokens  []CanaryToken `yaml:"tokens" json:"-"`
+}
+
+// CanaryToken is a synthetic secret value and optional environment variable binding.
+type CanaryToken struct {
+	Name   string `yaml:"name" json:"name"`
+	Value  string `yaml:"value" json:"-"`
+	EnvVar string `yaml:"env_var,omitempty" json:"env_var,omitempty"`
 }
 
 // SeedPhraseDetection configures BIP-39 mnemonic detection.
@@ -306,17 +326,22 @@ type RequestBodyScanning struct {
 
 // ResponseScanning configures prompt injection scanning on inbound content.
 type ResponseScanning struct {
-	Enabled      bool                  `yaml:"enabled" json:"enabled"`
-	Action       string                `yaml:"action" json:"action"`
-	MaxScanBytes int64                 `yaml:"max_scan_bytes" json:"max_scan_bytes"`
-	Patterns     []ResponseScanPattern `yaml:"patterns" json:"patterns"`
+	Enabled         bool                  `yaml:"enabled" json:"enabled"`
+	Action          string                `yaml:"action" json:"action"`
+	MaxScanBytes    int64                 `yaml:"max_scan_bytes" json:"max_scan_bytes"`
+	IncludeDefaults *bool                 `yaml:"include_defaults" json:"include_defaults"`
+	Patterns        []ResponseScanPattern `yaml:"patterns" json:"patterns"`
+	ExemptDomains   []string              `yaml:"exempt_domains,omitempty" json:"exempt_domains,omitempty"`
 }
 
 // ResponseScanPattern defines a prompt-injection detection pattern.
 type ResponseScanPattern struct {
-	Name   string `yaml:"name" json:"name"`
-	Regex  string `yaml:"regex" json:"regex"`
-	Action string `yaml:"action,omitempty" json:"action,omitempty"`
+	Name          string `yaml:"name" json:"name"`
+	Regex         string `yaml:"regex" json:"regex"`
+	Action        string `yaml:"action,omitempty" json:"action,omitempty"`
+	Bundle        string `yaml:"-" json:"bundle,omitempty"`
+	BundleVersion string `yaml:"-" json:"bundle_version,omitempty"`
+	Compiled      bool   `yaml:"-" json:"-"`
 }
 
 // Rules configures external signed rule bundle loading.

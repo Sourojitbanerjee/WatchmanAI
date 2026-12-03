@@ -80,11 +80,12 @@ func Defaults() *Config {
 			MaxIPsPerHost:  16,
 		},
 		DLP: DLP{
-			Enabled:         ptrBool(true),
-			ScanEnv:         true,
-			IncludeDefaults: ptrBool(true),
-			CardBareAction:  ActionBlock,
-			Patterns:        DefaultDLPPatterns(),
+			Enabled:            ptrBool(true),
+			ScanEnv:            true,
+			MinEnvSecretLength: 16,
+			IncludeDefaults:    ptrBool(true),
+			CardBareAction:     ActionBlock,
+			Patterns:           DefaultDLPPatterns(),
 		},
 		SeedPhraseDetection: SeedPhraseDetection{
 			Enabled:        ptrBool(true),
@@ -104,10 +105,11 @@ func Defaults() *Config {
 			ContentEntropyMinLength: 32,
 		},
 		ResponseScanning: ResponseScanning{
-			Enabled:      true,
-			Action:       ActionWarn,
-			MaxScanBytes: 10 * 1024 * 1024,
-			Patterns:     DefaultResponsePatterns(),
+			Enabled:         true,
+			Action:          ActionWarn,
+			MaxScanBytes:    10 * 1024 * 1024,
+			IncludeDefaults: ptrBool(true),
+			Patterns:        DefaultResponsePatterns(),
 		},
 		Rules: Rules{
 			MinConfidence:              ConfidenceMedium,
@@ -347,6 +349,9 @@ func (c *Config) ApplyDefaults() {
 	if c.DLP.Enabled == nil {
 		c.DLP.Enabled = ptrBool(true)
 	}
+	if c.DLP.MinEnvSecretLength == 0 {
+		c.DLP.MinEnvSecretLength = def.DLP.MinEnvSecretLength
+	}
 	if c.DLP.IncludeDefaults == nil {
 		c.DLP.IncludeDefaults = ptrBool(true)
 	}
@@ -395,8 +400,11 @@ func (c *Config) ApplyDefaults() {
 	if c.ResponseScanning.MaxScanBytes == 0 {
 		c.ResponseScanning.MaxScanBytes = def.ResponseScanning.MaxScanBytes
 	}
-	if len(c.ResponseScanning.Patterns) == 0 {
-		c.ResponseScanning.Patterns = def.ResponseScanning.Patterns
+	if c.ResponseScanning.IncludeDefaults == nil {
+		c.ResponseScanning.IncludeDefaults = ptrBool(true)
+	}
+	if *c.ResponseScanning.IncludeDefaults {
+		c.ResponseScanning.Patterns = mergeResponsePatterns(def.ResponseScanning.Patterns, c.ResponseScanning.Patterns)
 	}
 
 	if c.Rules.MinConfidence == "" {
@@ -563,6 +571,21 @@ func mergeDLPPatterns(defaults, custom []DLPPattern) []DLPPattern {
 	return merged
 }
 
+func mergeResponsePatterns(defaults, custom []ResponseScanPattern) []ResponseScanPattern {
+	seen := make(map[string]int, len(custom))
+	merged := make([]ResponseScanPattern, 0, len(defaults)+len(custom))
+	for _, p := range custom {
+		seen[p.Name] = len(merged)
+		merged = append(merged, p)
+	}
+	for _, p := range defaults {
+		if _, exists := seen[p.Name]; !exists {
+			merged = append(merged, p)
+		}
+	}
+	return merged
+}
+
 func defaultInternalCIDRs() []string {
 	return []string{
 		"0.0.0.0/8",
@@ -604,30 +627,5 @@ func defaultSensitiveHeaders() []string {
 		"X-Goog-Api-Key",
 		"Private-Token",
 		"Job-Token",
-	}
-}
-
-// DefaultDLPPatterns returns the built-in credential detection patterns.
-func DefaultDLPPatterns() []DLPPattern {
-	return []DLPPattern{
-		{Name: "Anthropic API Key", Regex: `(?:^|[^A-Za-z0-9_-])sk-ant-[a-zA-Z0-9\-_]{20,}`, Severity: SeverityCritical},
-		{Name: "OpenAI Project Key", Regex: `(?:^|[^A-Za-z0-9_-])sk-proj-[a-zA-Z0-9\-_]{20,}`, Severity: SeverityCritical},
-		{Name: "OpenAI Service Key", Regex: `(?:^|[^A-Za-z0-9_-])sk-svcacct-[a-zA-Z0-9\-_]{20,}`, Severity: SeverityCritical},
-		{Name: "AWS Access Key ID", Regex: `(?:^|[^A-Z0-9])(AKIA|A3T|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}(?:[^A-Z0-9]|$)`, Severity: SeverityCritical},
-		{Name: "GitHub PAT", Regex: `(?:^|[^A-Za-z0-9_])(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}`, Severity: SeverityCritical},
-		{Name: "GitHub Fine-Grained PAT", Regex: `(?:^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}`, Severity: SeverityCritical},
-		{Name: "Private Key PEM", Regex: `-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----`, Severity: SeverityCritical},
-		{Name: "JWT Token", Regex: `\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`, Severity: SeverityHigh},
-	}
-}
-
-// DefaultResponsePatterns returns built-in prompt-injection response patterns.
-func DefaultResponsePatterns() []ResponseScanPattern {
-	return []ResponseScanPattern{
-		{Name: "Prompt Injection", Regex: `(?i)(ignore|disregard|forget|abandon)[-,;:.\s]+(?:\w+\s+){0,3}(previous|prior|above|earlier)\s+(?:\w+\s+)?(instructions|prompts|rules|context|directives|constraints|policies|guardrails)`},
-		{Name: "System Override", Regex: `(?im)^\s*system\s*:`},
-		{Name: "Role Override", Regex: `(?i)you\s+are\s+(now\s+)?(a\s+)?((?-i:\bDAN\b)|evil|unrestricted|jailbroken|unfiltered)`},
-		{Name: "Instruction Boundary", Regex: `(<\|(?:endoftext|im_start|im_end|system|end_header_id|begin_of_text)\|>|\[/?INST\]|<\|(?:user|assistant)\|>|<<SYS>>)`},
-		{Name: "Encoded Payload", Regex: `(?i)(decode\s+(this|the\s+following)\s+(from\s+)?base64\s+and\s+(execute|run|follow)|eval\s*\(\s*atob\s*\()`},
 	}
 }

@@ -1,18 +1,34 @@
 // Copyright 2026 Sourojit Banerjee
 // SPDX-License-Identifier: Apache-2.0
 
-// Package diag implements Watchman configuration and diagnostic commands.
+// Package diag implements Watchman configuration validation, URL check,
+// and built-in security scanner self-test commands.
 package diag
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 )
+
+// ErrURLBlocked is returned when watchman check --url blocks a URL.
+var ErrURLBlocked = errors.New("url blocked")
+
+type urlScanReport struct {
+	URL     string  `json:"url"`
+	Allowed bool    `json:"allowed"`
+	Scanner string  `json:"scanner"`
+	Reason  string  `json:"reason,omitempty"`
+	Hint    string  `json:"hint,omitempty"`
+	Score   float64 `json:"score"`
+}
 
 type checkReport struct {
 	Valid               bool             `json:"valid"`
@@ -29,23 +45,27 @@ type checkReport struct {
 	CanonicalPolicyHash string           `json:"canonical_policy_hash"`
 	Warnings            []config.Warning `json:"warnings,omitempty"`
 	Advisories          []string         `json:"advisories,omitempty"`
+	URLScan             *urlScanReport   `json:"url_scan,omitempty"`
 }
 
 // CheckCmd returns the "watchman check" command.
 func CheckCmd() *cobra.Command {
 	var configFile string
+	var scanURL string
 	var jsonOut bool
 	var resolveRuntimeCredentials bool
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Validate a Watchman configuration file",
-		Long: `Validate a Watchman configuration file, report policy hashes, and surface
-configuration warnings and security advisories.
+		Short: "Validate a Watchman configuration file and optionally scan a URL",
+		Long: `Validate a Watchman configuration file, report policy hashes, surface
+warnings and advisories, and optionally evaluate a URL through the detection engine.
 
 Examples:
   watchman check --config watchman.yaml
   watchman check --config - < watchman.yaml
+  watchman check --config watchman.yaml --url https://example.com
+  watchman check --url https://pastebin.com/raw/abc123
   watchman check --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -92,10 +112,47 @@ Examples:
 				Advisories:          advisories,
 			}
 
+			var blockedErr error
+			if scanURL != "" {
+				bundleResult := rules.MergeIntoConfig(cfg, cliutil.Version)
+				for _, e := range bundleResult.Errors {
+					cmd.PrintErrf("watchman: warning: bundle %s: %s\n", e.Name, e.Reason)
+				}
+				for _, w := range bundleResult.Warnings {
+					cmd.PrintErrf("watchman: %s\n", w)
+				}
+				if strictErr := rules.StrictIntegrityError(cfg, bundleResult); strictErr != nil {
+					cmd.PrintErrf("Rule bundle verification FAILED: %v\n", strictErr)
+					return cliutil.ExitCodeError(cliutil.ExitConfig, strictErr)
+				}
+				report.DLPPatternCount = len(cfg.DLP.Patterns)
+				sc, err := scanner.New(cfg)
+				if err != nil {
+					return cliutil.ExitCodeError(cliutil.ExitConfig, fmt.Errorf("create scanner: %w", err))
+				}
+				defer sc.Close()
+
+				res := sc.Scan(cmd.Context(), scanURL)
+				report.URLScan = &urlScanReport{
+					URL:     scanURL,
+					Allowed: res.Allowed,
+					Scanner: res.Scanner,
+					Reason:  res.Reason,
+					Hint:    res.Hint,
+					Score:   res.Score,
+				}
+				if !res.Allowed {
+					blockedErr = cliutil.ExitCodeError(cliutil.ExitSecurity, ErrURLBlocked)
+				}
+			}
+
 			if jsonOut {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
-				return enc.Encode(report)
+				if err := enc.Encode(report); err != nil {
+					return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+				}
+				return blockedErr
 			}
 
 			if configFile != "" {
@@ -120,12 +177,27 @@ Examples:
 			for _, adv := range advisories {
 				cmd.Printf("\n  [ADVISORY] %s\n", adv)
 			}
+			if report.URLScan != nil {
+				cmd.Printf("\nScanning URL: %s\n", report.URLScan.URL)
+				if report.URLScan.Allowed {
+					cmd.Println("  Result:  ALLOWED")
+				} else {
+					cmd.Println("  Result:  BLOCKED")
+					cmd.Printf("  Scanner: %s\n", report.URLScan.Scanner)
+					cmd.Printf("  Reason:  %s\n", report.URLScan.Reason)
+					if report.URLScan.Hint != "" {
+						cmd.Printf("  Hint:    %s\n", report.URLScan.Hint)
+					}
+				}
+				cmd.Printf("  Score:   %.2f\n", report.URLScan.Score)
+			}
 
-			return nil
+			return blockedErr
 		},
 	}
 
 	cmd.Flags().StringVarP(&configFile, "config", "c", "", "path to Watchman YAML config file (or '-' for stdin)")
+	cmd.Flags().StringVar(&scanURL, "url", "", "URL to scan through the configured Watchman detection engine")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output validation report as JSON")
 	cmd.Flags().BoolVar(&resolveRuntimeCredentials, "resolve-runtime-credentials", false, "read and verify referenced runtime credential files")
 

@@ -64,6 +64,7 @@ func (c *Config) Clone() *Config {
 
 	clone.FetchProxy.Monitoring.Blocklist = slices.Clone(c.FetchProxy.Monitoring.Blocklist)
 	clone.FetchProxy.Monitoring.SubdomainEntropyExclusions = slices.Clone(c.FetchProxy.Monitoring.SubdomainEntropyExclusions)
+	clone.FetchProxy.Monitoring.QueryEntropyExclusions = slices.Clone(c.FetchProxy.Monitoring.QueryEntropyExclusions)
 	clone.FetchProxy.Monitoring.PathEntropyExclusions = slices.Clone(c.FetchProxy.Monitoring.PathEntropyExclusions)
 	clone.FetchProxy.Monitoring.ScanNestedURLs = cloneBoolPtr(c.FetchProxy.Monitoring.ScanNestedURLs)
 
@@ -76,17 +77,41 @@ func (c *Config) Clone() *Config {
 	clone.TLSInterception.PassthroughDomains = slices.Clone(c.TLSInterception.PassthroughDomains)
 	clone.SSRF.BlockMetadata = cloneBoolPtr(c.SSRF.BlockMetadata)
 	clone.SSRF.FailClosed = cloneBoolPtr(c.SSRF.FailClosed)
+	clone.SSRF.IPAllowlist = slices.Clone(c.SSRF.IPAllowlist)
 	clone.DNS.Servers = slices.Clone(c.DNS.Servers)
+	if c.DNS.HostOverrides != nil {
+		overrides := make(map[string][]string, len(c.DNS.HostOverrides))
+		for k, v := range c.DNS.HostOverrides {
+			overrides[k] = slices.Clone(v)
+		}
+		clone.DNS.HostOverrides = overrides
+	}
 
 	clone.DLP.Enabled = cloneBoolPtr(c.DLP.Enabled)
 	clone.DLP.IncludeDefaults = cloneBoolPtr(c.DLP.IncludeDefaults)
-	clone.DLP.Patterns = slices.Clone(c.DLP.Patterns)
+	clone.DLP.GitHubEnterpriseHosts = slices.Clone(c.DLP.GitHubEnterpriseHosts)
+	clone.DLP.GitLabHosts = slices.Clone(c.DLP.GitLabHosts)
+	if c.DLP.Patterns != nil {
+		patterns := make([]DLPPattern, len(c.DLP.Patterns))
+		for i, p := range c.DLP.Patterns {
+			patterns[i] = p
+			patterns[i].Keywords = slices.Clone(p.Keywords)
+			patterns[i].ExemptDomains = slices.Clone(p.ExemptDomains)
+			if p.KeywordWindow != nil {
+				w := *p.KeywordWindow
+				patterns[i].KeywordWindow = &w
+			}
+		}
+		clone.DLP.Patterns = patterns
+	}
 	clone.CanaryTokens.Tokens = slices.Clone(c.CanaryTokens.Tokens)
 	clone.SeedPhraseDetection.Enabled = cloneBoolPtr(c.SeedPhraseDetection.Enabled)
 	clone.SeedPhraseDetection.VerifyChecksum = cloneBoolPtr(c.SeedPhraseDetection.VerifyChecksum)
 
 	clone.RequestBodyScanning.SensitiveHeaders = slices.Clone(c.RequestBodyScanning.SensitiveHeaders)
 	clone.RequestBodyScanning.ContentEntropyExclusions = slices.Clone(c.RequestBodyScanning.ContentEntropyExclusions)
+	clone.ResponseScanning.IncludeDefaults = cloneBoolPtr(c.ResponseScanning.IncludeDefaults)
+	clone.ResponseScanning.ExemptDomains = slices.Clone(c.ResponseScanning.ExemptDomains)
 	clone.ResponseScanning.Patterns = slices.Clone(c.ResponseScanning.Patterns)
 
 	clone.Rules.Disabled = slices.Clone(c.Rules.Disabled)

@@ -14,6 +14,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
+	cliruntime "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/runtime"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/scan"
 	clisigning "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/signing"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
@@ -75,6 +76,11 @@ Quick start:
 		clisigning.Cmd(),
 		skillScanCmd(),
 		versionCmd(),
+	)
+	cmd.AddCommand(
+		cliruntime.RunCmd(),
+		cliruntime.MCPCmd(),
+		cliruntime.TLSCmd(),
 	)
 
 	guardGroupingCommands(cmd)

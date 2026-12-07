@@ -192,6 +192,11 @@ func (c *Config) validateProxies() error {
 	if c.ForwardProxy.MaxTunnelSeconds <= 0 || c.ForwardProxy.IdleTimeoutSeconds <= 0 {
 		return fmt.Errorf("forward_proxy timeouts must be positive")
 	}
+	for i, port := range c.ForwardProxy.ConnectPorts {
+		if port <= 0 || port > 65535 {
+			return fmt.Errorf("forward_proxy.connect_ports[%d] (%d) must be in 1..65535", i, port)
+		}
+	}
 
 	if c.WebSocketProxy.MaxMessageBytes <= 0 || c.WebSocketProxy.MaxConcurrentConnections <= 0 ||
 		c.WebSocketProxy.MaxConnectionSeconds <= 0 || c.WebSocketProxy.IdleTimeoutSeconds <= 0 {
@@ -448,6 +453,9 @@ func (c *Config) validateMCP() error {
 	if !isAllowedAction(c.MCPInputScanning.OnParseError, ActionBlock, ActionWarn) {
 		return fmt.Errorf("mcp_input_scanning.on_parse_error %q must be block or warn", c.MCPInputScanning.OnParseError)
 	}
+	if c.MCPInputScanning.ResponseTimeoutSeconds < 0 {
+		return fmt.Errorf("mcp_input_scanning.response_timeout_seconds must not be negative")
+	}
 	if !isAllowedAction(c.MCPToolScanning.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
 		return fmt.Errorf("mcp_tool_scanning.action %q is invalid", c.MCPToolScanning.Action)
 	}
@@ -461,12 +469,41 @@ func (c *Config) validateMCP() error {
 		if strings.TrimSpace(r.Tool) == "" {
 			return fmt.Errorf("mcp_tool_policy.rules[%d].tool must not be empty", i)
 		}
+		if _, err := regexp.Compile(r.Tool); err != nil {
+			return fmt.Errorf("mcp_tool_policy.rules[%d].tool: invalid regex: %w", i, err)
+		}
+		if r.ArgPattern != "" {
+			if _, err := regexp.Compile(r.ArgPattern); err != nil {
+				return fmt.Errorf("mcp_tool_policy.rules[%d].arg_pattern: invalid regex: %w", i, err)
+			}
+		}
+		if r.ArgKey != "" {
+			if _, err := regexp.Compile(r.ArgKey); err != nil {
+				return fmt.Errorf("mcp_tool_policy.rules[%d].arg_key: invalid regex: %w", i, err)
+			}
+		}
+		if r.ArgType != "" {
+			switch r.ArgType {
+			case "string", "number", "boolean", "array", "object":
+			default:
+				return fmt.Errorf("mcp_tool_policy.rules[%d].arg_type %q is invalid", i, r.ArgType)
+			}
+		}
 		if !isAllowedAction(r.Action, ActionAllow, ActionBlock, ActionAsk, ActionWarn, ActionDefer) {
 			return fmt.Errorf("mcp_tool_policy.rules[%d].action %q is invalid", i, r.Action)
 		}
 	}
 	if c.MCPSessionBinding.MaxSessions <= 0 {
 		return fmt.Errorf("mcp_session_binding.max_sessions must be positive")
+	}
+	if c.MCPSessionBinding.UnknownToolAction != "" && !isAllowedAction(c.MCPSessionBinding.UnknownToolAction, ActionWarn, ActionBlock) {
+		return fmt.Errorf("mcp_session_binding.unknown_tool_action %q must be warn or block", c.MCPSessionBinding.UnknownToolAction)
+	}
+	if c.MCPSessionBinding.NoBaselineAction != "" && !isAllowedAction(c.MCPSessionBinding.NoBaselineAction, ActionWarn, ActionBlock) {
+		return fmt.Errorf("mcp_session_binding.no_baseline_action %q must be warn or block", c.MCPSessionBinding.NoBaselineAction)
+	}
+	if err := c.validateRequestPolicy(); err != nil {
+		return err
 	}
 	if !isAllowedAction(c.ToolChainDetection.Action, ActionBlock, ActionWarn, ActionAllow) {
 		return fmt.Errorf("tool_chain_detection.action %q is invalid", c.ToolChainDetection.Action)
@@ -495,6 +532,56 @@ func (c *Config) validateMCP() error {
 	}
 	if c.MediaPolicy.MaxBytes <= 0 {
 		return fmt.Errorf("media_policy.max_bytes must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateRequestPolicy() error {
+	if c.RequestPolicy == nil {
+		return nil
+	}
+	rp := c.RequestPolicy
+	for _, field := range []struct {
+		name string
+		val  string
+	}{
+		{"request_policy.on_parse_error", rp.OnParseError},
+		{"request_policy.on_opaque_operation", rp.OnOpaqueOperation},
+		{"request_policy.on_undecodable_encoding", rp.OnUndecodableEncoding},
+	} {
+		if field.val != "" && !isAllowedAction(field.val, ActionBlock, ActionWarn, ActionAllow) {
+			return fmt.Errorf("%s %q must be block, warn, or allow", field.name, field.val)
+		}
+	}
+	for i, r := range rp.Rules {
+		if strings.TrimSpace(r.Name) == "" {
+			return fmt.Errorf("request_policy.rules[%d].name must not be empty", i)
+		}
+		if !isAllowedAction(r.Action, ActionBlock, ActionWarn, ActionAllow) {
+			return fmt.Errorf("request_policy.rules[%d].action %q must be block, warn, or allow", i, r.Action)
+		}
+		if r.Route.PathPattern != "" {
+			if _, err := regexp.Compile(r.Route.PathPattern); err != nil {
+				return fmt.Errorf("request_policy.rules[%d].route.path_pattern: invalid regex: %w", i, err)
+			}
+		}
+		if r.GraphQLFieldPattern != "" {
+			if _, err := regexp.Compile(r.GraphQLFieldPattern); err != nil {
+				return fmt.Errorf("request_policy.rules[%d].graphql_field_pattern: invalid regex: %w", i, err)
+			}
+		}
+		if r.GraphQLOperation != "" {
+			switch strings.ToLower(r.GraphQLOperation) {
+			case "query", "mutation", "subscription":
+			default:
+				return fmt.Errorf("request_policy.rules[%d].graphql_operation %q must be query, mutation, or subscription", i, r.GraphQLOperation)
+			}
+		}
+		for j, h := range r.Route.Hosts {
+			if err := validateHostPattern(h); err != nil {
+				return fmt.Errorf("request_policy.rules[%d].route.hosts[%d]: %w", i, j, err)
+			}
+		}
 	}
 	return nil
 }

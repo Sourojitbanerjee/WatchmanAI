@@ -31,7 +31,7 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
 | Normalization, Destination & Seeds | `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/finding` | Phase 2 |
 | Core Detection Engine | `internal/scanner` (`url`, `dnsresolver`, `decode`, `validators`, `entropy`, `env_secrets`, `sigv4`, `canary`, `core`, `dlp_text`, `prompt_response`, `ratelimit`, `databudget`, `remediation`) | Phase 2 |
 | Static Supply-Chain & Bundles | `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules` | Phase 2 |
-| Network & MCP Mediation | `internal/proxy`, `internal/mcp`, `internal/wsutil`, `internal/session`, `internal/hitl`, `internal/certgen` | Phase 3 (Pending) |
+| Network & MCP Mediation | `internal/proxy`, `internal/mcp` (`a2amethods`, `chains`, `jsonrpc`, `policy`, `tools`, `transport`), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/decision`, `internal/blockreason`, `internal/redact`, `internal/audit`, `internal/session`, `internal/cli/runtime` | Phase 3 (Complete) |
 | Enforcement & Containment | `internal/killswitch`, `internal/sandbox`, `internal/guard`, `internal/filesentry` | Phase 4 (Pending) |
 | Evidence & Operations | `internal/receipt`, `internal/recorder`, `internal/metrics`, `internal/emit`, `cmd/watchman-verifier` | Phase 5 (Pending) |
 | Release & Hardening | `Dockerfile`, `charts/`, `deploy/`, `.github/workflows/`, end-to-end hardening | Phase 6 (Pending) |

@@ -1,0 +1,496 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package proxy
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gobwas/ws"
+	gobwasutil "github.com/gobwas/ws/wsutil"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	wswrap "github.com/Sourojitbanerjee/WatchmanAI/internal/wsutil"
+)
+
+func isWebSocketUpgrade(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	upgrade := strings.ToLower(strings.TrimSpace(r.Header.Get("Upgrade")))
+	if upgrade != "websocket" {
+		return false
+	}
+	for _, connVal := range r.Header.Values("Connection") {
+		for _, tok := range strings.Split(connVal, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedScheme string) {
+	cfg := p.effectiveConfig()
+	reqID := r.Header.Get("X-Request-Id")
+
+	if !cfg.WebSocketProxy.Enabled {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryNever).WithLayer("websocket").WithRequestID(reqID), http.StatusForbidden, "websocket_proxy is disabled")
+		return
+	}
+
+	targetURL := buildWSTargetURL(r, forcedScheme)
+	if targetURL == "" {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryModified).WithLayer("websocket").WithRequestID(reqID), http.StatusBadRequest, "invalid WebSocket target URL")
+		return
+	}
+
+	// Validate destination through Phase 2 URL + WebSocket + SSRF pipeline.
+	scanRes := p.Scanner.ScanWebSocket(r.Context(), targetURL)
+	urlDec := p.applyAdapter(r.Context(), decision.FromScannerResult(scanRes, targetURL, TransportWebSocket))
+	p.logDecision("websocket_handshake", r.Method, targetURL, reqID, urlDec)
+	if !urlDec.Allowed {
+		blockreason.WriteJSONError(w, urlDec.BlockInfo(reqID), http.StatusForbidden, "WebSocket handshake blocked by Watchman security policy")
+		return
+	}
+
+	// Evaluate request_policy against handshake HTTP route before upgrading.
+	if m := p.ReqPolicy(); m != nil {
+		uParsed, _ := url.Parse(targetURL)
+		rpDec := p.applyAdapter(r.Context(), m.Evaluate(uParsed.Hostname(), r.Method, uParsed.Path, r.Header, nil, TransportWebSocket))
+		if !rpDec.Allowed {
+			blockreason.WriteJSONError(w, rpDec.BlockInfo(reqID), http.StatusForbidden, "WebSocket route denied by request_policy")
+			return
+		}
+	}
+
+	select {
+	case p.wsSem <- struct{}{}:
+		defer func() { <-p.wsSem }()
+	default:
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.WSCapacityExceeded, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("websocket").WithRequestID(reqID), http.StatusServiceUnavailable, "WebSocket connection limit reached")
+		return
+	}
+
+	snap, hasSnap := SnapshotFromResult(targetURL, scanRes)
+	var snapPtr *scanner.DialScanSnapshot
+	if hasSnap {
+		snapPtr = &snap
+	}
+
+	// Strip compression extensions & cookies according to policy before dialing upstream.
+	dialHeaders := buildWSUpstreamHeaders(r, targetURL, cfg.WebSocketProxy)
+	uParsed, _ := url.Parse(targetURL)
+	dialCtx := ws.Dialer{
+		Header:  ws.HandshakeHeaderHTTP(dialHeaders),
+		NetDial: SafeDialContext(p.Scanner, 10*time.Second, snapPtr),
+	}
+	if strings.EqualFold(uParsed.Scheme, "wss") {
+		dialCtx.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ServerName: uParsed.Hostname(),
+			RootCAs:    p.UpstreamCAs,
+		}
+	}
+
+	upConn, upBuf, _, err := dialCtx.Dial(r.Context(), targetURL)
+	if err != nil {
+		var dialBlock *DialBlockError
+		if errors.As(err, &dialBlock) {
+			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "WebSocket dial blocked: "+dialBlock.Detail)
+			return
+		}
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("websocket").WithRequestID(reqID), http.StatusBadGateway, "upstream WebSocket dial failed: "+redact.SanitizeLogString(err.Error()))
+		return
+	}
+	defer upConn.Close()
+
+	var upReader io.Reader = upConn
+	if upBuf != nil {
+		upReader = upBuf
+	}
+
+	// Negotiate client WebSocket upgrade cleanly with compression extensions disabled when configured.
+	upgrader := ws.HTTPUpgrader{
+		Header: http.Header{"X-Watchman-Mediated": {"1"}},
+	}
+	if cfg.WebSocketProxy.StripCompression == nil || *cfg.WebSocketProxy.StripCompression {
+		// Suppress Sec-WebSocket-Extensions so permessage-deflate cannot bypass frame scanning.
+		r.Header.Del("Sec-WebSocket-Extensions")
+	}
+	clientConn, clientBuf, _, err := upgrader.Upgrade(r, w)
+	if err != nil {
+		return
+	}
+	defer clientConn.Close()
+
+	var clientReader io.Reader = clientConn
+	if clientBuf != nil && clientBuf.Reader != nil && clientBuf.Reader.Buffered() > 0 {
+		clientReader = io.MultiReader(clientBuf.Reader, clientConn)
+	}
+
+	p.relayWebSocket(r.Context(), clientConn, clientReader, upConn, upReader, uParsed.Hostname(), targetURL, reqID, cfg)
+}
+
+func buildWSTargetURL(r *http.Request, forcedScheme string) string {
+	scheme := forcedScheme
+	if scheme == "" {
+		if r.TLS != nil || strings.EqualFold(r.URL.Scheme, "https") || strings.EqualFold(r.URL.Scheme, "wss") {
+			scheme = "wss"
+		} else {
+			scheme = "ws"
+		}
+	}
+	host := r.URL.Host
+	if host == "" {
+		host = r.Host
+	}
+	if host == "" {
+		return ""
+	}
+	u := url.URL{
+		Scheme:   scheme,
+		Host:     host,
+		Path:     r.URL.Path,
+		RawQuery: r.URL.RawQuery,
+	}
+	return u.String()
+}
+
+func buildWSUpstreamHeaders(r *http.Request, targetURL string, cfg config.WebSocketProxy) http.Header {
+	out := make(http.Header)
+	for k, vs := range r.Header {
+		lk := strings.ToLower(k)
+		switch lk {
+		case "upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-accept":
+			continue
+		case "sec-websocket-extensions":
+			if cfg.StripCompression == nil || *cfg.StripCompression {
+				continue
+			}
+		case "cookie":
+			if !cfg.ForwardCookies {
+				continue
+			}
+		case "origin":
+			if cfg.OriginPolicy != config.OriginPolicyForward {
+				continue
+			}
+		}
+		for _, v := range vs {
+			out.Add(k, v)
+		}
+	}
+	if cfg.OriginPolicy != config.OriginPolicyForward {
+		if u, err := url.Parse(targetURL); err == nil && u.Host != "" {
+			originScheme := "http"
+			if strings.EqualFold(u.Scheme, "wss") {
+				originScheme = "https"
+			}
+			out.Set("Origin", originScheme+"://"+u.Host)
+		}
+	}
+	return out
+}
+
+func (p *Proxy) relayWebSocket(
+	parentCtx context.Context,
+	clientConn net.Conn,
+	clientReader io.Reader,
+	upConn net.Conn,
+	upReader io.Reader,
+	hostname string,
+	targetURL string,
+	reqID string,
+	cfg *config.Config,
+) {
+	maxMsg := cfg.WebSocketProxy.MaxMessageBytes
+	if maxMsg <= 0 {
+		maxMsg = 1048576
+	}
+	scanText := cfg.WebSocketProxy.ScanTextFrames == nil || *cfg.WebSocketProxy.ScanTextFrames
+	allowBinary := cfg.WebSocketProxy.AllowBinaryFrames
+	idleTimeout := time.Duration(cfg.WebSocketProxy.IdleTimeoutSeconds) * time.Second
+	maxConn := time.Duration(cfg.WebSocketProxy.MaxConnectionSeconds) * time.Second
+
+	ctx, cancel := context.WithCancel(parentCtx)
+	defer cancel()
+	if maxConn > 0 {
+		var ltCancel context.CancelFunc
+		ctx, ltCancel = context.WithTimeout(ctx, maxConn)
+		defer ltCancel()
+	}
+	go func() {
+		<-ctx.Done()
+		_ = clientConn.Close()
+		_ = upConn.Close()
+	}()
+
+	clockStart := time.Now()
+	var lastActivity atomic.Int64
+	touch := func() { lastActivity.Store(time.Since(clockStart).Nanoseconds()) }
+	idleExpired := func() bool {
+		return idleTimeout > 0 && time.Since(clockStart)-time.Duration(lastActivity.Load()) >= idleTimeout
+	}
+
+	var clientWriteMu, upWriteMu sync.Mutex
+	var wg sync.WaitGroup
+
+	// Client -> Upstream pump.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		frag := wswrap.FragmentState{MaxBytes: maxMsg}
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			if idleTimeout > 0 {
+				_ = clientConn.SetReadDeadline(clockStart.Add(time.Duration(lastActivity.Load()) + idleTimeout))
+			}
+			hdr, err := ws.ReadHeader(clientReader)
+			if err != nil {
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() && !idleExpired() {
+					continue
+				}
+				return
+			}
+			touch()
+			if hdr.OpCode.IsControl() && hdr.Length > wswrap.MaxControlPayload {
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, ws.StatusProtocolError, "control frame too large")
+				clientWriteMu.Unlock()
+				return
+			}
+			if !hdr.OpCode.IsControl() && (hdr.Length < 0 || hdr.Length > int64(maxMsg)) {
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, ws.StatusMessageTooBig, wswrap.ReasonMessageTooLarge)
+				clientWriteMu.Unlock()
+				return
+			}
+			payload := make([]byte, int(hdr.Length))
+			if len(payload) > 0 {
+				if _, err := io.ReadFull(clientReader, payload); err != nil {
+					return
+				}
+			}
+			if hdr.Masked {
+				ws.Cipher(payload, hdr.Mask, 0)
+			}
+
+			if hdr.OpCode.IsControl() {
+				switch hdr.OpCode {
+				case ws.OpClose:
+					code, reason := ws.ParseCloseFrameData(payload)
+					upWriteMu.Lock()
+					wswrap.WriteClientCloseFrame(upConn, code, reason)
+					upWriteMu.Unlock()
+					return
+				case ws.OpPing:
+					upWriteMu.Lock()
+					_ = gobwasutil.WriteClientMessage(upConn, ws.OpPing, payload)
+					upWriteMu.Unlock()
+				case ws.OpPong:
+					upWriteMu.Lock()
+					_ = gobwasutil.WriteClientMessage(upConn, ws.OpPong, payload)
+					upWriteMu.Unlock()
+				}
+				continue
+			}
+
+			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
+				p.logDecision("ws_binary_client", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary WebSocket frame rejected"))
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
+				clientWriteMu.Unlock()
+				return
+			}
+
+			complete, msg, closeCode, closeReason := frag.Process(hdr, payload)
+			if closeCode != 0 {
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
+				clientWriteMu.Unlock()
+				return
+			}
+			if !complete {
+				continue
+			}
+
+			outOp := frag.Opcode
+			if outOp == 0 {
+				outOp = ws.OpText
+			}
+			if outOp == ws.OpText {
+				if !utf8.Valid(msg) {
+					clientWriteMu.Lock()
+					wswrap.WriteCloseFrame(clientConn, ws.StatusInvalidFramePayloadData, "invalid UTF-8")
+					clientWriteMu.Unlock()
+					return
+				}
+				if scanText && p.Scanner != nil {
+					dlp := p.Scanner.ScanTextForDLP(ctx, string(msg), scanner.WithHost(hostname))
+					if !dlp.Clean || dlp.InspectionIncomplete {
+						dec := p.applyAdapter(ctx, decision.FromTextDLP(dlp, "websocket_dlp", hostname, TransportWebSocket, cfg.RequestBodyScanning.Action))
+						_ = audit.DirectionClientToServer
+						p.logDecision("ws_client_frame", "WS", targetURL, reqID, dec)
+						if !dec.Allowed {
+							clientWriteMu.Lock()
+							wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, dec.BlockInfo(reqID).WSCloseReason())
+							clientWriteMu.Unlock()
+							upWriteMu.Lock()
+							wswrap.WriteClientCloseFrame(upConn, ws.StatusNormalClosure, "")
+							upWriteMu.Unlock()
+							return
+						}
+					}
+				}
+			}
+			upWriteMu.Lock()
+			werr := gobwasutil.WriteClientMessage(upConn, outOp, msg)
+			upWriteMu.Unlock()
+			if werr != nil {
+				return
+			}
+		}
+	}()
+
+	// Upstream -> Client pump.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer cancel()
+		frag := wswrap.FragmentState{MaxBytes: maxMsg}
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			if idleTimeout > 0 {
+				_ = upConn.SetReadDeadline(clockStart.Add(time.Duration(lastActivity.Load()) + idleTimeout))
+			}
+			hdr, err := ws.ReadHeader(upReader)
+			if err != nil {
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() && !idleExpired() {
+					continue
+				}
+				return
+			}
+			touch()
+			if hdr.OpCode.IsControl() && hdr.Length > wswrap.MaxControlPayload {
+				return
+			}
+			if !hdr.OpCode.IsControl() && (hdr.Length < 0 || hdr.Length > int64(maxMsg)) {
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, ws.StatusMessageTooBig, wswrap.ReasonMessageTooLarge)
+				clientWriteMu.Unlock()
+				return
+			}
+			payload := make([]byte, int(hdr.Length))
+			if len(payload) > 0 {
+				if _, err := io.ReadFull(upReader, payload); err != nil {
+					return
+				}
+			}
+			if hdr.Masked {
+				ws.Cipher(payload, hdr.Mask, 0)
+			}
+
+			if hdr.OpCode.IsControl() {
+				switch hdr.OpCode {
+				case ws.OpClose:
+					code, reason := ws.ParseCloseFrameData(payload)
+					clientWriteMu.Lock()
+					wswrap.WriteCloseFrame(clientConn, code, reason)
+					clientWriteMu.Unlock()
+					return
+				case ws.OpPing:
+					clientWriteMu.Lock()
+					_ = gobwasutil.WriteServerMessage(clientConn, ws.OpPing, payload)
+					clientWriteMu.Unlock()
+				case ws.OpPong:
+					clientWriteMu.Lock()
+					_ = gobwasutil.WriteServerMessage(clientConn, ws.OpPong, payload)
+					clientWriteMu.Unlock()
+				}
+				continue
+			}
+
+			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
+				p.logDecision("ws_binary_server", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary server WebSocket frame rejected"))
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
+				clientWriteMu.Unlock()
+				return
+			}
+
+			complete, msg, closeCode, closeReason := frag.Process(hdr, payload)
+			if closeCode != 0 {
+				clientWriteMu.Lock()
+				wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
+				clientWriteMu.Unlock()
+				return
+			}
+			if !complete {
+				continue
+			}
+
+			outOp := frag.Opcode
+			if outOp == 0 {
+				outOp = ws.OpText
+			}
+			if outOp == ws.OpText {
+				if !utf8.Valid(msg) {
+					clientWriteMu.Lock()
+					wswrap.WriteCloseFrame(clientConn, ws.StatusInvalidFramePayloadData, "invalid UTF-8")
+					clientWriteMu.Unlock()
+					return
+				}
+				if scanText && p.Scanner != nil {
+					respRes := p.Scanner.ScanResponseWithSuppress(ctx, string(msg), hostname, cfg.Suppress)
+					dResp := p.applyAdapter(ctx, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))
+					if !dResp.Allowed || dResp.Verdict == decision.VerdictWarn {
+						p.logDecision("ws_server_frame", "WS", targetURL, reqID, dResp)
+					}
+					if !dResp.Allowed {
+						clientWriteMu.Lock()
+						wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, dResp.BlockInfo(reqID).WSCloseReason())
+						clientWriteMu.Unlock()
+						return
+					}
+					if len(dResp.ModifiedPayload) > 0 {
+						msg = dResp.ModifiedPayload
+					}
+				}
+			}
+
+			clientWriteMu.Lock()
+			werr := gobwasutil.WriteServerMessage(clientConn, outOp, msg)
+			clientWriteMu.Unlock()
+			if werr != nil {
+				return
+			}
+		}
+	}()
+
+	wg.Wait()
+}

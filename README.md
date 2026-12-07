@@ -35,9 +35,9 @@ Project Status
 
 Watchman is under active development.
 
-The initial foundation and detection engine have been implemented, with MCP and agent network mediation under development.
+The configuration foundation, core detection engine, and Phase 3 MCP/network runtime mediation proxy (MCP stdio/HTTP/WebSocket proxy, tool poisoning & policy checks, A2A inspection, HTTP/CONNECT/TLS MITM, WebSocket proxy, Browser Shield, and DNS-rebinding-safe dial pinning) are implemented.
 
-Some planned capabilities are not yet available in production. See the project documentation for implementation status and known limitations.
+Advanced enforcement/containment (Phase 4) and signed flight-recorder receipts (Phase 5) remain planned. See [docs/architecture.md](docs/architecture.md) and [docs/security-model.md](docs/security-model.md) for implementation scope and known limitations.
 
 Technology
 

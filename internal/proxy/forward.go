@@ -1,0 +1,465 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+)
+
+const maxConcurrentTunnels = 1024
+
+func normalizeConnectTarget(rawTarget string) (host, port, scanURL string, ok bool) {
+	target := strings.TrimSpace(rawTarget)
+	if _, _, err := net.SplitHostPort(target); err != nil {
+		bare := strings.TrimPrefix(strings.TrimSuffix(target, "]"), "[")
+		target = net.JoinHostPort(bare, "443")
+	}
+	h, p, err := net.SplitHostPort(target)
+	if err != nil || h == "" || p == "" {
+		return "", "", "", false
+	}
+	num, convErr := strconv.ParseUint(p, 10, 16)
+	if convErr != nil || num == 0 {
+		return "", "", "", false
+	}
+	return h, p, "https://" + net.JoinHostPort(h, p) + "/", true
+}
+
+func isConnectPortAllowed(portStr string, allowed []int) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 {
+		return false
+	}
+	for _, a := range allowed {
+		if a == port {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
+	cfg := p.effectiveConfig()
+	reqID := r.Header.Get("X-Request-Id")
+
+	if !cfg.ForwardProxy.Enabled {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryNever).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusForbidden, "forward_proxy is disabled")
+		return
+	}
+
+	host, port, scanURL, ok := normalizeConnectTarget(r.Host)
+	if !ok {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryModified).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusBadRequest, "malformed CONNECT target")
+		return
+	}
+	if !isConnectPortAllowed(port, cfg.ForwardProxy.ConnectPorts) {
+		info := blockreason.New(blockreason.ConnectPortNotAllowed, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("forward_proxy").WithRequestID(reqID)
+		p.logDecision("connect_port", r.Method, scanURL, reqID, decision.Block(TransportConnect, "forward_proxy", blockreason.ConnectPortNotAllowed, "CONNECT port not permitted"))
+		blockreason.WriteJSONError(w, info, http.StatusForbidden, fmt.Sprintf("CONNECT port %s not allowed", port))
+		return
+	}
+
+	res, _ := p.Scanner.ScanConnect(r.Context(), scanURL)
+	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, scanURL, TransportConnect))
+	p.logDecision("connect", r.Method, scanURL, reqID, d)
+	if !d.Allowed {
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "CONNECT blocked by Watchman security policy")
+		return
+	}
+
+	snap, hasSnap := SnapshotFromResult(scanURL, res)
+	var snapPtr *scanner.DialScanSnapshot
+	if hasSnap {
+		snapPtr = &snap
+	}
+
+	select {
+	case p.tunnelSem <- struct{}{}:
+		defer func() { <-p.tunnelSem }()
+	default:
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.RateLimit, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusServiceUnavailable, "tunnel capacity exceeded")
+		return
+	}
+
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.InternalError, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("forward_proxy"), http.StatusInternalServerError, "hijacking not supported")
+		return
+	}
+
+	// Optional TLS MITM interception when enabled and domain not passed through.
+	normHost := destination.NormalizeHost(host)
+	shouldIntercept := cfg.TLSInterception.Enabled && p.CertCache != nil && !destination.MatchesDomainList(normHost, cfg.TLSInterception.PassthroughDomains)
+	if shouldIntercept {
+		clientConn, _, herr := hj.Hijack()
+		if herr != nil {
+			return
+		}
+		defer clientConn.Close()
+		_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+		p.interceptTLSTunnel(r.Context(), clientConn, host, port, snapPtr, reqID)
+		return
+	}
+
+	dialFn := SafeDialContext(p.Scanner, 10*time.Second, snapPtr)
+	upConn, err := dialFn(r.Context(), "tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		var dialBlock *DialBlockError
+		if errors.As(err, &dialBlock) {
+			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "CONNECT dial blocked: "+dialBlock.Detail)
+			return
+		}
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusBadGateway, "upstream CONNECT dial failed")
+		return
+	}
+	defer upConn.Close()
+
+	clientConn, brw, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	defer clientConn.Close()
+	_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+	_ = brw
+
+	relayConn := net.Conn(clientConn)
+	if cfg.ForwardProxy.SNIVerification == nil || *cfg.ForwardProxy.SNIVerification || cfg.ForwardProxy.SNIRequireTLS {
+		if deadline := time.Now().Add(10 * time.Second); clientConn != nil {
+			_ = clientConn.SetReadDeadline(deadline)
+		}
+		checked, sniErr := inspectConnectSNI(clientConn, host, cfg.ForwardProxy.SNIRequireTLS)
+		_ = clientConn.SetReadDeadline(time.Time{})
+		if sniErr != nil {
+			p.logDecision("connect_sni", r.Method, scanURL, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()))
+			return
+		}
+		relayConn = checked
+	}
+
+	relayBidirectional(relayConn, upConn,
+		time.Duration(cfg.ForwardProxy.MaxTunnelSeconds)*time.Second,
+		time.Duration(cfg.ForwardProxy.IdleTimeoutSeconds)*time.Second,
+	)
+}
+
+func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, targetHost, targetPort string, snap *scanner.DialScanSnapshot, reqID string) {
+	cfg := p.effectiveConfig()
+	if cfg.ForwardProxy.SNIVerification == nil || *cfg.ForwardProxy.SNIVerification {
+		_ = clientConn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		checked, sniErr := inspectConnectSNI(clientConn, targetHost, true)
+		_ = clientConn.SetReadDeadline(time.Time{})
+		if sniErr != nil {
+			p.logDecision("intercept_sni", http.MethodConnect, targetHost, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()))
+			return
+		}
+		clientConn = checked
+	}
+
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			certHost := targetHost
+			if hello != nil && hello.ServerName != "" {
+				if (cfg.ForwardProxy.SNIVerification == nil || *cfg.ForwardProxy.SNIVerification) &&
+					normalizeSNIHost(hello.ServerName) != normalizeSNIHost(targetHost) {
+					return nil, fmt.Errorf("SNI %q does not match CONNECT target %q", hello.ServerName, targetHost)
+				}
+				certHost = hello.ServerName
+			}
+			return p.CertCache.GetCertificate(certHost)
+		},
+	}
+
+	tlsClient := tls.Server(clientConn, tlsCfg)
+	if err := tlsClient.HandshakeContext(ctx); err != nil {
+		return
+	}
+	defer tlsClient.Close()
+
+	maxLifetime := time.Duration(cfg.ForwardProxy.MaxTunnelSeconds) * time.Second
+	tunnelCtx := ctx
+	if maxLifetime > 0 {
+		var cancel context.CancelFunc
+		tunnelCtx, cancel = context.WithTimeout(ctx, maxLifetime)
+		defer cancel()
+	}
+
+	srv := &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(_ net.Listener) context.Context { return tunnelCtx },
+		Handler: http.HandlerFunc(func(iw http.ResponseWriter, ir *http.Request) {
+			targetScheme := "https"
+			u := &url.URL{
+				Scheme:   targetScheme,
+				Host:     net.JoinHostPort(targetHost, targetPort),
+				Path:     ir.URL.Path,
+				RawQuery: ir.URL.RawQuery,
+			}
+			if isWebSocketUpgrade(ir) {
+				wsURL := *u
+				wsURL.Scheme = "wss"
+				ir2 := ir.Clone(ir.Context())
+				ir2.URL = &wsURL
+				p.handleWebSocket(iw, ir2, "wss")
+				return
+			}
+			// Re-run full URL + SSRF + DLP pipeline inside decrypted HTTPS request!
+			scanRes := p.Scanner.Scan(ir.Context(), u.String())
+			urlDec := p.applyAdapter(ir.Context(), decision.FromScannerResult(scanRes, u.String(), TransportConnect))
+			if !urlDec.Allowed {
+				p.logDecision("intercept_url", ir.Method, u.String(), reqID, urlDec)
+				blockreason.WriteJSONError(iw, urlDec.BlockInfo(reqID), http.StatusForbidden, "HTTPS intercepted request blocked by Watchman")
+				return
+			}
+			reqSnap := snap
+			if s, ok := SnapshotFromResult(u.String(), scanRes); ok {
+				reqSnap = &s
+			}
+			maxResp := cfg.TLSInterception.MaxResponseBytes
+			p.forwardHTTPRequest(iw, ir, u, targetHost, reqSnap, maxResp, TransportConnect)
+		}),
+	}
+	ln := newSingleConnListener(tlsClient)
+	_ = srv.Serve(ln)
+}
+
+func (p *Proxy) handleForwardHTTP(w http.ResponseWriter, r *http.Request) {
+	cfg := p.effectiveConfig()
+	reqID := r.Header.Get("X-Request-Id")
+	if !cfg.ForwardProxy.Enabled {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryNever).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusForbidden, "forward_proxy is disabled")
+		return
+	}
+	targetURL := r.URL.String()
+	res := p.Scanner.Scan(r.Context(), targetURL)
+	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, targetURL, TransportForward))
+	p.logDecision("forward_url", r.Method, targetURL, reqID, d)
+	if !d.Allowed {
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "request blocked by Watchman security policy")
+		return
+	}
+	snap, hasSnap := SnapshotFromResult(targetURL, res)
+	var snapPtr *scanner.DialScanSnapshot
+	if hasSnap {
+		snapPtr = &snap
+	}
+	maxResp := cfg.ResponseScanning.MaxScanBytes
+	p.forwardHTTPRequest(w, r, r.URL, r.URL.Hostname(), snapPtr, maxResp, TransportForward)
+}
+
+func (p *Proxy) forwardHTTPRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+	targetURL *url.URL,
+	host string,
+	snap *scanner.DialScanSnapshot,
+	maxRespBytes int64,
+	transportName string,
+) {
+	reqID := r.Header.Get("X-Request-Id")
+	dec, forwardBody, err := p.InspectHTTPRequest(r.Context(), r, host, transportName)
+	p.logDecision("http_request", r.Method, targetURL.String(), reqID, dec)
+	if err != nil || !dec.Allowed {
+		if dec.Allowed {
+			dec = decision.Block(transportName, "request_body", blockreason.BadRequest, "failed inspecting HTTP request")
+		}
+		blockreason.WriteJSONError(w, dec.BlockInfo(reqID), http.StatusForbidden, "request blocked by Watchman security policy")
+		return
+	}
+
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableCompression = true
+	tr.Proxy = nil
+	tr.DialContext = SafeDialContext(p.Scanner, 10*time.Second, snap)
+	if strings.EqualFold(targetURL.Scheme, "https") {
+		tr.TLSClientConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ServerName: host,
+			RootCAs:    p.UpstreamCAs,
+		}
+	}
+
+	client := &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: tr,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	var bodyReader io.Reader
+	if len(forwardBody) > 0 {
+		bodyReader = bytes.NewReader(forwardBody)
+	}
+	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bodyReader)
+	if err != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryModified).WithLayer("forward_proxy"), http.StatusBadRequest, "failed creating upstream request")
+		return
+	}
+	copyProxyHeaders(upReq.Header, r.Header)
+	responseencoding.RequestIdentity(upReq.Header)
+	if dec.Verdict == decision.VerdictWarn && len(forwardBody) != len(upReq.Header.Get("Content-Length")) && len(forwardBody) > 0 {
+		upReq.ContentLength = int64(len(forwardBody))
+		upReq.Header.Del("Content-Encoding")
+	}
+
+	resp, err := client.Do(upReq)
+	if err != nil {
+		var dialBlock *DialBlockError
+		if errors.As(err, &dialBlock) {
+			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "dial blocked: "+string(dialBlock.Reason))
+			return
+		}
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy"), http.StatusBadGateway, "upstream HTTP error: "+redact.SanitizeLogString(err.Error()))
+		return
+	}
+	defer resp.Body.Close()
+
+	respDec, outBody, outCT, rerr := p.InspectHTTPResponse(r.Context(), resp, host, maxRespBytes, transportName)
+	p.logDecision("http_response", r.Method, targetURL.String(), reqID, respDec)
+	if rerr != nil || !respDec.Allowed {
+		if respDec.Allowed {
+			respDec = decision.Block(transportName, "response", blockreason.ResponseIncomplete, "upstream response inspection failed")
+		}
+		blockreason.WriteJSONError(w, respDec.BlockInfo(reqID), http.StatusForbidden, "response blocked by Watchman security policy")
+		return
+	}
+
+	for k, vs := range resp.Header {
+		lk := strings.ToLower(k)
+		if lk == "content-length" || lk == "content-encoding" || lk == "transfer-encoding" || lk == "connection" {
+			continue
+		}
+		for _, v := range vs {
+			w.Header().Add(k, v)
+		}
+	}
+	if outCT != "" {
+		w.Header().Set("Content-Type", outCT)
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(outBody)))
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(outBody)
+}
+
+func copyProxyHeaders(dst, src http.Header) {
+	for k, vs := range src {
+		switch strings.ToLower(k) {
+		case "proxy-connection", "proxy-authenticate", "proxy-authorization", "connection", "keep-alive", "te", "trailers", "transfer-encoding", "upgrade", "accept-encoding":
+			continue
+		}
+		for _, v := range vs {
+			dst.Add(k, v)
+		}
+	}
+}
+
+func relayBidirectional(a, b net.Conn, maxLifetime, idleTimeout time.Duration) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if maxLifetime > 0 {
+		var ltCancel context.CancelFunc
+		ctx, ltCancel = context.WithTimeout(ctx, maxLifetime)
+		defer ltCancel()
+	}
+
+	go func() {
+		<-ctx.Done()
+		_ = a.Close()
+		_ = b.Close()
+	}()
+
+	var wg sync.WaitGroup
+	pipe := func(dst, src net.Conn) {
+		defer wg.Done()
+		defer cancel()
+		buf := make([]byte, 32*1024)
+		for {
+			if idleTimeout > 0 {
+				_ = src.SetReadDeadline(time.Now().Add(idleTimeout))
+			}
+			n, err := src.Read(buf)
+			if n > 0 {
+				if idleTimeout > 0 {
+					_ = dst.SetWriteDeadline(time.Now().Add(idleTimeout))
+				}
+				if _, werr := dst.Write(buf[:n]); werr != nil {
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	wg.Add(2)
+	go pipe(b, a)
+	go pipe(a, b)
+	wg.Wait()
+}
+
+// singleConnListener turns one hijacked TLS net.Conn into a net.Listener for http.Server.
+type singleConnListener struct {
+	mu     sync.Mutex
+	conn   net.Conn
+	served bool
+	closed chan struct{}
+}
+
+func newSingleConnListener(conn net.Conn) *singleConnListener {
+	return &singleConnListener{conn: conn, closed: make(chan struct{})}
+}
+
+func (l *singleConnListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if !l.served {
+		l.served = true
+		c := l.conn
+		l.mu.Unlock()
+		return c, nil
+	}
+	l.mu.Unlock()
+	<-l.closed
+	return nil, net.ErrClosed
+}
+
+func (l *singleConnListener) Close() error {
+	l.mu.Lock()
+	select {
+	case <-l.closed:
+	default:
+		close(l.closed)
+	}
+	l.mu.Unlock()
+	return nil
+}
+
+func (l *singleConnListener) Addr() net.Addr {
+	if l.conn != nil {
+		return l.conn.LocalAddr()
+	}
+	return &net.TCPAddr{}
+}

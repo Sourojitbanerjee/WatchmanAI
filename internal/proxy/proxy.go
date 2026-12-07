@@ -1,0 +1,337 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package proxy
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/certgen"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/reqpolicy"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/shield"
+)
+
+const (
+	TransportFetch     = "fetch"
+	TransportForward   = "forward"
+	TransportConnect   = "connect"
+	TransportWebSocket = "websocket"
+	maxRedirects       = 10
+)
+
+// Proxy implements Watchman's combined Fetch, Forward HTTP, CONNECT Tunnel,
+// optional TLS Interception, and WebSocket proxy HTTP server.
+type Proxy struct {
+	mu           sync.RWMutex
+	cfg          *config.Config
+	Scanner      *scanner.Scanner
+	Logger       *audit.Logger
+	Adapter      decision.EnforcementAdapter
+	CertCache    *certgen.CertCache
+	Sessions     *session.Store
+	UpstreamCAs  *x509.CertPool // optional custom trust store for MITM testing/enterprise CAs
+	reqPolicyPtr atomic.Pointer[reqpolicy.Matcher]
+	shieldEngine *shield.Engine
+	cardBaseline *mcp.CardBaseline
+	wsSem        chan struct{}
+	tunnelSem    chan struct{}
+}
+
+// Option customizes Proxy construction.
+type Option func(*Proxy)
+
+// WithEnforcementAdapter overrides the Phase 3 BoundaryAdapter (Phase 4 extension hook).
+func WithEnforcementAdapter(a decision.EnforcementAdapter) Option {
+	return func(p *Proxy) { p.Adapter = a }
+}
+
+// WithCertCache injects a preconfigured TLS MITM CA certificate cache.
+func WithCertCache(cc *certgen.CertCache) Option {
+	return func(p *Proxy) { p.CertCache = cc }
+}
+
+// WithUpstreamRootCAs configures custom trusted CAs when verifying TLS upstreams under MITM.
+func WithUpstreamRootCAs(pool *x509.CertPool) Option {
+	return func(p *Proxy) { p.UpstreamCAs = pool }
+}
+
+// New initializes a production Proxy over Watchman's Phase 2 scanner.
+func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...Option) (*Proxy, error) {
+	if cfg == nil {
+		cfg = config.Defaults()
+	}
+	maxWS := cfg.WebSocketProxy.MaxConcurrentConnections
+	if maxWS <= 0 {
+		maxWS = 128
+	}
+	p := &Proxy{
+		cfg:          cfg,
+		Scanner:      sc,
+		Logger:       logger,
+		Adapter:      decision.BoundaryAdapter{Enforce: cfg.Enforce},
+		Sessions:     session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.SessionProfiling.MaxSessions)}),
+		shieldEngine: shield.NewEngine(),
+		cardBaseline: mcp.NewCardBaseline(),
+		wsSem:        make(chan struct{}, maxWS),
+		tunnelSem:    make(chan struct{}, maxConcurrentTunnels),
+	}
+	for _, o := range opts {
+		if o != nil {
+			o(p)
+		}
+	}
+	if err := p.setupRequestPolicy(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.TLSInterception.Enabled && p.CertCache == nil {
+		caCert, caKey, err := certgen.LoadCA(cfg.TLSInterception.CACertPath, cfg.TLSInterception.CAKeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("tls interception CA load: %w", err)
+		}
+		ttl, _ := time.ParseDuration(cfg.TLSInterception.CertTTL)
+		cc, err := certgen.NewCertCache(caCert, caKey, ttl, cfg.TLSInterception.CertCacheSize)
+		if err != nil {
+			return nil, err
+		}
+		p.CertCache = cc
+	}
+	return p, nil
+}
+
+// UpdateConfig atomically swaps config and compiled request_policy on hot-reload.
+func (p *Proxy) UpdateConfig(cfg *config.Config, sc *scanner.Scanner) error {
+	if cfg == nil {
+		return errors.New("proxy: nil config")
+	}
+	m, err := reqpolicy.NewMatcher(cfg.RequestPolicy)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.cfg = cfg
+	if sc != nil {
+		p.Scanner = sc
+	}
+	p.Adapter = decision.BoundaryAdapter{Enforce: cfg.Enforce}
+	p.mu.Unlock()
+	p.reqPolicyPtr.Store(m)
+	return nil
+}
+
+func (p *Proxy) setupRequestPolicy(cfg *config.Config) error {
+	m, err := reqpolicy.NewMatcher(cfg.RequestPolicy)
+	if err != nil {
+		return err
+	}
+	p.reqPolicyPtr.Store(m)
+	return nil
+}
+
+// ReqPolicy returns the active compiled request_policy Matcher.
+func (p *Proxy) ReqPolicy() *reqpolicy.Matcher {
+	return p.reqPolicyPtr.Load()
+}
+
+func (p *Proxy) effectiveConfig() *config.Config {
+	p.mu.RLock()
+	cfg := p.cfg
+	p.mu.RUnlock()
+	if cfg != nil {
+		return cfg
+	}
+	return config.Defaults()
+}
+
+func (p *Proxy) applyAdapter(ctx context.Context, d decision.Decision) decision.Decision {
+	if p.Adapter != nil {
+		out, err := p.Adapter.Apply(ctx, d)
+		if err != nil {
+			return decision.Block(d.Transport, d.Layer, blockreason.InternalError, err.Error())
+		}
+		return out
+	}
+	return d
+}
+
+// ServeHTTP dispatches CONNECT, WebSocket upgrades, Forward proxy requests,
+// Fetch proxy endpoints (/fetch, /healthz), cleanly failing closed on unsupported traffic.
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect {
+		p.handleConnect(w, r)
+		return
+	}
+	if isWebSocketUpgrade(r) {
+		p.handleWebSocket(w, r, "")
+		return
+	}
+	if r.URL.IsAbs() {
+		p.handleForwardHTTP(w, r)
+		return
+	}
+	switch r.URL.Path {
+	case "/healthz", "/health":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","service":"watchman"}` + "\n"))
+	case "/fetch":
+		p.handleFetch(w, r)
+	default:
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityLow, blockreason.RetryNever).WithLayer("proxy"), http.StatusNotFound, "unknown watchman proxy endpoint")
+	}
+}
+
+func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
+	cfg := p.effectiveConfig()
+	reqID := r.Header.Get("X-Request-Id")
+
+	var targetURL string
+	switch r.Method {
+	case http.MethodGet:
+		targetURL = strings.TrimSpace(r.URL.Query().Get("url"))
+	case http.MethodPost:
+		var body struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityLow, blockreason.RetryModified).WithLayer("fetch").WithRequestID(reqID), http.StatusBadRequest, "invalid JSON fetch request")
+			return
+		}
+		targetURL = strings.TrimSpace(body.URL)
+	default:
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityLow, blockreason.RetryNever).WithLayer("fetch"), http.StatusMethodNotAllowed, "GET or POST required")
+		return
+	}
+	if targetURL == "" {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityLow, blockreason.RetryModified).WithLayer("fetch").WithRequestID(reqID), http.StatusBadRequest, "missing target url")
+		return
+	}
+
+	res := p.Scanner.Scan(r.Context(), targetURL)
+	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, targetURL, TransportFetch))
+	p.logDecision("fetch_url", r.Method, targetURL, reqID, d)
+	if !d.Allowed {
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "fetch blocked by Watchman security policy")
+		return
+	}
+
+	snap, hasSnap := SnapshotFromResult(targetURL, res)
+	var snapPtr *scanner.DialScanSnapshot
+	if hasSnap {
+		snapPtr = &snap
+	}
+	timeout := time.Duration(cfg.FetchProxy.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableCompression = true
+	tr.Proxy = nil
+	tr.DialContext = SafeDialContext(p.Scanner, 10*time.Second, snapPtr)
+
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return errors.New("stopped after too many redirects")
+			}
+			rRes := p.Scanner.Scan(nextReq.Context(), nextReq.URL.String())
+			rd := p.applyAdapter(nextReq.Context(), decision.FromScannerResult(rRes, nextReq.URL.String(), TransportFetch))
+			if !rd.Allowed {
+				return fmt.Errorf("redirect blocked (%s): %s", rd.ReasonCode, rd.Summary)
+			}
+			if rSnap, ok := SnapshotFromResult(nextReq.URL.String(), rRes); ok {
+				*nextReq = *nextReq.WithContext(ContextWithDialSnapshot(nextReq.Context(), rSnap))
+			}
+			return nil
+		},
+	}
+
+	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
+	if err != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryModified).WithLayer("fetch"), http.StatusBadRequest, "invalid target URL")
+		return
+	}
+	if cfg.FetchProxy.UserAgent != "" {
+		upReq.Header.Set("User-Agent", cfg.FetchProxy.UserAgent)
+	}
+	responseencoding.RequestIdentity(upReq.Header)
+
+	resp, err := client.Do(upReq)
+	if err != nil {
+		var dialBlock *DialBlockError
+		if errors.As(err, &dialBlock) {
+			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "fetch dial blocked: "+string(dialBlock.Reason))
+			return
+		}
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("fetch").WithRequestID(reqID), http.StatusBadGateway, "upstream fetch failed: "+redact.SanitizeLogString(err.Error()))
+		return
+	}
+	defer resp.Body.Close()
+
+	maxBytes := int64(cfg.FetchProxy.MaxResponseMB) * 1024 * 1024
+	parsedURL, _ := url.Parse(targetURL)
+	host := ""
+	if parsedURL != nil {
+		host = parsedURL.Hostname()
+	}
+
+	respDec, body, ct, err := p.InspectHTTPResponse(r.Context(), resp, host, maxBytes, TransportFetch)
+	if err != nil || !respDec.Allowed {
+		if respDec.Allowed {
+			respDec = decision.Block(TransportFetch, "response", blockreason.ResponseIncomplete, "upstream fetch read failed")
+		}
+		p.logDecision("fetch_response", r.Method, targetURL, reqID, respDec)
+		blockreason.WriteJSONError(w, respDec.BlockInfo(reqID), http.StatusForbidden, "fetched response blocked by Watchman security policy")
+		return
+	}
+
+	outText := string(body)
+	if isHTMLContentType(ct) {
+		vis, _ := shield.ExtractTextAndTraps(body)
+		if vis != "" {
+			outText = vis
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(resp.StatusCode)
+	_ = json.NewEncoder(w).Encode(struct {
+		URL         string `json:"url"`
+		Status      int    `json:"status"`
+		ContentType string `json:"content_type"`
+		Content     string `json:"content"`
+	}{
+		URL:         redact.URL(targetURL),
+		Status:      resp.StatusCode,
+		ContentType: ct,
+		Content:     outText,
+	})
+}
+
+func (p *Proxy) logDecision(evType, method, target, reqID string, d decision.Decision) {
+	if p.Logger != nil {
+		p.Logger.LogDecision(evType, method, target, "", reqID, d)
+	}
+}

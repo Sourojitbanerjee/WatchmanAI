@@ -1,8 +1,8 @@
-# Watchman Security Model (Phases 1–2)
+# Watchman Security Model (Phases 1–3)
 
 ## Current Scope & Honest Boundaries
 
-Watchman is built across six phases. **Phases 1 and 2 implement Watchman's strict configuration foundation, secure filesystem/JSON primitives, and complete static/offline detection engine.**
+Watchman is built across six phases. **Phases 1–3 implement Watchman's strict configuration foundation, Phase 2 static/offline detection engine, and Phase 3 runtime mediation boundary across MCP (stdio, HTTP, SSE, WebSocket), HTTP/CONNECT, optional TLS interception, WebSocket proxies, Browser Shield, Media Policy, and A2A inspection.**
 
 ### Enforced Security Controls (Phases 1–2)
 
@@ -25,7 +25,12 @@ Watchman is built across six phases. **Phases 1 and 2 implement Watchman's stric
    - `signing` uses Ed25519 purpose-bound keys with seed-to-public consistency checks.
    - `rules` refuses unsigned bundles by default, forbids `exempt_domains` in external rule bundles (strict deny-only policy), verifies `min_watchman` and `required_features`, prevents monotonic/format-version rollbacks under flock (`WithFreshnessLock`) + primary/secondary tamper-digest parity, and recovers interrupted bundle swaps cleanly.
 
-### Explicitly Deferred to Phases 3–5
-- Live HTTP/HTTPS/WebSocket/CONNECT proxy servers & MCP runtime mediation (**Phase 3**)
-- Kill switch runtime, adaptive enforcement, OS sandboxing (`sandbox-exec`, Landlock/seccomp), host containment (`contain`), `guard`, `file_sentry` (**Phase 4**)
+5. **Runtime Mediation Boundary (Phase 3)**:
+   - **MCP & A2A Mediation**: Strict framing size bounds (`MaxLineSize`), UTF-8/depth/duplicate-key/case-fold validation (`internal/jsonscan`), bidirectional inspection of tool calls, embedded resources, tool results, server notifications, Agent Cards, and tools/list poisoning/drift, plus per-session `RequestTracker` correlation and isolated per-session inventories.
+   - **DNS-Rebinding Defense**: `proxy.SafeDialContext` extracts verified IPs from Phase 2 `DialScanSnapshot` and connects directly to pinned IP literals (preserving TLS `ServerName` / HTTP `Host`), while `net.Dialer.Control` re-checks `Scanner.ValidateDialTarget` immediately prior to `connect(2)`. Honest OS limitation: POSIX sockets lack an atomic connect-by-hostname-with-expected-IP syscall, so avoiding post-scan re-resolution via snapshot IP dialing + `Control` validation is Watchman's TOCTOU guarantee.
+   - **Secret-Safe Wire & Log Privacy**: HTTP block headers (`X-Watchman-Block-Reason*`) use a strict bounded vocabulary; logs mask `Authorization`, `Cookie`, `Proxy-Authorization`, URL userinfo, sensitive query tokens, and session IDs.
+   - **Decision Model & Extension Boundary**: `internal/decision.EnforcementAdapter` separates protocol inspection from Phase 4 enforcement (`REQUIRE_APPROVAL`, `CONTAIN`, `KILL_SWITCH` fail closed in Phase 3 rather than implementing unsafe fake approvals).
+
+### Explicitly Deferred to Phases 4–5
+- Kill switch runtime, adaptive enforcement, OS sandboxing (`sandbox-exec`, Landlock/seccomp), host containment (`contain`), interactive HITL approvals, `guard`, `file_sentry` (**Phase 4**)
 - Signed flight-recorder receipts, hash-chained audit logs, `watchman-verifier`, Prometheus metrics, SIEM emitters (**Phase 5**)

@@ -1,0 +1,658 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+// Package mcp implements Watchman's MCP & A2A security mediation boundary:
+// protocol framing inspection, tool-call argument scanning, tool poisoning and
+// rug-pull drift detection, deterministic tool policy, per-session binding,
+// and bidirectional stdio / Streamable HTTP / WebSocket proxies.
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/filescan"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/chains"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/jsonrpc"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/policy"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/tools"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/normalize"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
+)
+
+// Inspector mediates MCP and A2A requests and responses against Phase 2 scanners
+// and Phase 3 protocol/policy controls without duplicating scanner logic.
+type Inspector struct {
+	Config                *config.Config
+	Scanner               *scanner.Scanner
+	ToolPolicy            *policy.Config
+	Chains                *chains.Matcher
+	ToolBaseline          *tools.ToolBaseline
+	CardBaseline          *CardBaseline
+	ExtraPoison           []rules.CompiledToolPoisonRule
+	Adapter               decision.EnforcementAdapter
+	Audit                 *audit.Logger
+	AllowUnboundResponses bool
+	RequireInitialized    bool
+	DeniedMethods         map[string]struct{}
+	Target                string
+	MaxMessageBytes       int
+}
+
+// NewInspector builds a configured MCP Inspector with safe defaults.
+func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logger, extraPoison []rules.CompiledToolPoisonRule) (*Inspector, error) {
+	if cfg == nil {
+		cfg = config.Defaults()
+	}
+	var polCfg *policy.Config
+	if cfg.MCPToolPolicy.Enabled {
+		var err error
+		polCfg, err = policy.New(cfg.MCPToolPolicy)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var enforcePtr *bool
+	if cfg.Enforce != nil {
+		enforcePtr = cfg.Enforce
+	}
+	return &Inspector{
+		Config:          cfg,
+		Scanner:         sc,
+		ToolPolicy:      polCfg,
+		Chains:          chains.New(cfg.ToolChainDetection),
+		ToolBaseline:    tools.NewToolBaseline(),
+		CardBaseline:    NewCardBaseline(),
+		ExtraPoison:     extraPoison,
+		Adapter:         decision.BoundaryAdapter{Enforce: enforcePtr},
+		Audit:           auditLog,
+		MaxMessageBytes: 10 * 1024 * 1024,
+	}, nil
+}
+
+// InspectRequest parses, validates, normalizes, and scans an outbound agent -> server
+// MCP or A2A message (object or JSON-RPC batch). It returns the unified Decision,
+// optional rewritten bytes (when redaction modifies arguments), and per-message RequestMeta
+// so callers can track request IDs and handle replies safely.
+func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, raw []byte, transport string) (decision.Decision, []byte, []RequestMeta) {
+	cfg := ins.effectiveConfig()
+	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
+		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_framing", blockreason.RequestBodyInspectionLimit, fmt.Sprintf("MCP request exceeds %d bytes", ins.MaxMessageBytes)), "")
+		return d, nil, nil
+	}
+
+	if err := jsonrpc.ValidateMessage(raw, jsonrpc.DefaultMaxDepth); err != nil {
+		code := blockreason.MCPParseError
+		summary := "invalid MCP JSON-RPC request: " + redact.SanitizeLogString(err.Error())
+		var d decision.Decision
+		if cfg.MCPInputScanning.OnParseError == config.ActionWarn {
+			d = decision.Warn(transport, "mcp_parser", code, summary)
+		} else {
+			d = decision.Block(transport, "mcp_parser", code, summary)
+		}
+		return ins.applyAdapter(ctx, d, ""), nil, nil
+	}
+
+	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
+	if err != nil {
+		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC request")
+		return ins.applyAdapter(ctx, d, ""), nil, nil
+	}
+
+	metas := make([]RequestMeta, 0, len(msgs))
+	var stageDecisions []decision.Decision
+	outMsgs := make([]json.RawMessage, 0, len(msgs))
+	modifiedAny := false
+
+	for _, env := range msgs {
+		if !env.IsRequest() {
+			// Client replies (e.g. sampling responses) or malformed envelopes still get field scanned.
+			d := ins.scanGenericJSONFields(ctx, env.Result, "mcp_client_reply", transport, false)
+			if len(env.Params) > 0 {
+				d = decision.Combine(d, ins.scanGenericJSONFields(ctx, env.Params, "mcp_client_reply", transport, false))
+			}
+			stageDecisions = append(stageDecisions, d)
+			rawObj, _ := json.Marshal(env)
+			outMsgs = append(outMsgs, rawObj)
+			continue
+		}
+
+		dOne, modEnv, meta := ins.inspectSingleRequest(ctx, sess, env, transport)
+		if sess != nil {
+			meta.SessionID = sess.ID()
+		}
+		metas = append(metas, meta)
+		stageDecisions = append(stageDecisions, dOne)
+		if modEnv != nil {
+			modifiedAny = true
+			rawObj, _ := json.Marshal(modEnv)
+			outMsgs = append(outMsgs, rawObj)
+		} else {
+			rawObj, _ := json.Marshal(env)
+			outMsgs = append(outMsgs, rawObj)
+		}
+	}
+
+	finalDecision := decision.Combine(stageDecisions...)
+	if finalDecision.PolicyHash == "" {
+		finalDecision.PolicyHash = cfg.CanonicalPolicyHash()
+	}
+	if sess != nil {
+		finalDecision.SessionID = sess.ID()
+	}
+
+	toolLabel := ""
+	methodLabel := ""
+	if len(metas) > 0 {
+		toolLabel = metas[0].ToolName
+		methodLabel = metas[0].Method
+	}
+	finalDecision = ins.applyAdapter(ctx, finalDecision, methodLabel)
+	ins.logDecision("mcp_request", methodLabel, ins.Target, toolLabel, finalDecision)
+
+	if !finalDecision.Allowed {
+		return finalDecision, nil, metas
+	}
+	if modifiedAny {
+		var out []byte
+		if isBatch {
+			out, _ = json.Marshal(outMsgs)
+		} else if len(outMsgs) == 1 {
+			out = outMsgs[0]
+		}
+		return finalDecision, out, metas
+	}
+	return finalDecision, raw, metas
+}
+
+func (ins *Inspector) inspectSingleRequest(ctx context.Context, sess *session.State, env jsonrpc.Envelope, transport string) (decision.Decision, *jsonrpc.Envelope, RequestMeta) {
+	cfg := ins.effectiveConfig()
+	method := strings.TrimSpace(env.Method)
+	kind := jsonrpc.ClassifyMethod(method)
+	meta := RequestMeta{
+		ID:     env.ID,
+		Method: method,
+		IsA2A:  kind == jsonrpc.MethodA2A,
+	}
+
+	// Explicit denied-method list if configured by caller/adapter.
+	if len(ins.DeniedMethods) > 0 {
+		if _, denied := ins.DeniedMethods[method]; denied {
+			return decision.Block(transport, "mcp_method_policy", blockreason.MCPMethodDenied, fmt.Sprintf("MCP method %q is denied by policy", method)), nil, meta
+		}
+	}
+
+	// Session initialization state machine enforcement.
+	if kind == jsonrpc.MethodInitialize {
+		protoVer := extractInitializeProtocolVersion(env.Params)
+		if sess != nil {
+			if err := sess.MarkInitializeStarted("", protoVer, time.Now()); err != nil {
+				return decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, err.Error()), nil, meta
+			}
+		}
+		d := ins.scanGenericJSONFields(ctx, env.Params, "mcp_initialize", transport, false)
+		return d, nil, meta
+	}
+
+	if ins.RequireInitialized && kind != jsonrpc.MethodPing && kind != jsonrpc.MethodInitialized && sess != nil && !sess.Initialized() {
+		return decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("MCP method %q arrived before initialize completed", method)), nil, meta
+	}
+
+	if kind == jsonrpc.MethodA2A && cfg.A2AScanning.Enabled {
+		dA2A := ScanA2APayload(ctx, env.Params, ins.Scanner, cfg.A2AScanning, "request", transport)
+		return dA2A, nil, meta
+	}
+
+	if kind == jsonrpc.MethodToolsCall {
+		return ins.inspectToolsCall(ctx, sess, env, transport, meta)
+	}
+
+	// All other MCP methods (tools/list, resources/read, resources/list, prompts/get,
+	// sampling/createMessage, notifications/*, AND future unknown methods): scan all
+	// arguments/params uniformly through Phase 2 scanners so future methods remain mediated.
+	d := ins.scanGenericJSONFields(ctx, env.Params, "mcp_input", transport, false)
+	if kind == jsonrpc.MethodUnknown && d.Verdict == decision.VerdictAllow {
+		// Deterministic audit signal for unknown custom methods if input scanning is active.
+		if cfg.MCPInputScanning.Enabled && ins.ToolPolicy != nil && ins.ToolPolicy.DefaultAction == config.ActionBlock {
+			f := finding.Finding{
+				ID:       finding.DeterministicID("mcp_unknown_method", method),
+				Scanner:  "mcp_input",
+				RuleID:   "mcp_unknown_method_default_deny",
+				Category: finding.CategoryContext,
+				Severity: config.SeverityMedium,
+				Action:   config.ActionBlock,
+				Location: "mcp:method:" + method,
+				Reason:   fmt.Sprintf("unknown MCP method %q blocked by strict default policy", method),
+			}
+			d = decision.Block(transport, "mcp_input", blockreason.MCPMethodDenied, f.Reason, f)
+		}
+	}
+	return d, nil, meta
+}
+
+func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State, env jsonrpc.Envelope, transport string, meta RequestMeta) (decision.Decision, *jsonrpc.Envelope, RequestMeta) {
+	cfg := ins.effectiveConfig()
+	var params jsonrpc.ToolCallParams
+	if err := json.Unmarshal(env.Params, &params); err != nil || strings.TrimSpace(params.Name) == "" {
+		return decision.Block(transport, "mcp_input", blockreason.MCPParseError, "tools/call missing valid tool name"), nil, meta
+	}
+	meta.ToolName = params.Name
+
+	var stages []decision.Decision
+
+	// 1. Per-session tool inventory binding (against unregistered/phantom tools).
+	if cfg.MCPSessionBinding.Enabled && sess != nil {
+		hasBase, known := sess.CheckBoundTool(params.Name)
+		if !hasBase {
+			if cfg.MCPSessionBinding.NoBaselineAction == config.ActionBlock {
+				stages = append(stages, decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("tools/call %q issued before tools/list baseline", params.Name)))
+			} else if cfg.MCPSessionBinding.NoBaselineAction == config.ActionWarn {
+				stages = append(stages, decision.Warn(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("tools/call %q issued before tools/list baseline", params.Name)))
+			}
+		} else if !known {
+			f := finding.Finding{
+				ID:       finding.DeterministicID("mcp_session_binding", sess.ID(), params.Name),
+				Scanner:  "mcp_session_binding",
+				RuleID:   "unknown_unbound_tool",
+				Category: finding.CategoryContext,
+				Severity: config.SeverityHigh,
+				Action:   cfg.MCPSessionBinding.UnknownToolAction,
+				Location: "mcp:tools/call:" + params.Name,
+				Reason:   fmt.Sprintf("tool %q is not in session bound tools/list inventory", params.Name),
+			}
+			if cfg.MCPSessionBinding.UnknownToolAction == config.ActionWarn {
+				stages = append(stages, decision.Warn(transport, "mcp_session_binding", blockreason.MCPSessionBinding, f.Reason, f))
+			} else {
+				stages = append(stages, decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, f.Reason, f))
+			}
+		}
+	}
+
+	// 2. Deterministic MCP tool policy rules + shell normalization.
+	if ins.ToolPolicy != nil {
+		pv := ins.ToolPolicy.Evaluate(params.Name, params.Arguments)
+		stages = append(stages, pv.Decision(transport))
+	}
+
+	// 3. Multi-step session tool-chain anomaly detection.
+	if ins.Chains != nil && sess != nil {
+		cv := ins.Chains.CheckAndRecord(sess.ID(), params.Name, string(params.Arguments))
+		stages = append(stages, cv.Decision(transport, sess.ID()))
+	}
+
+	// 4. Phase 2 URL / DLP / Prompt-Injection / Unicode scanning across tool arguments + _meta.
+	stages = append(stages, ins.scanGenericJSONFields(ctx, env.Params, "mcp_input", transport, false))
+
+	combined := decision.Combine(stages...)
+
+	// 5. Argument credential redaction when mcp_input_scanning.action == redact and not blocked.
+	if combined.Allowed && cfg.MCPInputScanning.Enabled && cfg.MCPInputScanning.Action == config.ActionRedact && ins.Scanner != nil && len(bytes.TrimSpace(params.Arguments)) > 0 {
+		if rewrittenArgs, count, err := redact.JSONPayload(ctx, ins.Scanner, params.Arguments); err == nil && count > 0 {
+			params.Arguments = rewrittenArgs
+			if newParams, err := json.Marshal(params); err == nil {
+				updated := env
+				updated.Params = newParams
+				combined = decision.Combine(combined, decision.Warn(transport, "mcp_input", blockreason.DLPMatch, fmt.Sprintf("redacted %d credential(s) in %s arguments", count, params.Name)))
+				return combined, &updated, meta
+			}
+		}
+	}
+
+	return combined, nil, meta
+}
+
+// InspectResponse parses, correlates against pending RequestTracker, validates,
+// and scans an inbound MCP/A2A response or server notification.
+func (ins *Inspector) InspectResponse(ctx context.Context, sess *session.State, raw []byte, tracker *RequestTracker, transport string) (decision.Decision, []byte) {
+	cfg := ins.effectiveConfig()
+	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
+		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_response", blockreason.ResponseSize, fmt.Sprintf("MCP response exceeds %d bytes", ins.MaxMessageBytes)), "")
+		return d, nil
+	}
+
+	if err := jsonrpc.ValidateMessage(raw, jsonrpc.DefaultMaxDepth); err != nil {
+		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "invalid MCP JSON-RPC response: "+redact.SanitizeLogString(err.Error()))
+		return ins.applyAdapter(ctx, d, ""), nil
+	}
+
+	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
+	if err != nil {
+		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC response")
+		return ins.applyAdapter(ctx, d, ""), nil
+	}
+
+	var stages []decision.Decision
+	rewrittenMsgs := make([]json.RawMessage, 0, len(msgs))
+	strippedAny := false
+	reqMethod := ""
+
+	for _, env := range msgs {
+		var meta RequestMeta
+		if env.IsResponse() && tracker != nil {
+			var ok, unsolicited bool
+			meta, ok, unsolicited = tracker.Consume(env.ID)
+			if !ok && unsolicited && !ins.AllowUnboundResponses {
+				f := finding.Finding{
+					ID:       finding.DeterministicID("mcp_unsolicited", string(env.ID)),
+					Scanner:  "mcp_session_binding",
+					RuleID:   "unsolicited_response_id",
+					Category: finding.CategoryContext,
+					Severity: config.SeverityCritical,
+					Action:   config.ActionBlock,
+					Location: "mcp:response",
+					Reason:   "unsolicited server response does not correlate to any active request ID",
+				}
+				stages = append(stages, decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, f.Reason, f))
+				continue
+			}
+		}
+		if meta.Method != "" {
+			reqMethod = meta.Method
+		}
+
+		// Record completed initialization state for the session.
+		if meta.Method == "initialize" && len(bytes.TrimSpace(env.Result)) > 0 && sess != nil {
+			protoVer := extractInitializeProtocolVersion(env.Result)
+			sess.CompleteInitialize(protoVer, "", time.Now())
+		}
+
+		dOne, modEnv := ins.inspectSingleResponse(ctx, sess, env, meta, transport)
+		stages = append(stages, dOne)
+		if modEnv != nil {
+			strippedAny = true
+			rawObj, _ := json.Marshal(modEnv)
+			rewrittenMsgs = append(rewrittenMsgs, rawObj)
+		} else {
+			rawObj, _ := json.Marshal(env)
+			rewrittenMsgs = append(rewrittenMsgs, rawObj)
+		}
+	}
+
+	finalDecision := decision.Combine(stages...)
+	if finalDecision.PolicyHash == "" {
+		finalDecision.PolicyHash = cfg.CanonicalPolicyHash()
+	}
+	if sess != nil {
+		finalDecision.SessionID = sess.ID()
+	}
+	finalDecision = ins.applyAdapter(ctx, finalDecision, reqMethod)
+	ins.logDecision("mcp_response", reqMethod, ins.Target, "", finalDecision)
+
+	if !finalDecision.Allowed {
+		return finalDecision, nil
+	}
+	if strippedAny {
+		var out []byte
+		if isBatch {
+			out, _ = json.Marshal(rewrittenMsgs)
+		} else if len(rewrittenMsgs) == 1 {
+			out = rewrittenMsgs[0]
+		}
+		return finalDecision, out
+	}
+	return finalDecision, raw
+}
+
+func (ins *Inspector) inspectSingleResponse(ctx context.Context, sess *session.State, env jsonrpc.Envelope, meta RequestMeta, transport string) (decision.Decision, *jsonrpc.Envelope) {
+	cfg := ins.effectiveConfig()
+	rawEnv, _ := json.Marshal(env)
+	var stages []decision.Decision
+
+	// 1. tools/list poisoning, drift detection, and session inventory binding.
+	if cfg.MCPToolScanning.Enabled {
+		toolCfg := &tools.ToolScanConfig{
+			Action:           cfg.MCPToolScanning.Action,
+			DetectDrift:      cfg.MCPToolScanning.DetectDrift,
+			NewToolAdmission: cfg.MCPToolScanning.NewToolAdmission,
+			Baseline:         ins.ToolBaseline,
+			ExtraPoison:      ins.ExtraPoison,
+			Suppress:         cfg.Suppress,
+			Target:           ins.Target,
+		}
+		tres := tools.ScanToolsListResponse(ctx, rawEnv, ins.Scanner, toolCfg)
+		if tres.IsToolsList {
+			td := tres.Decision(transport, cfg.MCPToolScanning.Action)
+			stages = append(stages, td)
+			if td.Allowed && sess != nil && len(tres.ToolNames) > 0 {
+				sess.BindTools(tres.ToolNames)
+			}
+		}
+	}
+
+	// 2. A2A Agent Card / A2A response payload inspection.
+	if cfg.A2AScanning.Enabled && (meta.IsA2A || LooksLikeAgentCard(env.Result)) {
+		if LooksLikeAgentCard(env.Result) {
+			cardKey := ins.Target
+			if sess != nil && cardKey == "" {
+				cardKey = sess.ID()
+			}
+			stages = append(stages, ScanAgentCard(ctx, env.Result, ins.Scanner, cfg.A2AScanning, ins.CardBaseline, cardKey, transport))
+		} else if len(bytes.TrimSpace(env.Result)) > 0 {
+			stages = append(stages, ScanA2APayload(ctx, env.Result, ins.Scanner, cfg.A2AScanning, "response", transport))
+		}
+	}
+
+	// 3. Scan result, error, or server notification params recursively via Phase 2 scanners.
+	if len(bytes.TrimSpace(env.Result)) > 0 {
+		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Result, "mcp_response", transport, true))
+	}
+	if len(bytes.TrimSpace(env.Error)) > 0 && string(bytes.TrimSpace(env.Error)) != jsonrpc.Null {
+		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Error, "mcp_response_error", transport, true))
+	}
+	if len(bytes.TrimSpace(env.Params)) > 0 {
+		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Params, "mcp_notification", transport, true))
+	}
+
+	combined := decision.Combine(stages...)
+
+	// 4. Support response stripping when response_scanning.action == strip and allowed.
+	if combined.Allowed && cfg.ResponseScanning.Action == config.ActionStrip && ins.Scanner != nil && len(bytes.TrimSpace(env.Result)) > 0 {
+		if strippedResult, changed := ins.stripTextBlocks(ctx, env.Result); changed {
+			updated := env
+			updated.Result = strippedResult
+			combined.ModifiedPayload = strippedResult
+			return combined, &updated
+		}
+	}
+
+	return combined, nil
+}
+
+func (ins *Inspector) scanGenericJSONFields(ctx context.Context, raw json.RawMessage, layer, transport string, inbound bool) decision.Decision {
+	cfg := ins.effectiveConfig()
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == jsonrpc.Null {
+		return decision.Allow(transport, layer)
+	}
+	fields, err := jsonrpc.ExtractFields(trimmed, jsonrpc.DefaultMaxDepth, jsonrpc.DefaultMaxNodes)
+	if err != nil {
+		return decision.Block(transport, layer, blockreason.MCPParseError, "malformed JSON field structure: "+err.Error())
+	}
+	if fields.BudgetExceeded {
+		return decision.Block(transport, layer, blockreason.RequestBodyInspectionLimit, "payload exceeded maximum inspectable node budget")
+	}
+
+	var stages []decision.Decision
+	action := cfg.MCPInputScanning.Action
+	if inbound {
+		action = cfg.ResponseScanning.Action
+	}
+	if action == "" {
+		action = config.ActionWarn
+	}
+
+	if ins.Scanner != nil {
+		// 1. Scan all URL-shaped leaves via Phase 2 URL/SSRF pipeline.
+		for _, uv := range fields.URLs {
+			r := ins.Scanner.Scan(ctx, uv.Value)
+			if !r.Allowed || len(r.WarnMatches) > 0 {
+				stages = append(stages, decision.FromScannerResult(r, uv.Value, transport))
+			}
+		}
+
+		// 2. Scan all extracted string leaves + keys for invisible Unicode, DLP, and injection.
+		var corpus strings.Builder
+		for _, tv := range fields.Texts {
+			if tv.Value == "" {
+				continue
+			}
+			for _, uf := range filescan.ScanText("mcp:"+tv.Path, tv.Value) {
+				reason := formatUnicodeFinding(uf)
+				rule := "unicode_" + string(uf.Category)
+				f := finding.Finding{
+					ID:               finding.DeterministicID(layer, tv.Path, rule, uf.CodePoint),
+					Scanner:          layer,
+					RuleID:           rule,
+					Category:         finding.CategoryUnicode,
+					Severity:         string(uf.Severity),
+					Action:           action,
+					Location:         "mcp:" + tv.Path,
+					Reason:           reason,
+					RedactedEvidence: uf.CodePoint,
+				}
+				if decision.FromAction(action) == decision.VerdictWarn {
+					stages = append(stages, decision.Warn(transport, layer, blockreason.PromptInjection, reason, f))
+				} else {
+					stages = append(stages, decision.Block(transport, layer, blockreason.PromptInjection, reason, f))
+				}
+			}
+			if normalize.ContainsTags(tv.Value) {
+				f := finding.Finding{
+					ID:       finding.DeterministicID(layer, tv.Path, "unicode_tags"),
+					Scanner:  layer,
+					RuleID:   "unicode_tags_hidden_text",
+					Category: finding.CategoryUnicode,
+					Severity: config.SeverityCritical,
+					Action:   config.ActionBlock,
+					Location: "mcp:" + tv.Path,
+					Reason:   "hidden ASCII instructions embedded via Unicode Tags block",
+				}
+				stages = append(stages, decision.Block(transport, layer, blockreason.PromptInjection, f.Reason, f))
+				corpus.WriteString(normalize.DecodeTags(tv.Value))
+				corpus.WriteString("\n")
+			}
+			corpus.WriteString(tv.Value)
+			corpus.WriteString("\n")
+		}
+		for _, k := range fields.Keys {
+			if k != "" {
+				corpus.WriteString(k)
+				corpus.WriteByte(' ')
+			}
+		}
+
+		allText := corpus.String()
+		if allText != "" {
+			var dlpOpts []scanner.TextDLPOption
+			if inbound {
+				dlpOpts = append(dlpOpts, scanner.WithInbound())
+			}
+			if ins.Target != "" {
+				dlpOpts = append(dlpOpts, scanner.WithHost(ins.Target))
+			}
+			dlpRes := ins.Scanner.ScanTextForDLP(ctx, allText, dlpOpts...)
+			if !dlpRes.Clean || dlpRes.InspectionIncomplete {
+				stages = append(stages, decision.FromTextDLP(dlpRes, layer, "mcp:"+layer, transport, action))
+			}
+
+			respRes := ins.Scanner.ScanResponseWithSuppress(ctx, allText, ins.Target, cfg.Suppress)
+			if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
+				dResp := decision.FromResponseScan(respRes, action, "mcp:"+layer, transport)
+				stages = append(stages, dResp)
+			}
+		}
+	}
+
+	if len(stages) == 0 {
+		return decision.Allow(transport, layer)
+	}
+	return decision.Combine(stages...)
+}
+
+func (ins *Inspector) stripTextBlocks(ctx context.Context, rawResult json.RawMessage) (json.RawMessage, bool) {
+	var tr struct {
+		Content []jsonrpc.ContentBlock `json:"content"`
+	}
+	if json.Unmarshal(rawResult, &tr) != nil || len(tr.Content) == 0 {
+		return nil, false
+	}
+	changed := false
+	for i := range tr.Content {
+		if tr.Content[i].Text == "" {
+			continue
+		}
+		res := ins.Scanner.ScanResponseWithSuppress(ctx, tr.Content[i].Text, ins.Target, ins.effectiveConfig().Suppress)
+		if res.TransformedContent != "" && res.TransformedContent != tr.Content[i].Text {
+			tr.Content[i].Text = res.TransformedContent
+			changed = true
+		}
+	}
+	if !changed {
+		return nil, false
+	}
+	var full map[string]json.RawMessage
+	if json.Unmarshal(rawResult, &full) != nil {
+		return nil, false
+	}
+	contentRaw, err := json.Marshal(tr.Content)
+	if err != nil {
+		return nil, false
+	}
+	full["content"] = contentRaw
+	out, err := json.Marshal(full)
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func (ins *Inspector) effectiveConfig() *config.Config {
+	if ins != nil && ins.Config != nil {
+		return ins.Config
+	}
+	return config.Defaults()
+}
+
+func (ins *Inspector) applyAdapter(ctx context.Context, d decision.Decision, method string) decision.Decision {
+	if ins != nil && ins.Adapter != nil {
+		applied, err := ins.Adapter.Apply(ctx, d)
+		if err != nil {
+			return decision.Block(d.Transport, d.Layer, blockreason.InternalError, err.Error())
+		}
+		return applied
+	}
+	return d
+}
+
+func (ins *Inspector) logDecision(eventType, method, target, toolName string, d decision.Decision) {
+	if ins == nil || ins.Audit == nil {
+		return
+	}
+	ins.Audit.LogDecision(eventType, method, target, toolName, "", d)
+}
+
+func extractInitializeProtocolVersion(raw json.RawMessage) string {
+	var v struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return ""
+	}
+	return strings.TrimSpace(v.ProtocolVersion)
+}
+
+func formatUnicodeFinding(uf filescan.Finding) string {
+	return fmt.Sprintf("hidden %s character %s (%s)", uf.Category, uf.CodePoint, uf.Name)
+}

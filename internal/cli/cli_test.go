@@ -82,12 +82,12 @@ func TestGenerateAndCheckRoundTrip(t *testing.T) {
 func TestPhase2CommandsRegisteredAndGroupingGuarded(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"canary", "check", "test", "explain", "generate", "presets", "rules", "scan", "signing", "skill-scan", "version"} {
+	for _, name := range []string{"canary", "check", "test", "explain", "generate", "mcp", "presets", "rules", "run", "scan", "signing", "skill-scan", "tls", "version"} {
 		if _, _, err := runCLI(name, "--help"); err != nil {
 			t.Fatalf("command %q help failed: %v", name, err)
 		}
 	}
-	for _, parent := range []string{"rules", "signing", "generate"} {
+	for _, parent := range []string{"mcp", "rules", "signing", "generate", "tls"} {
 		if _, _, err := runCLI(parent, "unknown-subcommand"); err == nil {
 			t.Fatalf("expected grouping command %q to reject unknown subcommand", parent)
 		}

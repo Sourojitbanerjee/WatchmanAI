@@ -1,0 +1,302 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+// Package runtime implements Watchman's live proxy server and MCP mediation CLI commands.
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
+)
+
+const (
+	defaultReadHeaderTimeout = 5 * time.Second
+	defaultReadTimeout       = 15 * time.Second
+	defaultWriteTimeout      = 30 * time.Second
+	defaultIdleTimeout       = 120 * time.Second
+	defaultShutdownTimeout   = 5 * time.Second
+)
+
+// ServerOpts configures Watchman's combined network & MCP runtime server.
+type ServerOpts struct {
+	ConfigFile        string
+	Mode              string
+	ModeChanged       bool
+	Listen            string
+	ListenChanged     bool
+	EnableForward     bool
+	EnableWebSocket   bool
+	MCPListen         string
+	MCPUpstream       string
+	MCPAuthTokenFile  string
+	MCPAllowedOrigins []string
+	AuditFormat       string
+	AuditFile         string
+}
+
+// RunCmd returns the "watchman run" cobra command.
+func RunCmd() *cobra.Command {
+	var opts ServerOpts
+
+	cmd := &cobra.Command{
+		Use:   "run",
+		Short: "Start the Watchman network and MCP security proxy",
+		Long: `Starts Watchman's runtime mediation server:
+  - Fetch Proxy:     /fetch?url=... with SSRF/DLP/injection & Browser Shield controls
+  - Forward Proxy:   HTTP proxy & CONNECT tunnels with DNS-rebinding-safe dial pinning
+  - TLS MITM:        Optional local-CA HTTPS inspection when tls_interception.enabled=true
+  - WebSocket Proxy: Bidirectional text frame inspection, compression stripping, frame limits
+  - MCP Listener:    Optional Streamable HTTP/SSE MCP proxy (--mcp-listen + --mcp-upstream)`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			opts.ModeChanged = cmd.Flags().Changed("mode")
+			opts.ListenChanged = cmd.Flags().Changed("listen")
+			ctx, stop := signal.NotifyContext(cmd.Context(), shutdownSignals()...)
+			defer stop()
+			return StartServer(ctx, opts, cmd)
+		},
+	}
+
+	cmd.Flags().StringVarP(&opts.ConfigFile, "config", "c", "", "Watchman config file path")
+	cmd.Flags().StringVar(&opts.Mode, "mode", "", "Override posture mode (strict, balanced, audit, permissive)")
+	cmd.Flags().StringVar(&opts.Listen, "listen", "", "Proxy listen address (default from config fetch_proxy.listen)")
+	cmd.Flags().BoolVar(&opts.EnableForward, "forward", false, "Enable Forward HTTP & CONNECT proxy regardless of config")
+	cmd.Flags().BoolVar(&opts.EnableWebSocket, "ws", false, "Enable WebSocket proxy regardless of config")
+	cmd.Flags().StringVar(&opts.MCPListen, "mcp-listen", "", "Optional HTTP listen address for MCP Streamable HTTP proxy")
+	cmd.Flags().StringVar(&opts.MCPUpstream, "mcp-upstream", "", "Upstream MCP HTTP URL paired with --mcp-listen")
+	cmd.Flags().StringVar(&opts.MCPAuthTokenFile, "mcp-auth-token-file", "", "Optional bearer token file authenticating clients to --mcp-listen")
+	cmd.Flags().StringSliceVar(&opts.MCPAllowedOrigins, "mcp-allowed-origins", nil, "Optional allowed CORS/Origin headers for --mcp-listen")
+	cmd.Flags().StringVar(&opts.AuditFormat, "audit-format", "", "Audit format override (json or text)")
+	cmd.Flags().StringVar(&opts.AuditFile, "audit-file", "", "Optional audit log file path")
+
+	return cmd
+}
+
+// StartServer builds and runs the configured proxy server(s) until ctx cancels.
+func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error {
+	cfg, bundleRes, err := loadRuntimeConfig(opts.ConfigFile, opts.ModeChanged, opts.Mode)
+	if err != nil {
+		return err
+	}
+	if opts.ListenChanged && opts.Listen != "" {
+		cfg.FetchProxy.Listen = opts.Listen
+	}
+	if opts.EnableForward {
+		cfg.ForwardProxy.Enabled = true
+	}
+	if opts.EnableWebSocket {
+		cfg.WebSocketProxy.Enabled = true
+	}
+	if err := cfg.Validate(); err != nil {
+		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+	}
+
+	sc, err := scanner.New(cfg)
+	if err != nil {
+		return fmt.Errorf("initialize scanner: %w", err)
+	}
+	defer sc.Close()
+
+	auditLogger, err := buildAuditLogger(cfg, opts.AuditFormat, opts.AuditFile, cmd)
+	if err != nil {
+		return err
+	}
+	defer auditLogger.Close()
+
+	p, err := buildProxy(cfg, sc, auditLogger)
+	if err != nil {
+		return err
+	}
+
+	listenAddr := cfg.FetchProxy.Listen
+	if listenAddr == "" {
+		listenAddr = config.DefaultListen
+	}
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", listenAddr, err)
+	}
+
+	srv := &http.Server{
+		Handler:           p,
+		ReadHeaderTimeout: defaultReadHeaderTimeout,
+		ReadTimeout:       defaultReadTimeout,
+		WriteTimeout:      defaultWriteTimeout,
+		IdleTimeout:       defaultIdleTimeout,
+	}
+
+	var mcpSrv *http.Server
+	var mcpLn net.Listener
+	if opts.MCPListen != "" || opts.MCPUpstream != "" {
+		if opts.MCPListen == "" || opts.MCPUpstream == "" {
+			_ = ln.Close()
+			return errors.New("--mcp-listen and --mcp-upstream must both be supplied together")
+		}
+		var extraPoison []rules.CompiledToolPoisonRule
+		if bundleRes != nil {
+			extraPoison = bundleRes.ToolPoison
+		}
+		mcpHandler, mErr := buildMCPHTTPListener(ctx, cfg, sc, auditLogger, extraPoison, opts)
+		if mErr != nil {
+			_ = ln.Close()
+			return mErr
+		}
+		mcpLn, err = net.Listen("tcp", opts.MCPListen)
+		if err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("listen mcp %s: %w", opts.MCPListen, err)
+		}
+		mcpSrv = &http.Server{
+			Handler:           mcpHandler,
+			ReadHeaderTimeout: defaultReadHeaderTimeout,
+			IdleTimeout:       defaultIdleTimeout,
+		}
+	}
+
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "watchman proxy listening on %s (mode=%s forward=%v ws=%v tls_mitm=%v policy=%s)\n",
+		ln.Addr().String(), cfg.Mode, cfg.ForwardProxy.Enabled, cfg.WebSocketProxy.Enabled, cfg.TLSInterception.Enabled, cfg.CanonicalPolicyHash()[:12])
+	if mcpLn != nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "watchman MCP HTTP listener on %s -> %s\n", mcpLn.Addr().String(), redact.URL(opts.MCPUpstream))
+	}
+
+	errCh := make(chan error, 2)
+	go func() {
+		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			errCh <- serveErr
+		}
+	}()
+	if mcpSrv != nil {
+		go func() {
+			if serveErr := mcpSrv.Serve(mcpLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				errCh <- serveErr
+			}
+		}()
+	}
+
+	select {
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+		if mcpSrv != nil {
+			_ = mcpSrv.Shutdown(shutCtx)
+		}
+		return nil
+	case sErr := <-errCh:
+		return sErr
+	}
+}
+
+func loadRuntimeConfig(path string, modeChanged bool, modeOverride string) (*config.Config, *rules.LoadResult, error) {
+	var cfg *config.Config
+	var err error
+	if path != "" {
+		cfg, err = cliutil.LoadConfigOrDefault(path)
+	} else {
+		cfg, err = cliutil.LoadConfigOrDefault("")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg = cfg.Clone()
+	if modeChanged && modeOverride != "" {
+		cfg.Mode = modeOverride
+	}
+	bundleRes := rules.MergeIntoConfig(cfg, cliutil.DisplayVersion())
+	if err := rules.StrictIntegrityError(cfg, bundleRes); err != nil {
+		return nil, bundleRes, cliutil.ExitCodeError(cliutil.ExitSecurity, err)
+	}
+	return cfg, bundleRes, nil
+}
+
+func buildAuditLogger(cfg *config.Config, formatOverride, fileOverride string, cmd *cobra.Command) (*audit.Logger, error) {
+	format := cfg.Logging.Format
+	if formatOverride != "" {
+		format = formatOverride
+	}
+	outMode := cfg.Logging.Output
+	filePath := cfg.Logging.File
+	if fileOverride != "" {
+		outMode = "file"
+		filePath = fileOverride
+	}
+	opts := audit.Options{
+		Format:         format,
+		Output:         outMode,
+		FilePath:       filePath,
+		IncludeAllowed: cfg.Logging.IncludeAllowed,
+		IncludeBlocked: cfg.Logging.IncludeBlocked,
+	}
+	if filePath == "" && (outMode == "" || outMode == "stdout" || outMode == "stderr") {
+		opts.Stream = cmd.ErrOrStderr()
+	}
+	return audit.New(opts)
+}
+
+func buildMCPHTTPListener(
+	ctx context.Context,
+	cfg *config.Config,
+	sc *scanner.Scanner,
+	auditLog *audit.Logger,
+	extraPoison []rules.CompiledToolPoisonRule,
+	opts ServerOpts,
+) (http.Handler, error) {
+	scanRes := sc.Scan(ctx, opts.MCPUpstream)
+	if !scanRes.Allowed {
+		return nil, cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("MCP upstream %s denied by scanner (%s): %s", redact.URL(opts.MCPUpstream), scanRes.Scanner, scanRes.Reason))
+	}
+	snap, hasSnap := snapshotFromScannerResult(opts.MCPUpstream, scanRes)
+	var authToken string
+	if opts.MCPAuthTokenFile != "" {
+		var err error
+		authToken, err = readSecureTokenFile(opts.MCPAuthTokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("read MCP listener auth token: %w", err)
+		}
+	}
+	ins, err := mcp.NewInspector(cfg, sc, auditLog, extraPoison)
+	if err != nil {
+		return nil, err
+	}
+	sessStore := session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.MCPSessionBinding.MaxSessions)})
+	return mcp.NewHTTPHandler(mcp.HTTPOptions{
+		UpstreamURL:      opts.MCPUpstream,
+		DialContext:      pinnedDialContext(sc, snap, hasSnap),
+		RequireAuthToken: authToken,
+		AllowedOrigins:   opts.MCPAllowedOrigins,
+	}, ins, sessStore)
+}
+
+func readSecureTokenFile(path string) (string, error) {
+	rawTok, err := securefile.Read(path, securefile.Options{
+		MaxBytes:        4096,
+		DisallowedPerms: securefile.DisallowGroupOrWorldAccess,
+		RejectSymlink:   true,
+	})
+	if err != nil {
+		return "", err
+	}
+	tok := strings.TrimSpace(string(rawTok))
+	if tok == "" {
+		return "", errors.New("token file is empty")
+	}
+	return tok, nil
+}

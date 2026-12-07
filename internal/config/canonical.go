@@ -69,6 +69,7 @@ func (c *Config) Clone() *Config {
 	clone.FetchProxy.Monitoring.ScanNestedURLs = cloneBoolPtr(c.FetchProxy.Monitoring.ScanNestedURLs)
 
 	clone.ForwardProxy.SNIVerification = cloneBoolPtr(c.ForwardProxy.SNIVerification)
+	clone.ForwardProxy.ConnectPorts = slices.Clone(c.ForwardProxy.ConnectPorts)
 
 	clone.WebSocketProxy.ScanTextFrames = cloneBoolPtr(c.WebSocketProxy.ScanTextFrames)
 	clone.WebSocketProxy.StripCompression = cloneBoolPtr(c.WebSocketProxy.StripCompression)
@@ -116,7 +117,28 @@ func (c *Config) Clone() *Config {
 
 	clone.Rules.Disabled = slices.Clone(c.Rules.Disabled)
 	clone.Rules.TrustedKeys = slices.Clone(c.Rules.TrustedKeys)
-	clone.MCPToolPolicy.Rules = slices.Clone(c.MCPToolPolicy.Rules)
+	if c.MCPToolPolicy.Rules != nil {
+		rules := make([]ToolPolicyRule, len(c.MCPToolPolicy.Rules))
+		for i, r := range c.MCPToolPolicy.Rules {
+			rules[i] = r
+			rules[i].ArgValueIn = slices.Clone(r.ArgValueIn)
+		}
+		clone.MCPToolPolicy.Rules = rules
+	}
+	if c.RequestPolicy != nil {
+		rp := *c.RequestPolicy
+		if rp.Rules != nil {
+			rules := make([]RequestPolicyRule, len(rp.Rules))
+			for i, r := range rp.Rules {
+				rules[i] = r
+				rules[i].Route.Hosts = slices.Clone(r.Route.Hosts)
+				rules[i].Route.Methods = slices.Clone(r.Route.Methods)
+				rules[i].DiscriminatorValues = slices.Clone(r.DiscriminatorValues)
+			}
+			rp.Rules = rules
+		}
+		clone.RequestPolicy = &rp
+	}
 	if c.ToolChainDetection.Patterns != nil {
 		patterns := make([]ChainPattern, len(c.ToolChainDetection.Patterns))
 		for i, p := range c.ToolChainDetection.Patterns {

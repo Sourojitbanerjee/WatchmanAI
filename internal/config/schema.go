@@ -152,6 +152,7 @@ type Config struct {
 	A2AScanning         A2AScanning         `yaml:"a2a_scanning" json:"a2a_scanning"`
 	BrowserShield       BrowserShield       `yaml:"browser_shield" json:"browser_shield"`
 	MediaPolicy         MediaPolicy         `yaml:"media_policy" json:"media_policy"`
+	RequestPolicy       *RequestPolicy      `yaml:"request_policy,omitempty" json:"request_policy,omitempty"`
 	KillSwitch          KillSwitch          `yaml:"kill_switch" json:"kill_switch"`
 	AdaptiveEnforcement AdaptiveEnforcement `yaml:"adaptive_enforcement" json:"adaptive_enforcement"`
 	SessionProfiling    SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
@@ -216,6 +217,7 @@ type ForwardProxy struct {
 	IdleTimeoutSeconds int    `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
 	SNIVerification    *bool  `yaml:"sni_verification" json:"sni_verification"`
 	SNIRequireTLS      bool   `yaml:"sni_require_tls" json:"sni_require_tls"`
+	ConnectPorts       []int  `yaml:"connect_ports,omitempty" json:"connect_ports,omitempty"`
 }
 
 // WebSocketProxy configures bidirectional WebSocket mediation.
@@ -365,9 +367,10 @@ type TrustedKey struct {
 
 // MCPInputScanning configures outbound MCP request argument scanning.
 type MCPInputScanning struct {
-	Enabled      bool   `yaml:"enabled" json:"enabled"`
-	Action       string `yaml:"action" json:"action"`
-	OnParseError string `yaml:"on_parse_error" json:"on_parse_error"`
+	Enabled                bool   `yaml:"enabled" json:"enabled"`
+	Action                 string `yaml:"action" json:"action"`
+	OnParseError           string `yaml:"on_parse_error" json:"on_parse_error"`
+	ResponseTimeoutSeconds int    `yaml:"response_timeout_seconds,omitempty" json:"response_timeout_seconds,omitempty"`
 }
 
 // MCPToolScanning configures MCP tool listing and response inspection.
@@ -388,15 +391,21 @@ type MCPToolPolicy struct {
 
 // ToolPolicyRule defines a single MCP tool policy match.
 type ToolPolicyRule struct {
-	Tool   string `yaml:"tool" json:"tool"`
-	Action string `yaml:"action" json:"action"`
-	Reason string `yaml:"reason,omitempty" json:"reason,omitempty"`
+	Tool       string   `yaml:"tool" json:"tool"`
+	ArgPattern string   `yaml:"arg_pattern,omitempty" json:"arg_pattern,omitempty"`
+	ArgKey     string   `yaml:"arg_key,omitempty" json:"arg_key,omitempty"`
+	ArgType    string   `yaml:"arg_type,omitempty" json:"arg_type,omitempty"`
+	ArgValueIn []string `yaml:"arg_value_in,omitempty" json:"arg_value_in,omitempty"`
+	Action     string   `yaml:"action" json:"action"`
+	Reason     string   `yaml:"reason,omitempty" json:"reason,omitempty"`
 }
 
 // MCPSessionBinding binds MCP sessions to caller identities and limits.
 type MCPSessionBinding struct {
-	Enabled     bool `yaml:"enabled" json:"enabled"`
-	MaxSessions int  `yaml:"max_sessions" json:"max_sessions"`
+	Enabled           bool   `yaml:"enabled" json:"enabled"`
+	MaxSessions       int    `yaml:"max_sessions" json:"max_sessions"`
+	UnknownToolAction string `yaml:"unknown_tool_action,omitempty" json:"unknown_tool_action,omitempty"`
+	NoBaselineAction  string `yaml:"no_baseline_action,omitempty" json:"no_baseline_action,omitempty"`
 }
 
 // ToolChainDetection configures multi-step tool sequence anomaly detection.
@@ -442,6 +451,37 @@ type MediaPolicy struct {
 	StripMetadata   *bool    `yaml:"strip_metadata" json:"strip_metadata"`
 	AllowedTypes    []string `yaml:"allowed_types" json:"allowed_types"`
 	MaxBytes        int64    `yaml:"max_bytes" json:"max_bytes"`
+}
+
+// RequestPolicy configures declarative HTTP route/operation policy rules.
+type RequestPolicy struct {
+	Enabled               bool                `yaml:"enabled" json:"enabled"`
+	OnParseError          string              `yaml:"on_parse_error,omitempty" json:"on_parse_error,omitempty"`
+	OnOpaqueOperation     string              `yaml:"on_opaque_operation,omitempty" json:"on_opaque_operation,omitempty"`
+	OnUndecodableEncoding string              `yaml:"on_undecodable_encoding,omitempty" json:"on_undecodable_encoding,omitempty"`
+	Rules                 []RequestPolicyRule `yaml:"rules,omitempty" json:"rules,omitempty"`
+}
+
+// RequestPolicyRule matches HTTP routes and optional GraphQL/JSON discriminators.
+type RequestPolicyRule struct {
+	Name                string             `yaml:"name" json:"name"`
+	Route               RequestPolicyRoute `yaml:"route" json:"route"`
+	Action              string             `yaml:"action" json:"action"`
+	Reason              string             `yaml:"reason,omitempty" json:"reason,omitempty"`
+	Shadow              bool               `yaml:"shadow,omitempty" json:"shadow,omitempty"`
+	GraphQLOperation    string             `yaml:"graphql_operation,omitempty" json:"graphql_operation,omitempty"`
+	GraphQLFieldPattern string             `yaml:"graphql_field_pattern,omitempty" json:"graphql_field_pattern,omitempty"`
+	DiscriminatorField  string             `yaml:"discriminator_field,omitempty" json:"discriminator_field,omitempty"`
+	DiscriminatorValues []string           `yaml:"discriminator_values,omitempty" json:"discriminator_values,omitempty"`
+}
+
+// RequestPolicyRoute selects host, HTTP method, path, and content type.
+type RequestPolicyRoute struct {
+	Hosts       []string `yaml:"hosts,omitempty" json:"hosts,omitempty"`
+	Methods     []string `yaml:"methods,omitempty" json:"methods,omitempty"`
+	PathPrefix  string   `yaml:"path_prefix,omitempty" json:"path_prefix,omitempty"`
+	PathPattern string   `yaml:"path_pattern,omitempty" json:"path_pattern,omitempty"`
+	ContentType string   `yaml:"content_type,omitempty" json:"content_type,omitempty"`
 }
 
 // KillSwitch configures emergency deny-all controls.

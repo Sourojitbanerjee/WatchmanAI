@@ -37,6 +37,14 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`response_scanning`**: Prompt-injection regexes, `include_defaults`, `max_scan_bytes`, `action` (`block`, `warn`, `strip`), and local `exempt_domains`.
 - **`rules`**: `rules_dir`, `min_confidence`, `include_experimental`, `allow_degraded`, `trust_embedded_keys`, `allow_unversioned_bundle_load`, `disabled`, and `trusted_keys` (64-char lowercase hex Ed25519 keys with optional `tier` binding).
 
+## Phase 3 Mediation & Proxy Configuration
+
+- **`forward_proxy`**: `enabled`, `listen`, `max_tunnel_seconds`, `idle_timeout_seconds`, `sni_verification` (default `true`), `sni_require_tls`, `connect_ports` (allowlisted TCP ports for `CONNECT`).
+- **`tls_interception`**: Optional local-CA MITM inspection (`enabled`, `ca_cert_path`, `ca_key_path`, `passthrough_domains`, `cert_ttl`, `cert_cache_size`, `max_response_bytes`).
+- **`websocket_proxy`**: `enabled`, `max_message_bytes`, `max_concurrent_connections`, `scan_text_frames` (default `true`), `allow_binary_frames`, `forward_cookies`, `strip_compression` (default `true`), `origin_policy` (`rewrite` or `forward`).
+- **`mcp_input_scanning` / `mcp_tool_scanning` / `mcp_tool_policy` / `mcp_session_binding` / `tool_chain_detection`**: Argument/response scanning, tool poisoning + rug-pull drift detection (`detect_drift`, `new_tool_admission`), deterministic tool/arg/shell-normalized policy rules, isolated per-session tool inventory binding, and multi-step attack chain detection.
+- **`a2a_scanning` / `browser_shield` / `media_policy` / `request_policy`**: A2A Agent Card & message scanning, HTML/SVG hidden-trap stripping, JPEG/PNG metadata stripping + audio/video gating, and declarative HTTP route/GraphQL/discriminator policies.
+
 ## Path Resolution, Runtime Credentials & Policy Hashing
 
 - Relative paths resolve relative to the configuration file's directory; `file_sentry.watch_paths` rejects `..` traversal outside that directory.

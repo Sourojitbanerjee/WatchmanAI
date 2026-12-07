@@ -103,3 +103,53 @@ watchman rules remove --config watchman.yaml my-bundle
 watchman rules reset-freshness --config watchman.yaml
 watchman rules schema --allow-dev
 ```
+
+---
+
+## Phase 3 Runtime & Proxy Commands
+
+### `watchman run`
+
+Starts Watchman's network mediation server (`/fetch`, Forward HTTP + `CONNECT` proxy, optional TLS MITM inspection, WebSocket proxy, and optional Streamable HTTP/SSE MCP listener):
+
+```bash
+watchman run --config watchman.yaml --forward --ws
+watchman run --listen 127.0.0.1:8888 --mode strict --forward
+watchman run --mcp-listen 127.0.0.1:8889 --mcp-upstream http://127.0.0.1:3000/mcp \
+  --mcp-auth-token-file /path/to/token
+```
+
+### `watchman mcp scan`
+
+Scans newline-delimited MCP JSON-RPC responses read from `stdin` for prompt injection, inbound DLP secrets, tool poisoning, and drift:
+
+```bash
+mcp-server < responses.jsonl | watchman mcp scan --json
+```
+
+### `watchman mcp proxy`
+
+Mediates bidirectional MCP & A2A traffic across stdio subprocesses, Streamable HTTP/SSE bridges, WebSocket bridges, or an HTTP reverse listener:
+
+```bash
+# Subprocess stdio mediation
+watchman mcp proxy -- npx -y @modelcontextprotocol/server-filesystem /tmp
+
+# Upstream Streamable HTTP / SSE mediation
+watchman mcp proxy --upstream https://mcp.example.com/v1 --header "Authorization: Bearer $TOKEN"
+
+# Upstream WebSocket mediation
+watchman mcp proxy --upstream wss://mcp.example.com/ws --session-binding
+
+# Standalone MCP HTTP reverse proxy
+watchman mcp proxy --listen 127.0.0.1:8889 --upstream http://127.0.0.1:3000/mcp
+```
+
+### `watchman tls`
+
+Manages Watchman's local ECDSA P-256 CA used when `tls_interception.enabled` is true:
+
+```bash
+watchman tls init --org "Watchman Local CA"
+watchman tls show-ca
+```

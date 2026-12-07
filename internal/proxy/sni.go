@@ -1,0 +1,137 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package proxy
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+)
+
+const maxClientHelloPeek = 16 * 1024
+
+// peekedConn replays already-peeked bytes before reading from the underlying net.Conn.
+type peekedConn struct {
+	net.Conn
+	prefix []byte
+	offset int
+}
+
+func (c *peekedConn) Read(p []byte) (int, error) {
+	if c.offset < len(c.prefix) {
+		n := copy(p, c.prefix[c.offset:])
+		c.offset += n
+		return n, nil
+	}
+	return c.Conn.Read(p)
+}
+
+// inspectConnectSNI verifies the first record on an un-terminated CONNECT client
+// connection matches targetHost before forwarding traffic to upstream.
+// Returns a replayable net.Conn wrapping clientConn.
+func inspectConnectSNI(clientConn net.Conn, targetHost string, requireTLS bool) (net.Conn, error) {
+	br := bufio.NewReaderSize(clientConn, maxClientHelloPeek)
+	header, err := br.Peek(5)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("peek TLS ClientHello: %w", err)
+	}
+	bufferedLen := br.Buffered()
+	// Ensure we consume at least the TLS record length up to maxClientHelloPeek.
+	isTLSHandshake := len(header) >= 5 && header[0] == 0x16 // TLS handshake content type
+	if !isTLSHandshake {
+		if requireTLS {
+			return nil, errors.New("non-TLS traffic rejected on CONNECT tunnel (sni_require_tls=true)")
+		}
+		peeked, _ := br.Peek(bufferedLen)
+		return &peekedConn{Conn: clientConn, prefix: append([]byte(nil), peeked...)}, nil
+	}
+
+	recLen := int(binary.BigEndian.Uint16(header[3:5]))
+	totalNeed := 5 + recLen
+	if totalNeed > maxClientHelloPeek {
+		totalNeed = maxClientHelloPeek
+	}
+	recBytes, err := br.Peek(totalNeed)
+	if err != nil && len(recBytes) < 9 {
+		return nil, fmt.Errorf("incomplete TLS ClientHello: %w", err)
+	}
+
+	sni, hasSNI := parseClientHelloSNI(recBytes)
+	normTarget := normalizeSNIHost(targetHost)
+	if net.ParseIP(normTarget) != nil {
+		// RFC 6066 forbids IP literals in SNI. If SNI is set alongside an IP target, reject domain fronting!
+		if hasSNI && normalizeSNIHost(sni) != normTarget {
+			return nil, fmt.Errorf("SNI %q smuggled against IP target %q", sni, targetHost)
+		}
+	} else if !hasSNI || normalizeSNIHost(sni) != normTarget {
+		return nil, fmt.Errorf("TLS SNI %q does not match CONNECT host %q", sni, targetHost)
+	}
+
+	return &peekedConn{Conn: clientConn, prefix: append([]byte(nil), recBytes...)}, nil
+}
+
+func normalizeSNIHost(h string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+}
+
+// parseClientHelloSNI extracts SNI server_name (extension 0x0000) from a TLS
+// handshake record without decrypting or completing the handshake.
+func parseClientHelloSNI(rec []byte) (string, bool) {
+	if len(rec) < 43 || rec[0] != 0x16 || rec[5] != 0x01 {
+		return "", false
+	}
+	// Record(5) + HandshakeHdr(4) + Version(2) + Random(32) = byte 43.
+	pos := 43
+	if pos >= len(rec) {
+		return "", false
+	}
+	// SessionID
+	sessLen := int(rec[pos])
+	pos += 1 + sessLen
+	if pos+2 > len(rec) {
+		return "", false
+	}
+	// CipherSuites
+	csLen := int(binary.BigEndian.Uint16(rec[pos : pos+2]))
+	pos += 2 + csLen
+	if pos+1 > len(rec) {
+		return "", false
+	}
+	// CompressionMethods
+	cmLen := int(rec[pos])
+	pos += 1 + cmLen
+	if pos+2 > len(rec) {
+		return "", false
+	}
+	// Extensions
+	extTotalLen := int(binary.BigEndian.Uint16(rec[pos : pos+2]))
+	pos += 2
+	extEnd := pos + extTotalLen
+	if extEnd > len(rec) {
+		extEnd = len(rec)
+	}
+	for pos+4 <= extEnd {
+		extType := binary.BigEndian.Uint16(rec[pos : pos+2])
+		extLen := int(binary.BigEndian.Uint16(rec[pos+2 : pos+4]))
+		pos += 4
+		if pos+extLen > extEnd {
+			break
+		}
+		if extType == 0x0000 && extLen >= 5 {
+			// ServerNameList(2) -> NameType(1)==0 -> NameLen(2) -> host
+			listPos := pos + 2
+			nameType := rec[listPos]
+			nameLen := int(binary.BigEndian.Uint16(rec[listPos+1 : listPos+3]))
+			if nameType == 0x00 && listPos+3+nameLen <= pos+extLen {
+				return string(rec[listPos+3 : listPos+3+nameLen]), true
+			}
+		}
+		pos += extLen
+	}
+	return "", false
+}

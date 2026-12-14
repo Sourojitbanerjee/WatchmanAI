@@ -5,9 +5,9 @@
 // model and EnforcementAdapter interface shared across MCP, HTTP, CONNECT,
 // WebSocket, and A2A runtime boundaries.
 //
-// Phase 3 actively enforces ALLOW, WARN, and BLOCK decisions, while modelling
-// KILL_SWITCH, CONTAIN, and REQUIRE_APPROVAL so Phase 4 enforcement modules
-// can attach without rewriting protocol parsers.
+// Phase 4 enforces the complete decision lifecycle (ALLOW, WARN, BLOCK,
+// REQUIRE_APPROVAL, CONTAIN, KILL_SWITCH) with deterministic precedence and
+// action-context propagation across transports.
 package decision
 
 import (
@@ -30,11 +30,66 @@ const (
 	VerdictWarn  Verdict = "WARN"
 	VerdictBlock Verdict = "BLOCK"
 
-	// Future Phase 4/5 enforcement verdicts supported cleanly in the decision model.
+	// Phase 4 enforcement verdicts ordered below BLOCK -> CONTAIN -> KILL_SWITCH.
 	VerdictKillSwitch      Verdict = "KILL_SWITCH"
 	VerdictContain         Verdict = "CONTAIN"
 	VerdictRequireApproval Verdict = "REQUIRE_APPROVAL"
 )
+
+// Metadata keys shared between protocol adapters and the Phase 4 enforcement engine.
+const (
+	MetaAgentID       = "agent_id"
+	MetaAction        = "action"
+	MetaTarget        = "target"
+	MetaArgsDigest    = "args_digest"
+	MetaApprovalID    = "approval_id"
+	MetaApprovalToken = "approval_token"
+	MetaApprover      = "approver"
+	MetaContainment   = "containment_tier"
+	MetaKillSource    = "kill_switch_source"
+)
+
+// ActionContext binds transport-neutral identity and action metadata into a request
+// context so enforcement adapters evaluate consistent policy across HTTP,
+// CONNECT, WebSocket, MCP stdio, MCP HTTP/SSE, and A2A boundaries.
+type ActionContext struct {
+	SessionID      string
+	AgentID        string
+	Transport      string
+	Action         string
+	Target         string
+	ArgsDigest     string
+	ApprovalID     string
+	ApprovalToken  string
+	ClientIP       string
+	RawMessage     []byte
+	IsNotification bool
+	ExplicitAdmin  bool
+}
+
+type actionContextKey struct{}
+
+// WithActionContext attaches ac to ctx.
+func WithActionContext(ctx context.Context, ac ActionContext) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, actionContextKey{}, ac)
+}
+
+// ActionContextFrom retrieves ActionContext from ctx if present.
+func ActionContextFrom(ctx context.Context) (ActionContext, bool) {
+	if ctx == nil {
+		return ActionContext{}, false
+	}
+	ac, ok := ctx.Value(actionContextKey{}).(ActionContext)
+	return ac, ok
+}
+
+// Rank returns the numeric precedence of a Verdict (higher is stricter).
+func Rank(v Verdict) int {
+	return verdictRank(v)
+}
 
 func verdictRank(v Verdict) int {
 	switch v {
@@ -124,8 +179,8 @@ func Block(transport, layer string, code blockreason.Reason, summary string, fin
 	}
 }
 
-// RequireApproval constructs a REQUIRE_APPROVAL Decision (denied by default in
-// Phase 3 BoundaryAdapter unless a Phase 4 approval handler grants it).
+// RequireApproval constructs a REQUIRE_APPROVAL Decision (denied by default
+// until an explicit, valid, single-use Phase 4 approval authorization resolves it).
 func RequireApproval(transport, layer, summary string, findings ...finding.Finding) Decision {
 	return Decision{
 		Verdict:    VerdictRequireApproval,
@@ -136,6 +191,52 @@ func RequireApproval(transport, layer, summary string, findings ...finding.Findi
 		Summary:    redact.SanitizeLogString(summary),
 		Findings:   slices.Clone(findings),
 	}
+}
+
+// Contain constructs a CONTAIN Decision representing session or agent containment.
+func Contain(transport, layer, tier, summary string, findings ...finding.Finding) Decision {
+	var meta map[string]string
+	if tier != "" {
+		meta = map[string]string{MetaContainment: redact.SanitizeLogString(tier)}
+	}
+	return Decision{
+		Verdict:    VerdictContain,
+		Allowed:    false,
+		Transport:  transport,
+		Layer:      layer,
+		ReasonCode: blockreason.SessionContained,
+		Summary:    redact.SanitizeLogString(summary),
+		Findings:   slices.Clone(findings),
+		Metadata:   meta,
+	}
+}
+
+// KillSwitch constructs a KILL_SWITCH Decision denying protected operations.
+func KillSwitch(transport, layer, source, summary string) Decision {
+	var meta map[string]string
+	if source != "" {
+		meta = map[string]string{MetaKillSource: redact.SanitizeLogString(source)}
+	}
+	return Decision{
+		Verdict:    VerdictKillSwitch,
+		Allowed:    false,
+		Transport:  transport,
+		Layer:      layer,
+		ReasonCode: blockreason.KillSwitch,
+		Summary:    redact.SanitizeLogString(summary),
+		Metadata:   meta,
+	}
+}
+
+// SetMeta sets key to val on d.Metadata cleanly.
+func (d *Decision) SetMeta(key, val string) {
+	if d == nil || key == "" || val == "" {
+		return
+	}
+	if d.Metadata == nil {
+		d.Metadata = make(map[string]string)
+	}
+	d.Metadata[key] = val
 }
 
 // Combine merges multiple stage decisions so the strictest verdict wins while
@@ -217,7 +318,7 @@ func (d Decision) BlockInfo(requestID string) blockreason.Info {
 	switch d.ReasonCode {
 	case blockreason.RateLimit, blockreason.DataBudget, blockreason.WSCapacityExceeded, blockreason.ResponseIncomplete:
 		retry = blockreason.RetryLater
-	case blockreason.BadRequest, blockreason.MCPParseError, blockreason.UnsupportedEncoding, blockreason.RequestBodyInspectionLimit:
+	case blockreason.BadRequest, blockreason.MCPParseError, blockreason.UnsupportedEncoding, blockreason.RequestBodyInspectionLimit, blockreason.ApprovalExpired:
 		retry = blockreason.RetryModified
 	}
 	code := d.ReasonCode

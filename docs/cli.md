@@ -153,3 +153,46 @@ Manages Watchman's local ECDSA P-256 CA used when `tls_interception.enabled` is 
 watchman tls init --org "Watchman Local CA"
 watchman tls show-ca
 ```
+
+---
+
+## Phase 4 Enforcement, Approval & Isolation Commands
+
+### `watchman killswitch`
+
+Controls global, per-agent, and per-session emergency kill switches over Watchman's authenticated Admin API (`--api-url`, `--token-file` or `WATCHMAN_KILLSWITCH_API_TOKEN`):
+
+```bash
+watchman killswitch status --config watchman.yaml --token-file ~/.watchman/admin.token
+watchman killswitch activate --scope agent --target agent-alpha --reason "suspected exfil" --token-file ~/.watchman/admin.token
+watchman killswitch deactivate --scope agent --target agent-alpha --token-file ~/.watchman/admin.token
+```
+
+### `watchman contain`
+
+Applies, lists, and manually releases bounded cross-transport session/agent containments (`soft` or `hard`):
+
+```bash
+watchman contain list --config watchman.yaml --token-file ~/.watchman/admin.token
+watchman contain apply --scope session --target sess-123 --tier soft --duration 10m --reason "tool spike"
+watchman contain release --scope session --target sess-123 --reason "verified clean"
+```
+
+### `watchman approve`
+
+Inspects, grants, or denies single-use, cryptographically bound `REQUIRE_APPROVAL` requests either via the running Admin API (`--api-url`) or local `0600` state file (`--state-file` / `~/.watchman/approvals.json`):
+
+```bash
+watchman approve list --status pending
+watchman approve grant apv_0123456789abcdef --approver secops@local --reason "reviewed payload"
+watchman approve deny apv_0123456789abcdef --approver secops@local --reason "unsafe args"
+```
+
+### `watchman exec` & `watchman sandbox probe`
+
+Reports honest per-OS process isolation support and executes subprocesses with sanitized environments, graceful-to-forced process-tree teardown, and platform limits:
+
+```bash
+watchman sandbox probe --json
+watchman exec --workspace ./sandbox-ws --sandbox -- echo "isolated"
+```

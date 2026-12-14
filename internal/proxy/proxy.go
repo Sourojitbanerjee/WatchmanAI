@@ -17,11 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/certgen"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/reqpolicy"
@@ -42,27 +45,50 @@ const (
 // Proxy implements Watchman's combined Fetch, Forward HTTP, CONNECT Tunnel,
 // optional TLS Interception, and WebSocket proxy HTTP server.
 type Proxy struct {
-	mu           sync.RWMutex
-	cfg          *config.Config
-	Scanner      *scanner.Scanner
-	Logger       *audit.Logger
-	Adapter      decision.EnforcementAdapter
-	CertCache    *certgen.CertCache
-	Sessions     *session.Store
-	UpstreamCAs  *x509.CertPool // optional custom trust store for MITM testing/enterprise CAs
-	reqPolicyPtr atomic.Pointer[reqpolicy.Matcher]
-	shieldEngine *shield.Engine
-	cardBaseline *mcp.CardBaseline
-	wsSem        chan struct{}
-	tunnelSem    chan struct{}
+	mu            sync.RWMutex
+	cfg           *config.Config
+	Scanner       *scanner.Scanner
+	Logger        *audit.Logger
+	Engine        *enforce.Engine
+	Adapter       decision.EnforcementAdapter
+	customAdapter bool
+	Conns         *killswitch.ConnRegistry
+	CertCache     *certgen.CertCache
+	Sessions      *session.Store
+	UpstreamCAs   *x509.CertPool // optional custom trust store for MITM testing/enterprise CAs
+	reqPolicyPtr  atomic.Pointer[reqpolicy.Matcher]
+	shieldEngine  *shield.Engine
+	cardBaseline  *mcp.CardBaseline
+	wsSem         chan struct{}
+	tunnelSem     chan struct{}
 }
 
 // Option customizes Proxy construction.
 type Option func(*Proxy)
 
-// WithEnforcementAdapter overrides the Phase 3 BoundaryAdapter (Phase 4 extension hook).
+// WithEngine attaches a shared Phase 4 enforcement Engine to the proxy.
+func WithEngine(eng *enforce.Engine) Option {
+	return func(p *Proxy) {
+		p.Engine = eng
+		if eng != nil {
+			p.Adapter = eng
+			p.customAdapter = true
+			if eng.Sessions != nil {
+				p.Sessions = eng.Sessions
+			}
+			if cr := eng.ConnRegistry(); cr != nil {
+				p.Conns = cr
+			}
+		}
+	}
+}
+
+// WithEnforcementAdapter overrides the EnforcementAdapter directly (for custom hooks/tests).
 func WithEnforcementAdapter(a decision.EnforcementAdapter) Option {
-	return func(p *Proxy) { p.Adapter = a }
+	return func(p *Proxy) {
+		p.Adapter = a
+		p.customAdapter = true
+	}
 }
 
 // WithCertCache injects a preconfigured TLS MITM CA certificate cache.
@@ -88,8 +114,8 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 		cfg:          cfg,
 		Scanner:      sc,
 		Logger:       logger,
-		Adapter:      decision.BoundaryAdapter{Enforce: cfg.Enforce},
 		Sessions:     session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.SessionProfiling.MaxSessions)}),
+		Conns:        killswitch.NewConnRegistry(),
 		shieldEngine: shield.NewEngine(),
 		cardBaseline: mcp.NewCardBaseline(),
 		wsSem:        make(chan struct{}, maxWS),
@@ -99,6 +125,21 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 		if o != nil {
 			o(p)
 		}
+	}
+	if !p.customAdapter {
+		eng, err := enforce.New(cfg, enforce.Options{
+			KillSwitch: killswitch.New(cfg, killswitch.Options{
+				ConnRegistry: p.Conns,
+				Audit:        logger,
+			}),
+			Sessions: p.Sessions,
+			Audit:    logger,
+		})
+		if err != nil {
+			return nil, err
+		}
+		p.Engine = eng
+		p.Adapter = eng
 	}
 	if err := p.setupRequestPolicy(cfg); err != nil {
 		return nil, err
@@ -132,8 +173,15 @@ func (p *Proxy) UpdateConfig(cfg *config.Config, sc *scanner.Scanner) error {
 	if sc != nil {
 		p.Scanner = sc
 	}
-	p.Adapter = decision.BoundaryAdapter{Enforce: cfg.Enforce}
+	eng := p.Engine
+	custom := p.customAdapter
+	if !custom && eng == nil {
+		p.Adapter = decision.BoundaryAdapter{Enforce: cfg.Enforce}
+	}
 	p.mu.Unlock()
+	if eng != nil {
+		eng.UpdateConfig(cfg)
+	}
 	p.reqPolicyPtr.Store(m)
 	return nil
 }
@@ -174,8 +222,12 @@ func (p *Proxy) applyAdapter(ctx context.Context, d decision.Decision) decision.
 }
 
 // ServeHTTP dispatches CONNECT, WebSocket upgrades, Forward proxy requests,
-// Fetch proxy endpoints (/fetch, /healthz), cleanly failing closed on unsupported traffic.
+// Fetch proxy endpoints (/fetch, /healthz), cleanly enforcing Phase 4 KillSwitch & Containment.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	transport := p.classifyHTTPTransport(r)
+	if !p.authorizeIngressHTTP(w, r, transport) {
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -198,6 +250,71 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityLow, blockreason.RetryNever).WithLayer("proxy"), http.StatusNotFound, "unknown watchman proxy endpoint")
 	}
+}
+
+func (p *Proxy) classifyHTTPTransport(r *http.Request) string {
+	switch {
+	case r.Method == http.MethodConnect:
+		return TransportConnect
+	case isWebSocketUpgrade(r):
+		return TransportWebSocket
+	case r.URL != nil && r.URL.IsAbs():
+		return TransportForward
+	case r.URL != nil && r.URL.Path == "/fetch":
+		return TransportFetch
+	default:
+		return "proxy"
+	}
+}
+
+func extractRequestIdentities(r *http.Request) (sessionID, agentID, approvalID string) {
+	if r == nil {
+		return "", "", ""
+	}
+	sid := strings.TrimSpace(r.Header.Get("X-Watchman-Session-Token"))
+	if sid == "" {
+		sid = strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
+	}
+	if sid != "" && session.ValidateID(sid) != nil {
+		sid = ""
+	}
+	aid := strings.TrimSpace(r.Header.Get(config.WatchmanAgentHeader))
+	apv := strings.TrimSpace(r.Header.Get("X-Watchman-Approval-ID"))
+	return sid, aid, apv
+}
+
+func withProxyActionContext(ctx context.Context, r *http.Request, transport, target string, body []byte) context.Context {
+	sessID, agentID, approvalID := extractRequestIdentities(r)
+	ac := decision.ActionContext{
+		SessionID:  sessID,
+		AgentID:    agentID,
+		Transport:  transport,
+		Target:     target,
+		ApprovalID: approvalID,
+	}
+	if r != nil {
+		ac.Action = r.Method
+		ac.ClientIP = r.RemoteAddr
+	}
+	if len(body) > 0 {
+		ac.ArgsDigest = approval.CanonicalPayloadDigest(body)
+	}
+	return decision.WithActionContext(ctx, ac)
+}
+
+func (p *Proxy) authorizeIngressHTTP(w http.ResponseWriter, r *http.Request, transport string) bool {
+	if p == nil || p.Engine == nil {
+		return true
+	}
+	sessID, agentID, _ := extractRequestIdentities(r)
+	if d, ok := p.Engine.AuthorizeHTTPRequest(r, sessID, agentID, transport); !ok {
+		if apvID := d.Metadata[decision.MetaApprovalID]; apvID != "" {
+			w.Header().Set("X-Watchman-Approval-ID", apvID)
+		}
+		blockreason.WriteJSONError(w, d.BlockInfo(r.Header.Get("X-Request-Id")), http.StatusForbidden, "request denied by Watchman enforcement")
+		return false
+	}
+	return true
 }
 
 func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
@@ -226,10 +343,14 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res := p.Scanner.Scan(r.Context(), targetURL)
-	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, targetURL, TransportFetch))
+	fetchCtx := withProxyActionContext(r.Context(), r, TransportFetch, targetURL, nil)
+	res := p.Scanner.Scan(fetchCtx, targetURL)
+	d := p.applyAdapter(fetchCtx, decision.FromScannerResult(res, targetURL, TransportFetch))
 	p.logDecision("fetch_url", r.Method, targetURL, reqID, d)
 	if !d.Allowed {
+		if apvID := d.Metadata[decision.MetaApprovalID]; apvID != "" {
+			w.Header().Set("X-Watchman-Approval-ID", apvID)
+		}
 		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "fetch blocked by Watchman security policy")
 		return
 	}

@@ -62,9 +62,12 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 		return
 	}
 
+	wsCtx := withProxyActionContext(r.Context(), r, TransportWebSocket, targetURL, nil)
+	r = r.WithContext(wsCtx)
+
 	// Validate destination through Phase 2 URL + WebSocket + SSRF pipeline.
-	scanRes := p.Scanner.ScanWebSocket(r.Context(), targetURL)
-	urlDec := p.applyAdapter(r.Context(), decision.FromScannerResult(scanRes, targetURL, TransportWebSocket))
+	scanRes := p.Scanner.ScanWebSocket(wsCtx, targetURL)
+	urlDec := p.applyAdapter(wsCtx, decision.FromScannerResult(scanRes, targetURL, TransportWebSocket))
 	p.logDecision("websocket_handshake", r.Method, targetURL, reqID, urlDec)
 	if !urlDec.Allowed {
 		blockreason.WriteJSONError(w, urlDec.BlockInfo(reqID), http.StatusForbidden, "WebSocket handshake blocked by Watchman security policy")
@@ -146,7 +149,8 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 		clientReader = io.MultiReader(clientBuf.Reader, clientConn)
 	}
 
-	p.relayWebSocket(r.Context(), clientConn, clientReader, upConn, upReader, uParsed.Hostname(), targetURL, reqID, cfg)
+	sessID, agentID, _ := extractRequestIdentities(r)
+	p.relayWebSocket(r.Context(), clientConn, clientReader, upConn, upReader, uParsed.Hostname(), targetURL, reqID, sessID, agentID, r.RemoteAddr, cfg)
 }
 
 func buildWSTargetURL(r *http.Request, forcedScheme string) string {
@@ -219,6 +223,9 @@ func (p *Proxy) relayWebSocket(
 	hostname string,
 	targetURL string,
 	reqID string,
+	sessID string,
+	agentID string,
+	clientIP string,
 	cfg *config.Config,
 ) {
 	maxMsg := cfg.WebSocketProxy.MaxMessageBytes
@@ -232,6 +239,10 @@ func (p *Proxy) relayWebSocket(
 
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
+	if p.Conns != nil {
+		regID := p.Conns.Register(sessID, agentID, cancel)
+		defer p.Conns.Unregister(regID)
+	}
 	if maxConn > 0 {
 		var ltCancel context.CancelFunc
 		ctx, ltCancel = context.WithTimeout(ctx, maxConn)
@@ -339,6 +350,19 @@ func (p *Proxy) relayWebSocket(
 			outOp := frag.Opcode
 			if outOp == 0 {
 				outOp = ws.OpText
+			}
+			if p.Engine != nil {
+				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_CLIENT_FRAME", targetURL)
+				if !wsFrameDec.Allowed {
+					p.logDecision("ws_client_enforced", "WS", targetURL, reqID, wsFrameDec)
+					clientWriteMu.Lock()
+					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
+					clientWriteMu.Unlock()
+					upWriteMu.Lock()
+					wswrap.WriteClientCloseFrame(upConn, ws.StatusNormalClosure, "")
+					upWriteMu.Unlock()
+					return
+				}
 			}
 			if outOp == ws.OpText {
 				if !utf8.Valid(msg) {
@@ -457,6 +481,16 @@ func (p *Proxy) relayWebSocket(
 			outOp := frag.Opcode
 			if outOp == 0 {
 				outOp = ws.OpText
+			}
+			if p.Engine != nil {
+				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_SERVER_FRAME", targetURL)
+				if !wsFrameDec.Allowed {
+					p.logDecision("ws_server_enforced", "WS", targetURL, reqID, wsFrameDec)
+					clientWriteMu.Lock()
+					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
+					clientWriteMu.Unlock()
+					return
+				}
 			}
 			if outOp == ws.OpText {
 				if !utf8.Valid(msg) {

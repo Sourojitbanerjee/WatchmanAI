@@ -76,6 +76,7 @@ func TestStdioProxyBidirectionalBlockingAndCleanForwarding(t *testing.T) {
 
 	// Mock upstream MCP server.
 	serverDone := make(chan struct{})
+	serverScanErr := make(chan error, 1)
 	go func() {
 		defer close(serverDone)
 		defer serverToWatchmanW.Close()
@@ -101,6 +102,7 @@ func TestStdioProxyBidirectionalBlockingAndCleanForwarding(t *testing.T) {
 				}
 			}
 		}
+		serverScanErr <- sc.Err()
 	}()
 
 	proxyErrCh := make(chan error, 1)
@@ -138,6 +140,9 @@ func TestStdioProxyBidirectionalBlockingAndCleanForwarding(t *testing.T) {
 
 	_ = agentToWatchmanW.Close()
 	<-serverDone
+	if err := <-serverScanErr; err != nil {
+		t.Fatalf("mock server scanner error: %v", err)
+	}
 	if err := <-proxyErrCh; err != nil {
 		t.Fatalf("RunStdioProxy error: %v", err)
 	}

@@ -156,7 +156,15 @@ func (c *Config) Clone() *Config {
 	clone.KillSwitch.HealthExempt = cloneBoolPtr(c.KillSwitch.HealthExempt)
 	clone.KillSwitch.MetricsExempt = cloneBoolPtr(c.KillSwitch.MetricsExempt)
 	clone.KillSwitch.APIExempt = cloneBoolPtr(c.KillSwitch.APIExempt)
+	clone.KillSwitch.CloseExisting = cloneBoolPtr(c.KillSwitch.CloseExisting)
 	clone.KillSwitch.AllowlistCIDRs = slices.Clone(c.KillSwitch.AllowlistCIDRs)
+
+	clone.Containment.BlockAllOnHard = cloneBoolPtr(c.Containment.BlockAllOnHard)
+	clone.Containment.ProhibitedActions = slices.Clone(c.Containment.ProhibitedActions)
+	clone.Approvals.RequirePolicyMatch = cloneBoolPtr(c.Approvals.RequirePolicyMatch)
+	clone.Sandbox.DisableCoreDumps = cloneBoolPtr(c.Sandbox.DisableCoreDumps)
+	clone.Sandbox.KillProcessTree = cloneBoolPtr(c.Sandbox.KillProcessTree)
+	clone.Sandbox.CleanEnv = cloneBoolPtr(c.Sandbox.CleanEnv)
 
 	clone.FileSentry.WatchPaths = slices.Clone(c.FileSentry.WatchPaths)
 	clone.FileSentry.ScanContent = cloneBoolPtr(c.FileSentry.ScanContent)

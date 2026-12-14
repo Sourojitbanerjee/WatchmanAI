@@ -40,6 +40,8 @@ type Event struct {
 	Target        string             `json:"target,omitempty"`
 	ToolName      string             `json:"tool_name,omitempty"`
 	SessionID     string             `json:"session_id,omitempty"`
+	AgentID       string             `json:"agent_id,omitempty"`
+	ApprovalID    string             `json:"approval_id,omitempty"`
 	RequestID     string             `json:"request_id,omitempty"`
 	ClientIP      string             `json:"client_ip,omitempty"`
 	Status        int                `json:"status,omitempty"`
@@ -151,10 +153,13 @@ func (l *Logger) Log(ev Event) {
 	if l == nil {
 		return
 	}
-	if ev.Verdict == decision.VerdictAllow && !l.includeAllowed {
+	isControlLifecycle := strings.HasPrefix(ev.Type, "killswitch_") || strings.HasPrefix(ev.Type, "containment_") || strings.HasPrefix(ev.Type, "approval_")
+	if ev.Verdict == decision.VerdictAllow && !l.includeAllowed && !isControlLifecycle {
 		return
 	}
-	if (ev.Verdict == decision.VerdictBlock || ev.Verdict == decision.VerdictRequireApproval) && !l.includeBlocked {
+	if (ev.Verdict == decision.VerdictBlock || ev.Verdict == decision.VerdictRequireApproval ||
+		ev.Verdict == decision.VerdictContain || ev.Verdict == decision.VerdictKillSwitch) &&
+		!l.includeBlocked && !isControlLifecycle {
 		return
 	}
 	if ev.Timestamp == "" {
@@ -200,6 +205,8 @@ func (l *Logger) LogDecision(eventType, method, target, toolName, requestID stri
 		Target:        target,
 		ToolName:      toolName,
 		SessionID:     d.SessionID,
+		AgentID:       d.Metadata[decision.MetaAgentID],
+		ApprovalID:    d.Metadata[decision.MetaApprovalID],
 		RequestID:     requestID,
 		RuleID:        ruleID,
 		Severity:      severity,
@@ -222,6 +229,8 @@ func sanitizeEvent(ev Event) Event {
 	}
 	ev.ToolName = redact.SanitizeLogString(ev.ToolName)
 	ev.SessionID = maskSessionID(ev.SessionID)
+	ev.AgentID = redact.SanitizeLogString(ev.AgentID)
+	ev.ApprovalID = redact.SanitizeLogString(ev.ApprovalID)
 	ev.RequestID = redact.SanitizeLogString(ev.RequestID)
 	ev.ClientIP = redact.SanitizeLogString(ev.ClientIP)
 	ev.RuleID = redact.SanitizeLogString(ev.RuleID)

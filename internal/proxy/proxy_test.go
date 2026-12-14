@@ -334,18 +334,10 @@ func TestConnectTunnelSNIAndTLSInterception(t *testing.T) {
 		cfg.SSRF.IPAllowlist = []string{"127.0.0.1/32"}
 		cfg.DNS.HostOverrides = map[string][]string{"tls.example.com": {"127.0.0.1"}}
 	})
-	portProxySrv := httptest.NewServer(pPortRestricted)
-	defer portProxySrv.Close()
-	reqConn, _ := http.NewRequest(http.MethodConnect, "http://"+strings.TrimPrefix(portProxySrv.URL, "http://"), nil)
-	reqConn.Host = "tls.example.com:8443"
-	connClient := &http.Client{Transport: &http.Transport{}}
-	// Use manual TCP CONNECT check cleanly via Handler:
 	rec := httptest.NewRecorder()
 	reqDirect, _ := http.NewRequest(http.MethodConnect, "/", nil)
 	reqDirect.Host = "tls.example.com:8443"
 	pPortRestricted.ServeHTTP(rec, reqDirect)
-	_ = connClient
-	_ = reqConn
 	if rec.Code != http.StatusForbidden || rec.Header().Get(blockreason.HeaderReason) != string(blockreason.ConnectPortNotAllowed) {
 		t.Fatalf("expected ConnectPortNotAllowed, got code=%d reason=%q", rec.Code, rec.Header().Get(blockreason.HeaderReason))
 	}

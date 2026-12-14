@@ -154,6 +154,8 @@ type Config struct {
 	MediaPolicy         MediaPolicy         `yaml:"media_policy" json:"media_policy"`
 	RequestPolicy       *RequestPolicy      `yaml:"request_policy,omitempty" json:"request_policy,omitempty"`
 	KillSwitch          KillSwitch          `yaml:"kill_switch" json:"kill_switch"`
+	Containment         Containment         `yaml:"containment" json:"containment"`
+	Approvals           Approvals           `yaml:"approvals" json:"approvals"`
 	AdaptiveEnforcement AdaptiveEnforcement `yaml:"adaptive_enforcement" json:"adaptive_enforcement"`
 	SessionProfiling    SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
 	Airlock             Airlock             `yaml:"airlock" json:"airlock"`
@@ -495,7 +497,28 @@ type KillSwitch struct {
 	HealthExempt   *bool    `yaml:"health_exempt" json:"health_exempt"`
 	MetricsExempt  *bool    `yaml:"metrics_exempt" json:"metrics_exempt"`
 	APIExempt      *bool    `yaml:"api_exempt" json:"api_exempt"`
+	CloseExisting  *bool    `yaml:"close_existing,omitempty" json:"close_existing,omitempty"`
 	AllowlistCIDRs []string `yaml:"allowlist_cidrs" json:"allowlist_cidrs"`
+}
+
+// Containment configures runtime per-session and per-agent containment.
+type Containment struct {
+	Enabled                bool     `yaml:"enabled" json:"enabled"`
+	DefaultDurationSeconds int      `yaml:"default_duration_seconds,omitempty" json:"default_duration_seconds,omitempty"`
+	MaxDurationSeconds     int      `yaml:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+	MaxContained           int      `yaml:"max_contained,omitempty" json:"max_contained,omitempty"`
+	BlockAllOnHard         *bool    `yaml:"block_all_on_hard,omitempty" json:"block_all_on_hard,omitempty"`
+	ProhibitedActions      []string `yaml:"prohibited_actions,omitempty" json:"prohibited_actions,omitempty"`
+}
+
+// Approvals configures single-use bounded human/admin approval enforcement.
+type Approvals struct {
+	Enabled             bool   `yaml:"enabled" json:"enabled"`
+	TTLSeconds          int    `yaml:"ttl_seconds,omitempty" json:"ttl_seconds,omitempty"`
+	MaxPending          int    `yaml:"max_pending,omitempty" json:"max_pending,omitempty"`
+	StateFile           string `yaml:"state_file,omitempty" json:"-"`
+	RequirePolicyMatch  *bool  `yaml:"require_policy_match,omitempty" json:"require_policy_match,omitempty"`
+	AllowInteractiveTTY bool   `yaml:"allow_interactive_tty,omitempty" json:"allow_interactive_tty,omitempty"`
 }
 
 // AdaptiveEnforcement configures automatic session escalation/de-escalation.
@@ -538,13 +561,21 @@ type AirlockTimers struct {
 	DrainMinutes int `yaml:"drain_minutes" json:"drain_minutes"`
 }
 
-// Sandbox configures OS-level child process containment.
+// Sandbox configures OS-level child process containment and resource limits.
 type Sandbox struct {
-	Enabled          bool   `yaml:"enabled" json:"enabled"`
-	Strict           bool   `yaml:"strict" json:"strict"`
-	BestEffort       bool   `yaml:"best_effort" json:"best_effort"`
-	BestEffortReason string `yaml:"best_effort_reason" json:"-"`
-	BestEffortExpiry string `yaml:"best_effort_expiry" json:"-"`
+	Enabled                 bool   `yaml:"enabled" json:"enabled"`
+	Strict                  bool   `yaml:"strict" json:"strict"`
+	BestEffort              bool   `yaml:"best_effort" json:"best_effort"`
+	BestEffortReason        string `yaml:"best_effort_reason" json:"-"`
+	BestEffortExpiry        string `yaml:"best_effort_expiry" json:"-"`
+	Workspace               string `yaml:"workspace,omitempty" json:"-"`
+	MaxOpenFiles            int    `yaml:"max_open_files,omitempty" json:"max_open_files,omitempty"`
+	MaxMemoryMB             int    `yaml:"max_memory_mb,omitempty" json:"max_memory_mb,omitempty"`
+	MaxFileSizeMB           int    `yaml:"max_file_size_mb,omitempty" json:"max_file_size_mb,omitempty"`
+	GracefulShutdownSeconds int    `yaml:"graceful_shutdown_seconds,omitempty" json:"graceful_shutdown_seconds,omitempty"`
+	DisableCoreDumps        *bool  `yaml:"disable_core_dumps,omitempty" json:"disable_core_dumps,omitempty"`
+	KillProcessTree         *bool  `yaml:"kill_process_tree,omitempty" json:"kill_process_tree,omitempty"`
+	CleanEnv                *bool  `yaml:"clean_env,omitempty" json:"clean_env,omitempty"`
 }
 
 // FileSentry configures filesystem write monitoring for agent subprocesses.

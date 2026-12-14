@@ -13,7 +13,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
@@ -92,7 +91,8 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 		stages = append(stages, mcp.ScanA2APayload(ctx, decodedBody, p.Scanner, cfg.A2AScanning, "request", transport))
 	}
 
-	finalDec := p.applyAdapter(ctx, decision.Combine(stages...))
+	reqCtx := withProxyActionContext(ctx, r, transport, r.URL.String(), decodedBody)
+	finalDec := p.applyAdapter(reqCtx, decision.Combine(stages...))
 	if !finalDec.Allowed {
 		return finalDec, nil, nil
 	}
@@ -415,14 +415,6 @@ func looksLikeA2ARequest(urlPath string, body []byte) bool {
 		return true
 	}
 	return false
-}
-
-func cloneHeader(h http.Header) http.Header {
-	out := make(http.Header, len(h))
-	for k, vs := range h {
-		out[k] = slices.Clone(vs)
-	}
-	return out
 }
 
 // suppressunused reqpolicy import check when needed cleanly.

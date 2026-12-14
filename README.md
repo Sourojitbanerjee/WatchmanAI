@@ -35,9 +35,9 @@ Project Status
 
 Watchman is under active development.
 
-The configuration foundation, core detection engine, and Phase 3 MCP/network runtime mediation proxy (MCP stdio/HTTP/WebSocket proxy, tool poisoning & policy checks, A2A inspection, HTTP/CONNECT/TLS MITM, WebSocket proxy, Browser Shield, and DNS-rebinding-safe dial pinning) are implemented.
+The configuration foundation, detection engine, Phase 3 MCP/network runtime mediation proxy, and Phase 4 enforcement & isolation boundary (unified decision precedence, multi-scope kill switch, bounded per-session/per-agent runtime containment, single-use bound approvals, authenticated admin API, and supervised subprocess/OS isolation) are implemented.
 
-Advanced enforcement/containment (Phase 4) and signed flight-recorder receipts (Phase 5) remain planned. See [docs/architecture.md](docs/architecture.md) and [docs/security-model.md](docs/security-model.md) for implementation scope and known limitations.
+Signed flight-recorder receipts and SIEM telemetry (Phase 5) remain planned. See [docs/architecture.md](docs/architecture.md) and [docs/security-model.md](docs/security-model.md) for implementation scope, Go 1.26 toolchain details, and platform-specific guarantees.
 
 Technology
 

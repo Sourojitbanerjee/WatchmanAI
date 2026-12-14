@@ -593,6 +593,24 @@ func (c *Config) validateEnforcement() error {
 	if err := validateListenAddr(c.KillSwitch.Listen, "kill_switch.listen", false); err != nil {
 		return err
 	}
+	if c.Containment.DefaultDurationSeconds <= 0 || c.Containment.MaxDurationSeconds <= 0 {
+		return fmt.Errorf("containment durations must be positive")
+	}
+	if c.Containment.DefaultDurationSeconds > c.Containment.MaxDurationSeconds {
+		return fmt.Errorf("containment.default_duration_seconds (%d) must not exceed max_duration_seconds (%d)", c.Containment.DefaultDurationSeconds, c.Containment.MaxDurationSeconds)
+	}
+	if c.Containment.MaxContained <= 0 {
+		return fmt.Errorf("containment.max_contained must be positive")
+	}
+	if c.Approvals.TTLSeconds <= 0 || c.Approvals.TTLSeconds > 86400 {
+		return fmt.Errorf("approvals.ttl_seconds must be in 1..86400")
+	}
+	if c.Approvals.MaxPending <= 0 || c.Approvals.MaxPending > 10000 {
+		return fmt.Errorf("approvals.max_pending must be in 1..10000")
+	}
+	if c.Sandbox.MaxOpenFiles <= 0 || c.Sandbox.MaxFileSizeMB <= 0 || c.Sandbox.GracefulShutdownSeconds <= 0 || c.Sandbox.MaxMemoryMB < 0 {
+		return fmt.Errorf("sandbox resource limits and shutdown seconds must be valid")
+	}
 	if c.AdaptiveEnforcement.LevelDurationSeconds <= 0 || c.AdaptiveEnforcement.DeescalationCheckSeconds <= 0 {
 		return fmt.Errorf("adaptive_enforcement durations must be positive")
 	}

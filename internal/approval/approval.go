@@ -1,0 +1,582 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+// Package approval implements Watchman's real, single-use, strictly bound
+// REQUIRE_APPROVAL workflow. Approvals bind cryptographically to normalized
+// (session, agent, transport, action, target, canonical_args_digest, policy_hash)
+// tuples, expire on TTL, persist atomically with strict 0600 permissions when a
+// state file is configured, and prevent replay or action substitution.
+package approval
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/atomicfile"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/jsonscan"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
+)
+
+// Record statuses in the single-use approval lifecycle.
+const (
+	StatusPending  = "pending"
+	StatusApproved = "approved"
+	StatusConsumed = "consumed"
+	StatusDenied   = "denied"
+	StatusExpired  = "expired"
+)
+
+const (
+	maxStateFileBytes = 4 * 1024 * 1024
+	maxConfirmLen     = 128
+)
+
+var (
+	// ErrCapacity indicates MaxPending active/retained entries reached.
+	ErrCapacity = errors.New("approval: pending approval queue at capacity")
+	// ErrNotFound indicates the requested approval ID does not exist.
+	ErrNotFound = errors.New("approval: request not found")
+	// ErrExpired indicates the approval request exceeded its TTL.
+	ErrExpired = errors.New("approval: request expired")
+	// ErrReplay indicates an already consumed approval cannot be reused.
+	ErrReplay = errors.New("approval: token already consumed (replay denied)")
+	// ErrMismatch indicates the action context differs from the bound approval.
+	ErrMismatch = errors.New("approval: binding mismatch for session/agent/action/policy")
+	// ErrDenied indicates an operator explicitly rejected the request.
+	ErrDenied = errors.New("approval: request denied by operator")
+)
+
+// Binding identifies the exact security-bound action requiring authorization.
+type Binding struct {
+	SessionID  string `json:"session_id,omitempty"`
+	AgentID    string `json:"agent_id,omitempty"`
+	Transport  string `json:"transport"`
+	Action     string `json:"action"`
+	Target     string `json:"target,omitempty"`
+	ArgsDigest string `json:"args_digest,omitempty"`
+	PolicyHash string `json:"policy_hash,omitempty"`
+}
+
+// Record persists one unique single-use approval item without storing raw secrets.
+type Record struct {
+	ID            string    `json:"id"`
+	ConfirmCode   string    `json:"confirm_code"`
+	Status        string    `json:"status"`
+	Binding       Binding   `json:"binding"`
+	BindingDigest string    `json:"binding_digest"`
+	Reason        string    `json:"reason,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	Approver      string    `json:"approver,omitempty"`
+	DecisionNote  string    `json:"decision_note,omitempty"`
+	DecidedAt     time.Time `json:"decided_at,omitempty"`
+	ConsumedAt    time.Time `json:"consumed_at,omitempty"`
+}
+
+// Outcome represents the result of EvaluateAndConsume.
+type Outcome struct {
+	Approved   bool
+	Record     Record
+	ReasonCode blockreason.Reason
+	Summary    string
+}
+
+// Options configures the approval Manager.
+type Options struct {
+	Audit *audit.Logger
+	Now   func() time.Time
+}
+
+// Manager manages unique bounded single-use approval requests and resolutions.
+type Manager struct {
+	mu                 sync.Mutex
+	cfg                config.Approvals
+	records            map[string]*Record
+	stateFile          string
+	requirePolicyMatch bool
+	ttl                time.Duration
+	maxPending         int
+	audit              *audit.Logger
+	now                func() time.Time
+}
+
+type persistedState struct {
+	Version int       `json:"version"`
+	Records []*Record `json:"records"`
+}
+
+// CanonicalPayloadDigest produces a deterministic SHA-256 hex digest over payload.
+// Valid JSON objects/arrays are decoded via jsonscan-safe parsing and canonicalized
+// so harmless JSON whitespace or key order differences map to the same digest, while
+// any semantic argument or value mutation changes the digest.
+func CanonicalPayloadDigest(raw []byte) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err == nil {
+		if canon, err := json.Marshal(v); err == nil {
+			sum := sha256.Sum256(canon)
+			return hex.EncodeToString(sum[:])
+		}
+	}
+	sum := sha256.Sum256(trimmed)
+	return hex.EncodeToString(sum[:])
+}
+
+// ComputeBindingDigest returns the length-delimited SHA-256 hex digest over b.
+func ComputeBindingDigest(b Binding, includePolicy bool) string {
+	h := sha256.New()
+	writeField := func(label, val string) {
+		var lenBuf [4]byte
+		norm := strings.TrimSpace(val)
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(label)))
+		h.Write(lenBuf[:])
+		h.Write([]byte(label))
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(norm)))
+		h.Write(lenBuf[:])
+		h.Write([]byte(norm))
+	}
+	h.Write([]byte("watchman-approval-binding-v1"))
+	writeField("session", b.SessionID)
+	writeField("agent", b.AgentID)
+	writeField("transport", strings.ToLower(b.Transport))
+	writeField("action", strings.TrimSpace(b.Action))
+	writeField("target", strings.TrimSpace(b.Target))
+	writeField("args", strings.ToLower(b.ArgsDigest))
+	if includePolicy {
+		writeField("policy", strings.ToLower(b.PolicyHash))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// New constructs an approval Manager and loads an existing 0600 state file if present.
+func New(cfg config.Approvals, opts Options) (*Manager, error) {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	ttl := time.Duration(cfg.TTLSeconds) * time.Second
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	maxPending := cfg.MaxPending
+	if maxPending <= 0 {
+		maxPending = 256
+	}
+	reqPolicy := cfg.RequirePolicyMatch == nil || *cfg.RequirePolicyMatch
+
+	m := &Manager{
+		cfg:                cfg,
+		records:            make(map[string]*Record),
+		stateFile:          strings.TrimSpace(cfg.StateFile),
+		requirePolicyMatch: reqPolicy,
+		ttl:                ttl,
+		maxPending:         maxPending,
+		audit:              opts.Audit,
+		now:                now,
+	}
+	if m.stateFile != "" {
+		if err := m.loadFromDiskLocked(); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+// EvaluateAndConsume checks whether a single-use approval grants the bound action.
+// If approvalID is present, it strictly validates ID, expiration, binding digest,
+// non-replay status, and atomically marks the approval Consumed once.
+// If omitted, it checks for an explicit unconsumed StatusApproved grant matching
+// the exact BindingDigest, otherwise creating or returning a pending approval ID.
+func (m *Manager) EvaluateAndConsume(b Binding, approvalID, reasonSummary string) (Outcome, error) {
+	if m == nil {
+		return Outcome{ReasonCode: blockreason.ApprovalRequired, Summary: "approval manager unavailable"}, ErrMismatch
+	}
+	now := m.now().UTC()
+	digest := ComputeBindingDigest(b, m.requirePolicyMatch)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stateFile != "" {
+		_ = m.loadFromDiskLocked()
+	}
+	m.pruneTerminalLocked(now)
+
+	id := strings.TrimSpace(approvalID)
+	if id != "" {
+		rec, ok := m.records[id]
+		if !ok {
+			m.logAudit("approval_missing", Record{ID: id, Binding: b}, decision.VerdictRequireApproval, "presented unknown approval ID")
+			return Outcome{ReasonCode: blockreason.ApprovalRequired, Summary: "unknown approval ID"}, ErrNotFound
+		}
+		if rec.Status == StatusConsumed {
+			m.logAudit("approval_replay_denied", *rec, decision.VerdictBlock, "rejected replay of consumed approval")
+			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalReplay, Summary: "approval token already consumed (replay denied)"}, ErrReplay
+		}
+		if rec.Status == StatusDenied {
+			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalRequired, Summary: "approval request was denied by operator"}, ErrDenied
+		}
+		if !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt) {
+			rec.Status = StatusExpired
+			_ = m.saveToDiskLocked()
+			m.logAudit("approval_expired", *rec, decision.VerdictBlock, "approval expired before execution")
+			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalExpired, Summary: "approval request expired"}, ErrExpired
+		}
+		if rec.BindingDigest != digest {
+			m.logAudit("approval_mismatch", *rec, decision.VerdictBlock, "approval binding mismatch")
+			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalMismatch, Summary: "approval does not match session/agent/action/policy"}, ErrMismatch
+		}
+		if rec.Status != StatusApproved {
+			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalRequired, Summary: fmt.Sprintf("approval %s is still %s", rec.ID, rec.Status)}, nil
+		}
+
+		// Atomic single-use consumption.
+		rec.Status = StatusConsumed
+		rec.ConsumedAt = now
+		if err := m.saveToDiskLocked(); err != nil {
+			return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed persisting consumed approval"}, err
+		}
+		m.logAudit("approval_consumed", *rec, decision.VerdictAllow, "single-use approval authorized action")
+		return Outcome{Approved: true, Record: cloneRecord(rec)}, nil
+	}
+
+	// No explicit approval ID presented: check for an explicit pre-granted single-use
+	// approval bound identically to digest (e.g. stdio retry after CLI approve grant).
+	for _, rec := range m.records {
+		if rec.BindingDigest == digest && rec.Status == StatusApproved {
+			if !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt) {
+				rec.Status = StatusExpired
+				continue
+			}
+			rec.Status = StatusConsumed
+			rec.ConsumedAt = now
+			if err := m.saveToDiskLocked(); err != nil {
+				return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed persisting consumed approval"}, err
+			}
+			m.logAudit("approval_consumed", *rec, decision.VerdictAllow, "bound approval authorized action")
+			return Outcome{Approved: true, Record: cloneRecord(rec)}, nil
+		}
+	}
+
+	// Check idempotent existing pending request with exact binding digest.
+	for _, rec := range m.records {
+		if rec.BindingDigest == digest && rec.Status == StatusPending && now.Before(rec.ExpiresAt) {
+			return Outcome{
+				Record:     cloneRecord(rec),
+				ReasonCode: blockreason.ApprovalRequired,
+				Summary:    fmt.Sprintf("approval required (%s)", rec.ID),
+			}, nil
+		}
+	}
+
+	// Enforce bounded queue capacity (fail closed).
+	activeCount := 0
+	for _, rec := range m.records {
+		if rec.Status == StatusPending || rec.Status == StatusApproved {
+			activeCount++
+		}
+	}
+	if activeCount >= m.maxPending {
+		return Outcome{ReasonCode: blockreason.ApprovalRequired, Summary: "approval queue capacity reached"}, ErrCapacity
+	}
+
+	newID, code, err := generateApprovalTokens()
+	if err != nil {
+		return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed generating approval ID"}, err
+	}
+	sanitizedTarget := b.Target
+	if sanitizedTarget != "" && strings.Contains(sanitizedTarget, "://") {
+		sanitizedTarget = redact.URL(sanitizedTarget)
+	} else {
+		sanitizedTarget = redact.SanitizeLogString(sanitizedTarget)
+	}
+	bCopy := b
+	bCopy.Target = sanitizedTarget
+
+	rec := &Record{
+		ID:            newID,
+		ConfirmCode:   code,
+		Status:        StatusPending,
+		Binding:       bCopy,
+		BindingDigest: digest,
+		Reason:        redact.SanitizeLogString(reasonSummary),
+		CreatedAt:     now,
+		ExpiresAt:     now.Add(m.ttl),
+	}
+	m.records[rec.ID] = rec
+	if err := m.saveToDiskLocked(); err != nil {
+		delete(m.records, rec.ID)
+		return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed persisting approval request"}, err
+	}
+	m.logAudit("approval_requested", *rec, decision.VerdictRequireApproval, rec.Reason)
+	return Outcome{
+		Record:     cloneRecord(rec),
+		ReasonCode: blockreason.ApprovalRequired,
+		Summary:    fmt.Sprintf("approval required (%s)", rec.ID),
+	}, nil
+}
+
+// Grant approves a pending request id with explicit approver attribution and reason.
+func (m *Manager) Grant(approvalID, approver, reason string) (Record, error) {
+	if m == nil {
+		return Record{}, ErrNotFound
+	}
+	actor := strings.TrimSpace(approver)
+	if actor == "" {
+		return Record{}, errors.New("approval: approver identity is required")
+	}
+	id := strings.TrimSpace(approvalID)
+	now := m.now().UTC()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stateFile != "" {
+		_ = m.loadFromDiskLocked()
+	}
+	rec, ok := m.records[id]
+	if !ok {
+		return Record{}, ErrNotFound
+	}
+	if rec.Status == StatusConsumed {
+		return cloneRecord(rec), ErrReplay
+	}
+	if rec.Status == StatusDenied {
+		return cloneRecord(rec), ErrDenied
+	}
+	if !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt) {
+		rec.Status = StatusExpired
+		_ = m.saveToDiskLocked()
+		return cloneRecord(rec), ErrExpired
+	}
+	if rec.Status != StatusPending && rec.Status != StatusApproved {
+		return cloneRecord(rec), fmt.Errorf("approval: cannot grant request in status %q", rec.Status)
+	}
+
+	rec.Status = StatusApproved
+	rec.Approver = redact.SanitizeLogString(actor)
+	rec.DecisionNote = redact.SanitizeLogString(reason)
+	rec.DecidedAt = now
+	if err := m.saveToDiskLocked(); err != nil {
+		return Record{}, err
+	}
+	m.logAudit("approval_granted", *rec, decision.VerdictAllow, fmt.Sprintf("approved by %s", rec.Approver))
+	return cloneRecord(rec), nil
+}
+
+// Deny permanently rejects approval request id and records actor/reason.
+func (m *Manager) Deny(approvalID, approver, reason string) (Record, error) {
+	if m == nil {
+		return Record{}, ErrNotFound
+	}
+	actor := strings.TrimSpace(approver)
+	if actor == "" {
+		return Record{}, errors.New("approval: approver identity is required")
+	}
+	id := strings.TrimSpace(approvalID)
+	now := m.now().UTC()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stateFile != "" {
+		_ = m.loadFromDiskLocked()
+	}
+	rec, ok := m.records[id]
+	if !ok {
+		return Record{}, ErrNotFound
+	}
+	if rec.Status == StatusConsumed {
+		return cloneRecord(rec), ErrReplay
+	}
+	rec.Status = StatusDenied
+	rec.Approver = redact.SanitizeLogString(actor)
+	rec.DecisionNote = redact.SanitizeLogString(reason)
+	rec.DecidedAt = now
+	if err := m.saveToDiskLocked(); err != nil {
+		return Record{}, err
+	}
+	m.logAudit("approval_denied", *rec, decision.VerdictBlock, fmt.Sprintf("denied by %s: %s", rec.Approver, rec.DecisionNote))
+	return cloneRecord(rec), nil
+}
+
+// Get returns a defensive copy of one approval record by ID.
+func (m *Manager) Get(approvalID string) (Record, bool) {
+	if m == nil {
+		return Record{}, false
+	}
+	now := m.now().UTC()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stateFile != "" {
+		_ = m.loadFromDiskLocked()
+	}
+	m.pruneTerminalLocked(now)
+	rec, ok := m.records[strings.TrimSpace(approvalID)]
+	if !ok {
+		return Record{}, false
+	}
+	return cloneRecord(rec), true
+}
+
+// List returns approval records optionally filtered by status, sorted newest first.
+func (m *Manager) List(statusFilter string) []Record {
+	if m == nil {
+		return nil
+	}
+	now := m.now().UTC()
+	filter := strings.ToLower(strings.TrimSpace(statusFilter))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stateFile != "" {
+		_ = m.loadFromDiskLocked()
+	}
+	m.pruneTerminalLocked(now)
+
+	out := make([]Record, 0, len(m.records))
+	for _, rec := range m.records {
+		if filter != "" && rec.Status != filter {
+			continue
+		}
+		out = append(out, cloneRecord(rec))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (m *Manager) pruneTerminalLocked(now time.Time) {
+	for _, rec := range m.records {
+		if (rec.Status == StatusPending || rec.Status == StatusApproved) && !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt) {
+			rec.Status = StatusExpired
+		}
+	}
+	// Keep recent terminal entries up to maxPending*2 total records to preserve replay protection,
+	// pruning only oldest expired/denied entries when exceeding retention ceiling.
+	maxTotal := m.maxPending * 2
+	if len(m.records) <= maxTotal {
+		return
+	}
+	var terminal []*Record
+	for _, rec := range m.records {
+		if rec.Status == StatusExpired || rec.Status == StatusConsumed || rec.Status == StatusDenied {
+			terminal = append(terminal, rec)
+		}
+	}
+	sort.Slice(terminal, func(i, j int) bool {
+		return terminal[i].CreatedAt.Before(terminal[j].CreatedAt)
+	})
+	for _, r := range terminal {
+		if len(m.records) <= maxTotal {
+			break
+		}
+		delete(m.records, r.ID)
+	}
+}
+
+func (m *Manager) loadFromDiskLocked() error {
+	if m.stateFile == "" {
+		return nil
+	}
+	raw, err := securefile.Read(m.stateFile, securefile.Options{
+		MaxBytes:        maxStateFileBytes,
+		DisallowedPerms: securefile.DisallowGroupOrWorldAccess,
+		RejectSymlink:   true,
+	})
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("approval load state %q: %w", m.stateFile, err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	var st persistedState
+	if err := jsonscan.DecodeStrict(raw, &st); err != nil {
+		return fmt.Errorf("approval state %q invalid JSON: %w", m.stateFile, err)
+	}
+	m.records = make(map[string]*Record, len(st.Records))
+	for _, r := range st.Records {
+		if r != nil && r.ID != "" {
+			cp := *r
+			m.records[cp.ID] = &cp
+		}
+	}
+	return nil
+}
+
+func (m *Manager) saveToDiskLocked() error {
+	if m.stateFile == "" {
+		return nil
+	}
+	recs := make([]*Record, 0, len(m.records))
+	for _, r := range m.records {
+		cp := cloneRecord(r)
+		recs = append(recs, &cp)
+	}
+	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
+	st := persistedState{Version: 1, Records: recs}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(m.stateFile, append(data, '\n'), 0o600)
+}
+
+func generateApprovalTokens() (id, code string, err error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", "", fmt.Errorf("generate approval entropy: %w", err)
+	}
+	id = "apv_" + hex.EncodeToString(raw[:12])
+	code = hex.EncodeToString(raw[12:16])
+	return id, code, nil
+}
+
+func cloneRecord(r *Record) Record {
+	if r == nil {
+		return Record{}
+	}
+	cp := *r
+	return cp
+}
+
+func (m *Manager) logAudit(evType string, rec Record, verdict decision.Verdict, summary string) {
+	if m == nil || m.audit == nil {
+		return
+	}
+	m.audit.Log(audit.Event{
+		Type:       evType,
+		Transport:  rec.Binding.Transport,
+		Verdict:    verdict,
+		Layer:      "approval",
+		ReasonCode: blockreason.ApprovalRequired,
+		Method:     rec.Binding.Action,
+		Target:     rec.Binding.Target,
+		SessionID:  rec.Binding.SessionID,
+		AgentID:    rec.Binding.AgentID,
+		ApprovalID: rec.ID,
+		Message:    fmt.Sprintf("status=%s approver=%s %s", rec.Status, redact.SanitizeLogString(rec.Approver), redact.SanitizeLogString(summary)),
+	})
+}

@@ -228,6 +228,12 @@ func (c *Config) resolvePaths(configDir string) error {
 	if c.KillSwitch.APITokenFile != "" {
 		c.KillSwitch.APITokenFile = resolveRel(c.KillSwitch.APITokenFile)
 	}
+	if c.Approvals.StateFile != "" {
+		c.Approvals.StateFile = resolveRel(c.Approvals.StateFile)
+	}
+	if c.Sandbox.Workspace != "" {
+		c.Sandbox.Workspace = resolveRel(c.Sandbox.Workspace)
+	}
 	if c.FlightRecorder.Dir != "" {
 		c.FlightRecorder.Dir = resolveRel(c.FlightRecorder.Dir)
 	}

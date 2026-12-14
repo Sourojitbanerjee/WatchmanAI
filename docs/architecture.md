@@ -25,14 +25,14 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
 
 | Layer | Implemented Watchman Packages | Phase |
 |---|---|---|
-| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*`, `internal/cliutil` | Phases 1–2 |
+| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*`, `internal/cliutil` | Phases 1–4 |
 | Filesystem & JSON Safety | `internal/secperm`, `internal/securefile`, `internal/atomicfile`, `internal/jsonscan` | Phases 1–2 |
 | Configuration & Presets | `internal/config`, `configs/*.yaml` | Phases 1–2 |
 | Normalization, Destination & Seeds | `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/finding` | Phase 2 |
 | Core Detection Engine | `internal/scanner` (`url`, `dnsresolver`, `decode`, `validators`, `entropy`, `env_secrets`, `sigv4`, `canary`, `core`, `dlp_text`, `prompt_response`, `ratelimit`, `databudget`, `remediation`) | Phase 2 |
 | Static Supply-Chain & Bundles | `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules` | Phase 2 |
 | Network & MCP Mediation | `internal/proxy`, `internal/mcp` (`a2amethods`, `chains`, `jsonrpc`, `policy`, `tools`, `transport`), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/decision`, `internal/blockreason`, `internal/redact`, `internal/audit`, `internal/session`, `internal/cli/runtime` | Phase 3 (Complete) |
-| Enforcement & Containment | `internal/killswitch`, `internal/sandbox`, `internal/guard`, `internal/filesentry` | Phase 4 (Pending) |
+| Enforcement & Isolation | `internal/enforce`, `internal/killswitch`, `internal/containment`, `internal/approval`, `internal/process` | Phase 4 (Complete) |
 | Evidence & Operations | `internal/receipt`, `internal/recorder`, `internal/metrics`, `internal/emit`, `cmd/watchman-verifier` | Phase 5 (Pending) |
 | Release & Hardening | `Dockerfile`, `charts/`, `deploy/`, `.github/workflows/`, end-to-end hardening | Phase 6 (Pending) |
 
@@ -59,4 +59,10 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
                                    Stage 15-16 (Sliding-Window Rate Limit / Data Budget)
 ```
 
-For Phase 3 runtime dialing, `Scanner.ValidateDialTarget` validates every concrete resolved `net.IP` at connect time against `DialScanSnapshot` and the metadata/private floor so DNS responses cannot rebind between URL evaluation and TCP socket connection.
+For Phase 3–4 runtime dialing, `Scanner.ValidateDialTarget` validates every concrete resolved `net.IP` at connect time against `DialScanSnapshot` and the metadata/private floor so DNS responses cannot rebind between URL evaluation and TCP socket connection.
+
+---
+
+## 5. Toolchain Requirement (`go 1.26` & `gobwas/ws v1.5.0`)
+
+`go.mod` specifies `go 1.26` because `github.com/gobwas/ws v1.5.0` declares `go 1.26` in its upstream `go.mod`. Watchman retains `v1.5.0` intentionally over `v1.4.0` to preserve WebSocket handshake timeout binding (`Dialer.Timeout` across TLS/HTTP upgrade via `dialctx`), bounded pre-allocation (`internal/saferio`), `wsutil.MaxMessageSize`, stdlib `http.NewResponseController.Hijack()`, and elimination of `gobwas/pool`. Hosts running Go 1.25.4 with default `GOTOOLCHAIN=auto` resolve Go 1.26.0 automatically, whereas strictly offline `GOTOOLCHAIN=local` builds require Go `>= 1.26`.

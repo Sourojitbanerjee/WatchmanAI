@@ -10,3 +10,7 @@ import "os"
 func shutdownSignals() []os.Signal {
 	return []os.Signal{os.Interrupt}
 }
+
+func killSwitchSignals() []os.Signal {
+	return nil
+}

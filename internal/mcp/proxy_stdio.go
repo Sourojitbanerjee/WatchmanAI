@@ -9,15 +9,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/jsonrpc"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/process"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
@@ -27,9 +29,12 @@ type ProxyOptions struct {
 	Inspector       *Inspector
 	Sessions        *session.Store
 	SessionID       string
+	AgentID         string
 	MaxMessageBytes int
 	ResponseTimeout time.Duration
 	TransportName   string
+	ConnRegistry    *killswitch.ConnRegistry
+	Sandbox         config.Sandbox
 }
 
 type syncMessageWriter struct {
@@ -106,6 +111,11 @@ func RunPipeline(
 	if err != nil {
 		return err
 	}
+	if opts.AgentID != "" {
+		if bErr := sess.BindAgent(opts.AgentID); bErr != nil {
+			return bErr
+		}
+	}
 	defer func() {
 		if opts.Sessions != nil && sess != nil {
 			opts.Sessions.Delete(sess.ID())
@@ -117,6 +127,10 @@ func RunPipeline(
 
 	innerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if opts.ConnRegistry != nil && sess != nil {
+		regID := opts.ConnRegistry.Register(sess.ID(), opts.AgentID, cancel)
+		defer opts.ConnRegistry.Unregister(regID)
+	}
 
 	// Unblock blocking readers when ctx cancels.
 	stopClose := context.AfterFunc(innerCtx, func() {
@@ -254,8 +268,9 @@ func RunPipeline(
 	return clientErr
 }
 
-// RunStdioSubprocess launches command(args...) as an isolated child MCP server
-// over stdio pipes and mediates all JSON-RPC traffic through Watchman.
+// RunStdioSubprocess launches command(args...) as a supervised child MCP server
+// over stdio pipes with process-group cleanup, sanitized environment, and OS
+// resource limits where supported, mediating all JSON-RPC traffic through Watchman.
 func RunStdioSubprocess(
 	ctx context.Context,
 	clientIn io.Reader,
@@ -271,41 +286,41 @@ func RunStdioSubprocess(
 	if logW == nil {
 		logW = io.Discard
 	}
+	if opts.SessionID == "" {
+		if sid, serr := session.NewOpaqueID(); serr == nil {
+			opts.SessionID = sid
+		}
+	}
 	subCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := exec.CommandContext(subCtx, command, args...)
-	serverIn, err := cmd.StdinPipe()
+	mp, err := process.Start(subCtx, process.Spec{
+		Command:      command,
+		Args:         args,
+		UsePipes:     true,
+		Sandbox:      opts.Sandbox,
+		ConnRegistry: opts.ConnRegistry,
+		SessionID:    opts.SessionID,
+		AgentID:      opts.AgentID,
+	})
 	if err != nil {
-		return fmt.Errorf("open subprocess stdin: %w", err)
-	}
-	serverOut, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("open subprocess stdout: %w", err)
-	}
-	serverErrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("open subprocess stderr: %w", err)
-	}
-
-	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start mcp subprocess %q: %w", command, err)
 	}
 
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		_, _ = io.Copy(logW, io.LimitReader(serverErrPipe, 1024*1024))
+		_, _ = io.Copy(logW, io.LimitReader(mp.StderrPipe(), 1024*1024))
 	}()
 
-	proxyErr := RunStdioProxy(subCtx, clientIn, clientOut, serverIn, serverOut, logW, opts)
+	proxyErr := RunStdioProxy(subCtx, clientIn, clientOut, mp.StdinPipe(), mp.StdoutPipe(), logW, opts)
 	cancel()
-	waitErr := cmd.Wait()
+	waitErr := mp.Stop(context.Background())
 
 	select {
 	case <-stderrDone:
 	case <-time.After(500 * time.Millisecond):
-		_ = serverErrPipe.Close()
+		_ = mp.StderrPipe().Close()
 	}
 
 	if proxyErr != nil {
@@ -334,12 +349,16 @@ func resolveProxySession(opts ProxyOptions) (*session.State, error) {
 }
 
 func writeBlockedJSONRPCReplies(w transport.MessageWriter, metas []RequestMeta, dec decision.Decision) {
+	msg := fmt.Sprintf("blocked by watchman (%s): %s", dec.ReasonCode, dec.Summary)
+	if apvID := dec.Metadata[decision.MetaApprovalID]; apvID != "" && dec.Verdict == decision.VerdictRequireApproval {
+		msg = fmt.Sprintf("approval required (%s): run watchman approve grant %s (%s)", dec.ReasonCode, apvID, dec.Summary)
+	}
 	wrote := false
 	for _, m := range metas {
 		if len(m.ID) == 0 || string(m.ID) == jsonrpc.Null {
 			continue
 		}
-		reply := jsonrpc.BuildErrorResponse(m.ID, jsonrpc.CodePolicyBlocked, fmt.Sprintf("blocked by watchman (%s): %s", dec.ReasonCode, dec.Summary))
+		reply := jsonrpc.BuildErrorResponse(m.ID, jsonrpc.CodePolicyBlocked, msg)
 		_ = w.WriteMessage(reply)
 		wrote = true
 	}

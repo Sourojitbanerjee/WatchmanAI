@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"strings"
 	"time"
@@ -19,7 +20,9 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/proxy"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
@@ -48,6 +51,8 @@ type ServerOpts struct {
 	MCPUpstream       string
 	MCPAuthTokenFile  string
 	MCPAllowedOrigins []string
+	AdminListen       string
+	AdminTokenFile    string
 	AuditFormat       string
 	AuditFile         string
 }
@@ -84,6 +89,8 @@ func RunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.MCPUpstream, "mcp-upstream", "", "Upstream MCP HTTP URL paired with --mcp-listen")
 	cmd.Flags().StringVar(&opts.MCPAuthTokenFile, "mcp-auth-token-file", "", "Optional bearer token file authenticating clients to --mcp-listen")
 	cmd.Flags().StringSliceVar(&opts.MCPAllowedOrigins, "mcp-allowed-origins", nil, "Optional allowed CORS/Origin headers for --mcp-listen")
+	cmd.Flags().StringVar(&opts.AdminListen, "admin-listen", "", "Optional authenticated admin API listen address (default from config kill_switch.listen)")
+	cmd.Flags().StringVar(&opts.AdminTokenFile, "admin-token-file", "", "Optional bearer token file authenticating --admin-listen")
 	cmd.Flags().StringVar(&opts.AuditFormat, "audit-format", "", "Audit format override (json or text)")
 	cmd.Flags().StringVar(&opts.AuditFile, "audit-file", "", "Optional audit log file path")
 
@@ -105,8 +112,21 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	if opts.EnableWebSocket {
 		cfg.WebSocketProxy.Enabled = true
 	}
+	if opts.AdminListen != "" {
+		cfg.KillSwitch.Listen = opts.AdminListen
+	}
+	if opts.AdminTokenFile != "" {
+		cfg.KillSwitch.APIToken = ""
+		cfg.KillSwitch.APITokenFile = opts.AdminTokenFile
+	}
+	if err := cfg.ResolveRuntimeCredentials(); err != nil {
+		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+	}
 	if err := cfg.Validate(); err != nil {
 		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+	}
+	if cfg.KillSwitch.Listen != "" && cfg.KillSwitchAPIToken() == "" {
+		return cliutil.ExitCodeError(cliutil.ExitConfig, errors.New("admin listener requires kill_switch.api_token, kill_switch.api_token_file, --admin-token-file, or "+config.EnvKillSwitchAPIToken))
 	}
 
 	sc, err := scanner.New(cfg)
@@ -121,7 +141,32 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	}
 	defer auditLogger.Close()
 
-	p, err := buildProxy(cfg, sc, auditLogger)
+	eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger})
+	if err != nil {
+		return fmt.Errorf("initialize enforcement engine: %w", err)
+	}
+
+	// Listen for SIGUSR1 to toggle emergency kill switch on Unix hosts cleanly.
+	if sigs := killSwitchSignals(); len(sigs) > 0 {
+		ksSigCh := make(chan os.Signal, 2)
+		signal.Notify(ksSigCh, sigs...)
+		defer signal.Stop(ksSigCh)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-ksSigCh:
+					if !ok {
+						return
+					}
+					eng.KillSwitch.ToggleSignal()
+				}
+			}
+		}()
+	}
+
+	p, err := proxy.New(cfg, sc, auditLogger, proxy.WithEngine(eng))
 	if err != nil {
 		return err
 	}
@@ -154,7 +199,7 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		if bundleRes != nil {
 			extraPoison = bundleRes.ToolPoison
 		}
-		mcpHandler, mErr := buildMCPHTTPListener(ctx, cfg, sc, auditLogger, extraPoison, opts)
+		mcpHandler, mErr := buildMCPHTTPListener(ctx, cfg, sc, auditLogger, eng, extraPoison, opts)
 		if mErr != nil {
 			_ = ln.Close()
 			return mErr
@@ -171,13 +216,37 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		}
 	}
 
+	var adminSrv *http.Server
+	var adminLn net.Listener
+	if cfg.KillSwitch.Listen != "" {
+		eng.KillSwitch.SetSeparateAPIPort(true)
+		adminLn, err = net.Listen("tcp", cfg.KillSwitch.Listen)
+		if err != nil {
+			_ = ln.Close()
+			if mcpLn != nil {
+				_ = mcpLn.Close()
+			}
+			return fmt.Errorf("listen admin %s: %w", cfg.KillSwitch.Listen, err)
+		}
+		adminSrv = &http.Server{
+			Handler:           enforce.NewAdminHandler(eng),
+			ReadHeaderTimeout: defaultReadHeaderTimeout,
+			ReadTimeout:       defaultReadTimeout,
+			WriteTimeout:      defaultWriteTimeout,
+			IdleTimeout:       defaultIdleTimeout,
+		}
+	}
+
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "watchman proxy listening on %s (mode=%s forward=%v ws=%v tls_mitm=%v policy=%s)\n",
 		ln.Addr().String(), cfg.Mode, cfg.ForwardProxy.Enabled, cfg.WebSocketProxy.Enabled, cfg.TLSInterception.Enabled, cfg.CanonicalPolicyHash()[:12])
 	if mcpLn != nil {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "watchman MCP HTTP listener on %s -> %s\n", mcpLn.Addr().String(), redact.URL(opts.MCPUpstream))
 	}
+	if adminLn != nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "watchman admin API listening on %s (bearer-auth enabled)\n", adminLn.Addr().String())
+	}
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() {
 		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			errCh <- serveErr
@@ -186,6 +255,13 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	if mcpSrv != nil {
 		go func() {
 			if serveErr := mcpSrv.Serve(mcpLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				errCh <- serveErr
+			}
+		}()
+	}
+	if adminSrv != nil {
+		go func() {
+			if serveErr := adminSrv.Serve(adminLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
 			}
 		}()
@@ -199,6 +275,9 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		if mcpSrv != nil {
 			_ = mcpSrv.Shutdown(shutCtx)
 		}
+		if adminSrv != nil {
+			_ = adminSrv.Shutdown(shutCtx)
+		}
 		return nil
 	case sErr := <-errCh:
 		return sErr
@@ -209,12 +288,16 @@ func loadRuntimeConfig(path string, modeChanged bool, modeOverride string) (*con
 	var cfg *config.Config
 	var err error
 	if path != "" {
-		cfg, err = cliutil.LoadConfigOrDefault(path)
+		cfg, err = config.LoadForRuntime(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("loading config %q: %w", path, err)
+		}
 	} else {
 		cfg, err = cliutil.LoadConfigOrDefault("")
-	}
-	if err != nil {
-		return nil, nil, err
+		if err != nil {
+			return nil, nil, err
+		}
+		_ = cfg.ResolveRuntimeCredentials()
 	}
 	cfg = cfg.Clone()
 	if modeChanged && modeOverride != "" {
@@ -256,6 +339,7 @@ func buildMCPHTTPListener(
 	cfg *config.Config,
 	sc *scanner.Scanner,
 	auditLog *audit.Logger,
+	eng *enforce.Engine,
 	extraPoison []rules.CompiledToolPoisonRule,
 	opts ServerOpts,
 ) (http.Handler, error) {
@@ -276,12 +360,19 @@ func buildMCPHTTPListener(
 	if err != nil {
 		return nil, err
 	}
-	sessStore := session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.MCPSessionBinding.MaxSessions)})
+	if eng != nil {
+		ins.Adapter = eng
+	}
+	sessStore := eng.Sessions
+	if sessStore == nil {
+		sessStore = session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.MCPSessionBinding.MaxSessions)})
+	}
 	return mcp.NewHTTPHandler(mcp.HTTPOptions{
 		UpstreamURL:      opts.MCPUpstream,
 		DialContext:      pinnedDialContext(sc, snap, hasSnap),
 		RequireAuthToken: authToken,
 		AllowedOrigins:   opts.MCPAllowedOrigins,
+		ConnRegistry:     eng.ConnRegistry(),
 	}, ins, sessStore)
 }
 

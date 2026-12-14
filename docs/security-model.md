@@ -1,8 +1,8 @@
-# Watchman Security Model (Phases 1–3)
+# Watchman Security Model (Phases 1–4)
 
 ## Current Scope & Honest Boundaries
 
-Watchman is built across six phases. **Phases 1–3 implement Watchman's strict configuration foundation, Phase 2 static/offline detection engine, and Phase 3 runtime mediation boundary across MCP (stdio, HTTP, SSE, WebSocket), HTTP/CONNECT, optional TLS interception, WebSocket proxies, Browser Shield, Media Policy, and A2A inspection.**
+Watchman is built across six phases. **Phases 1–4 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, and unified enforcement & process supervision layer.**
 
 ### Enforced Security Controls (Phases 1–2)
 
@@ -29,8 +29,20 @@ Watchman is built across six phases. **Phases 1–3 implement Watchman's strict 
    - **MCP & A2A Mediation**: Strict framing size bounds (`MaxLineSize`), UTF-8/depth/duplicate-key/case-fold validation (`internal/jsonscan`), bidirectional inspection of tool calls, embedded resources, tool results, server notifications, Agent Cards, and tools/list poisoning/drift, plus per-session `RequestTracker` correlation and isolated per-session inventories.
    - **DNS-Rebinding Defense**: `proxy.SafeDialContext` extracts verified IPs from Phase 2 `DialScanSnapshot` and connects directly to pinned IP literals (preserving TLS `ServerName` / HTTP `Host`), while `net.Dialer.Control` re-checks `Scanner.ValidateDialTarget` immediately prior to `connect(2)`. Honest OS limitation: POSIX sockets lack an atomic connect-by-hostname-with-expected-IP syscall, so avoiding post-scan re-resolution via snapshot IP dialing + `Control` validation is Watchman's TOCTOU guarantee.
    - **Secret-Safe Wire & Log Privacy**: HTTP block headers (`X-Watchman-Block-Reason*`) use a strict bounded vocabulary; logs mask `Authorization`, `Cookie`, `Proxy-Authorization`, URL userinfo, sensitive query tokens, and session IDs.
-   - **Decision Model & Extension Boundary**: `internal/decision.EnforcementAdapter` separates protocol inspection from Phase 4 enforcement (`REQUIRE_APPROVAL`, `CONTAIN`, `KILL_SWITCH` fail closed in Phase 3 rather than implementing unsafe fake approvals).
+   - **Decision Model & Extension Boundary**: `internal/decision.EnforcementAdapter` separates protocol inspection from Phase 4 enforcement (`REQUIRE_APPROVAL`, `CONTAIN`, `KILL_SWITCH` fail closed unless authorized by an explicit Phase 4 engine/approval).
 
-### Explicitly Deferred to Phases 4–5
-- Kill switch runtime, adaptive enforcement, OS sandboxing (`sandbox-exec`, Landlock/seccomp), host containment (`contain`), interactive HITL approvals, `guard`, `file_sentry` (**Phase 4**)
+6. **Phase 4 Enforcement & Isolation Controls**:
+   - **Unified Precedence Engine (`internal/enforce`)**: Enforces `KILL_SWITCH > CONTAIN > BLOCK > REQUIRE_APPROVAL > WARN > ALLOW` across HTTP `/fetch`, Forward Proxy, `CONNECT` (including decrypted HTTPS inner requests), WebSocket handshakes and individual frames, MCP stdio/HTTP/SSE/WebSocket, A2A, and supervised subprocesses. Mutable `BLOCK` cannot silently convert to `ALLOW` (`enforce: false` only downgrades non-floor mutable blocks to `WARN`), and safety-floor protections (`Immutable`, SSRF metadata/DNS rebind, MCP parse errors, approval replay/expiry/mismatch) stay denied.
+   - **Multi-Scope Kill Switch (`internal/killswitch`)**: Evaluates global (`config`, authenticated `api`, `SIGUSR1` signal, `sentinel_file`), per-agent, and per-session kill switches fail-closed. Proxied destination URLs (`http://host/healthz` or `CONNECT`) never receive endpoint exemptions, and emergency client IP CIDRs never bypass scoped agent/session kills. Active tracked WebSocket relays, CONNECT tunnels, SSE streams, and supervised subprocesses are torn down via shared `ConnRegistry`.
+   - **Bounded Runtime Containment (`internal/containment`)**: Isolates unrelated sessions, clamps containment duration to `max_duration_seconds`, auto-expires stale records without losing active ones (`ErrCapacity` when full), prevents cross-transport evasion, and integrates deduplicated adaptive Airlock auto-containment.
+   - **Bound Single-Use Approvals (`internal/approval`)**: Generates unique request IDs bound via length-delimited SHA-256 over `(session_id, agent_id, transport, action, target, canonical_args_digest, policy_hash)`. Rejects missing, expired, denied, mismatched, or previously consumed tokens (no replay), keeps operator `confirm_code` values off caller responses, and protects local `state_file` storage with `0600` atomic writes + symlink checks.
+   - **Authenticated Admin API (`internal/enforce/admin_api.go`)**: Disabled (`503`) unless a bearer token is configured (`kill_switch.api_token`, `api_token_file`, or `WATCHMAN_KILLSWITCH_API_TOKEN`); protects token comparison with constant-time compare behind a per-IP failed-auth rate limiter (`429`) and strict duplicate-key JSON checks.
+   - **Honest Platform Process Isolation (`internal/process`)**: Enforces workspace symlink/root checks (`ValidateWorkspace`), stripped linker/interpreter injection env vars (`SanitizeEnv`), and graceful-to-forced process-tree teardown. Platform specifics are explicitly reported via `watchman sandbox probe`:
+     - **Linux**: `Setpgid`, `PR_SET_PDEATHSIG=SIGTERM`, and per-PID `prlimit64` (`RLIMIT_CORE=0`, `RLIMIT_NOFILE`, `RLIMIT_FSIZE`, optional `RLIMIT_AS`); container/user-namespace/Landlock/seccomp kernel confinement requires external kernel/namespace support and is never faked.
+     - **macOS**: `Setpgid` process-group teardown and optional `/usr/bin/sandbox-exec` Seatbelt filesystem profiles; per-PID Linux `prlimit64`/Landlock/seccomp do not exist on macOS.
+     - **Windows**: `CREATE_NEW_PROCESS_GROUP` and Win32 Job Objects (`KILL_ON_JOB_CLOSE` + optional `ProcessMemoryLimit`); POSIX rlimits/Seatbelt/Landlock do not exist on Windows.
+     - **`js/wasm`**: Subprocess spawning is unsupported (`ErrUnsupported`) while libraries compile cleanly.
+
+### Explicitly Deferred to Phases 5–6
 - Signed flight-recorder receipts, hash-chained audit logs, `watchman-verifier`, Prometheus metrics, SIEM emitters (**Phase 5**)
+- Production deployment manifests, fuzz-CI matrices, release signing automation (**Phase 6**)

@@ -82,8 +82,9 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, _ := p.Scanner.ScanConnect(r.Context(), scanURL)
-	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, scanURL, TransportConnect))
+	connCtx := withProxyActionContext(r.Context(), r, TransportConnect, scanURL, nil)
+	res, _ := p.Scanner.ScanConnect(connCtx, scanURL)
+	d := p.applyAdapter(connCtx, decision.FromScannerResult(res, scanURL, TransportConnect))
 	p.logDecision("connect", r.Method, scanURL, reqID, d)
 	if !d.Allowed {
 		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "CONNECT blocked by Watchman security policy")
@@ -113,6 +114,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	// Optional TLS MITM interception when enabled and domain not passed through.
 	normHost := destination.NormalizeHost(host)
 	shouldIntercept := cfg.TLSInterception.Enabled && p.CertCache != nil && !destination.MatchesDomainList(normHost, cfg.TLSInterception.PassthroughDomains)
+	sessID, agentID, _ := extractRequestIdentities(r)
 	if shouldIntercept {
 		clientConn, _, herr := hj.Hijack()
 		if herr != nil {
@@ -120,7 +122,9 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		defer clientConn.Close()
 		_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-		p.interceptTLSTunnel(r.Context(), clientConn, host, port, snapPtr, reqID)
+		regID := p.registerTunnelClose(sessID, agentID, func() { _ = clientConn.Close() })
+		defer p.unregisterTunnelClose(regID)
+		p.interceptTLSTunnel(r.Context(), clientConn, host, port, snapPtr, reqID, sessID, agentID, r.RemoteAddr)
 		return
 	}
 
@@ -159,13 +163,33 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		relayConn = checked
 	}
 
+	regID := p.registerTunnelClose(sessID, agentID, func() {
+		_ = clientConn.Close()
+		_ = upConn.Close()
+	})
+	defer p.unregisterTunnelClose(regID)
+
 	relayBidirectional(relayConn, upConn,
 		time.Duration(cfg.ForwardProxy.MaxTunnelSeconds)*time.Second,
 		time.Duration(cfg.ForwardProxy.IdleTimeoutSeconds)*time.Second,
 	)
 }
 
-func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, targetHost, targetPort string, snap *scanner.DialScanSnapshot, reqID string) {
+func (p *Proxy) registerTunnelClose(sessionID, agentID string, fn func()) uint64 {
+	if p == nil || p.Conns == nil || fn == nil {
+		return 0
+	}
+	return p.Conns.Register(sessionID, agentID, fn)
+}
+
+func (p *Proxy) unregisterTunnelClose(id uint64) {
+	if p == nil || p.Conns == nil || id == 0 {
+		return
+	}
+	p.Conns.Unregister(id)
+}
+
+func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, targetHost, targetPort string, snap *scanner.DialScanSnapshot, reqID, tunnelSessID, tunnelAgentID, clientIP string) {
 	cfg := p.effectiveConfig()
 	if cfg.ForwardProxy.SNIVerification == nil || *cfg.ForwardProxy.SNIVerification {
 		_ = clientConn.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -211,6 +235,13 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(_ net.Listener) context.Context { return tunnelCtx },
 		Handler: http.HandlerFunc(func(iw http.ResponseWriter, ir *http.Request) {
+			sessID, agentID, apvID := extractRequestIdentities(ir)
+			if sessID == "" {
+				sessID = tunnelSessID
+			}
+			if agentID == "" {
+				agentID = tunnelAgentID
+			}
 			targetScheme := "https"
 			u := &url.URL{
 				Scheme:   targetScheme,
@@ -218,6 +249,24 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 				Path:     ir.URL.Path,
 				RawQuery: ir.URL.RawQuery,
 			}
+			if p.Engine != nil {
+				td := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportConnect, ir.Method, u.String())
+				if !td.Allowed {
+					p.logDecision("intercept_enforced", ir.Method, u.String(), reqID, td)
+					blockreason.WriteJSONError(iw, td.BlockInfo(reqID), http.StatusForbidden, "HTTPS request denied by Watchman enforcement")
+					return
+				}
+			}
+			innerCtx := decision.WithActionContext(ir.Context(), decision.ActionContext{
+				SessionID:  sessID,
+				AgentID:    agentID,
+				Transport:  TransportConnect,
+				Action:     ir.Method,
+				Target:     u.String(),
+				ApprovalID: apvID,
+				ClientIP:   clientIP,
+			})
+			ir = ir.WithContext(innerCtx)
 			if isWebSocketUpgrade(ir) {
 				wsURL := *u
 				wsURL.Scheme = "wss"
@@ -254,8 +303,10 @@ func (p *Proxy) handleForwardHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetURL := r.URL.String()
-	res := p.Scanner.Scan(r.Context(), targetURL)
-	d := p.applyAdapter(r.Context(), decision.FromScannerResult(res, targetURL, TransportForward))
+	fwdCtx := withProxyActionContext(r.Context(), r, TransportForward, targetURL, nil)
+	r = r.WithContext(fwdCtx)
+	res := p.Scanner.Scan(fwdCtx, targetURL)
+	d := p.applyAdapter(fwdCtx, decision.FromScannerResult(res, targetURL, TransportForward))
 	p.logDecision("forward_url", r.Method, targetURL, reqID, d)
 	if !d.Allowed {
 		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "request blocked by Watchman security policy")

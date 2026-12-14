@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
@@ -44,6 +45,7 @@ type Inspector struct {
 	ExtraPoison           []rules.CompiledToolPoisonRule
 	Adapter               decision.EnforcementAdapter
 	Audit                 *audit.Logger
+	AgentID               string
 	AllowUnboundResponses bool
 	RequireInitialized    bool
 	DeniedMethods         map[string]struct{}
@@ -89,7 +91,7 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, raw []byte, transport string) (decision.Decision, []byte, []RequestMeta) {
 	cfg := ins.effectiveConfig()
 	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
-		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_framing", blockreason.RequestBodyInspectionLimit, fmt.Sprintf("MCP request exceeds %d bytes", ins.MaxMessageBytes)), "")
+		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_framing", blockreason.RequestBodyInspectionLimit, fmt.Sprintf("MCP request exceeds %d bytes", ins.MaxMessageBytes)))
 		return d, nil, nil
 	}
 
@@ -102,13 +104,13 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 		} else {
 			d = decision.Block(transport, "mcp_parser", code, summary)
 		}
-		return ins.applyAdapter(ctx, d, ""), nil, nil
+		return ins.applyAdapter(ctx, d), nil, nil
 	}
 
 	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
 	if err != nil {
 		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC request")
-		return ins.applyAdapter(ctx, d, ""), nil, nil
+		return ins.applyAdapter(ctx, d), nil, nil
 	}
 
 	metas := make([]RequestMeta, 0, len(msgs))
@@ -133,6 +135,17 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 		if sess != nil {
 			meta.SessionID = sess.ID()
 		}
+		itemCtx, approvalID := ins.enrichActionContext(ctx, sess, env.Params, transport, meta)
+		if meta.ToolName != "" {
+			dOne.SetMeta(decision.MetaTarget, meta.ToolName)
+			dOne.SetMeta(decision.MetaAction, "tools/call:"+meta.ToolName)
+		} else {
+			dOne.SetMeta(decision.MetaAction, meta.Method)
+		}
+		if approvalID != "" {
+			dOne.SetMeta(decision.MetaApprovalID, approvalID)
+		}
+		dOne = ins.applyAdapter(itemCtx, dOne)
 		metas = append(metas, meta)
 		stageDecisions = append(stageDecisions, dOne)
 		if modEnv != nil {
@@ -159,7 +172,15 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 		toolLabel = metas[0].ToolName
 		methodLabel = metas[0].Method
 	}
-	finalDecision = ins.applyAdapter(ctx, finalDecision, methodLabel)
+	if isBatch {
+		// Batch envelopes also pass top-level adapter verification (e.g. kill switch/containment
+		// on client-reply batches or empty batches) without flattening already-denied items.
+		batchCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{Method: methodLabel, ToolName: toolLabel})
+		finalDecision = ins.applyAdapter(batchCtx, finalDecision)
+	} else if len(metas) == 0 {
+		reqCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
+		finalDecision = ins.applyAdapter(reqCtx, finalDecision)
+	}
 	ins.logDecision("mcp_request", methodLabel, ins.Target, toolLabel, finalDecision)
 
 	if !finalDecision.Allowed {
@@ -256,9 +277,10 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 	if cfg.MCPSessionBinding.Enabled && sess != nil {
 		hasBase, known := sess.CheckBoundTool(params.Name)
 		if !hasBase {
-			if cfg.MCPSessionBinding.NoBaselineAction == config.ActionBlock {
+			switch cfg.MCPSessionBinding.NoBaselineAction {
+			case config.ActionBlock:
 				stages = append(stages, decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("tools/call %q issued before tools/list baseline", params.Name)))
-			} else if cfg.MCPSessionBinding.NoBaselineAction == config.ActionWarn {
+			case config.ActionWarn:
 				stages = append(stages, decision.Warn(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("tools/call %q issued before tools/list baseline", params.Name)))
 			}
 		} else if !known {
@@ -318,19 +340,19 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 func (ins *Inspector) InspectResponse(ctx context.Context, sess *session.State, raw []byte, tracker *RequestTracker, transport string) (decision.Decision, []byte) {
 	cfg := ins.effectiveConfig()
 	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
-		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_response", blockreason.ResponseSize, fmt.Sprintf("MCP response exceeds %d bytes", ins.MaxMessageBytes)), "")
+		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_response", blockreason.ResponseSize, fmt.Sprintf("MCP response exceeds %d bytes", ins.MaxMessageBytes)))
 		return d, nil
 	}
 
 	if err := jsonrpc.ValidateMessage(raw, jsonrpc.DefaultMaxDepth); err != nil {
 		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "invalid MCP JSON-RPC response: "+redact.SanitizeLogString(err.Error()))
-		return ins.applyAdapter(ctx, d, ""), nil
+		return ins.applyAdapter(ctx, d), nil
 	}
 
 	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
 	if err != nil {
 		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC response")
-		return ins.applyAdapter(ctx, d, ""), nil
+		return ins.applyAdapter(ctx, d), nil
 	}
 
 	var stages []decision.Decision
@@ -387,7 +409,8 @@ func (ins *Inspector) InspectResponse(ctx context.Context, sess *session.State, 
 	if sess != nil {
 		finalDecision.SessionID = sess.ID()
 	}
-	finalDecision = ins.applyAdapter(ctx, finalDecision, reqMethod)
+	respCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{Method: reqMethod})
+	finalDecision = ins.applyAdapter(respCtx, finalDecision)
 	ins.logDecision("mcp_response", reqMethod, ins.Target, "", finalDecision)
 
 	if !finalDecision.Allowed {
@@ -625,7 +648,7 @@ func (ins *Inspector) effectiveConfig() *config.Config {
 	return config.Defaults()
 }
 
-func (ins *Inspector) applyAdapter(ctx context.Context, d decision.Decision, method string) decision.Decision {
+func (ins *Inspector) applyAdapter(ctx context.Context, d decision.Decision) decision.Decision {
 	if ins != nil && ins.Adapter != nil {
 		applied, err := ins.Adapter.Apply(ctx, d)
 		if err != nil {
@@ -655,4 +678,60 @@ func extractInitializeProtocolVersion(raw json.RawMessage) string {
 
 func formatUnicodeFinding(uf filescan.Finding) string {
 	return fmt.Sprintf("hidden %s character %s (%s)", uf.Category, uf.CodePoint, uf.Name)
+}
+
+func (ins *Inspector) enrichActionContext(ctx context.Context, sess *session.State, raw []byte, transport string, meta RequestMeta) (context.Context, string) {
+	ac, _ := decision.ActionContextFrom(ctx)
+	if sess != nil && ac.SessionID == "" {
+		ac.SessionID = sess.ID()
+	}
+	if ac.AgentID == "" {
+		if sess != nil && sess.AgentID() != "" {
+			ac.AgentID = sess.AgentID()
+		} else if ins != nil && ins.AgentID != "" {
+			ac.AgentID = ins.AgentID
+		}
+	}
+	if metaAgent, metaApproval := extractWatchmanMeta(raw); metaAgent != "" || metaApproval != "" {
+		if ac.AgentID == "" && metaAgent != "" {
+			ac.AgentID = metaAgent
+		}
+		if ac.ApprovalID == "" && metaApproval != "" {
+			ac.ApprovalID = metaApproval
+		}
+	}
+	if sess != nil && ac.AgentID != "" {
+		_ = sess.BindAgent(ac.AgentID)
+	}
+	if ac.Transport == "" {
+		ac.Transport = transport
+	}
+	if meta.ToolName != "" {
+		ac.Action = "tools/call:" + meta.ToolName
+		ac.Target = meta.ToolName
+	} else if ac.Action == "" {
+		ac.Action = meta.Method
+	}
+	if ac.Target == "" {
+		ac.Target = ins.Target
+	}
+	ac.ArgsDigest = approval.CanonicalPayloadDigest(raw)
+	return decision.WithActionContext(ctx, ac), ac.ApprovalID
+}
+
+func extractWatchmanMeta(raw []byte) (agentID, approvalID string) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return "", ""
+	}
+	var obj struct {
+		Arguments json.RawMessage `json:"arguments"`
+		Meta      struct {
+			AgentID    string `json:"watchman_agent_id"`
+			ApprovalID string `json:"watchman_approval_id"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(raw, &obj) != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(obj.Meta.AgentID), strings.TrimSpace(obj.Meta.ApprovalID)
 }

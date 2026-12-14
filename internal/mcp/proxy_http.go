@@ -22,6 +22,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/jsonrpc"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
@@ -33,6 +34,7 @@ const (
 	headerSessionID     = "Mcp-Session-Id"
 	headerWatchmanToken = "X-Watchman-Session-Token"
 	headerProtocolVer   = "Mcp-Protocol-Version"
+	headerApprovalID    = "X-Watchman-Approval-ID"
 	defaultHTTPTimeout  = 30 * time.Second
 )
 
@@ -45,6 +47,7 @@ type HTTPOptions struct {
 	RequestTimeout   time.Duration
 	AllowedOrigins   []string
 	RequireAuthToken string
+	ConnRegistry     *killswitch.ConnRegistry
 }
 
 // RunHTTPBridge exposes stdio clientIn/clientOut over an upstream Streamable HTTP / SSE MCP server.
@@ -66,7 +69,16 @@ func RunHTTPBridge(
 	if err != nil {
 		return err
 	}
+	if proxyOpts.AgentID != "" {
+		_ = sess.BindAgent(proxyOpts.AgentID)
+	}
 	client := transport.NewHTTPClientWithDialer(httpOpts.UpstreamURL, httpOpts.UpstreamHeaders, httpOpts.DialContext)
+	bridgeCtx, bridgeCancel := context.WithCancel(ctx)
+	defer bridgeCancel()
+	if proxyOpts.ConnRegistry != nil {
+		regID := proxyOpts.ConnRegistry.Register(sess.ID(), proxyOpts.AgentID, bridgeCancel)
+		defer proxyOpts.ConnRegistry.Unregister(regID)
+	}
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = client.CloseSession(closeCtx)
@@ -85,8 +97,8 @@ func RunHTTPBridge(
 	tracker := NewRequestTracker()
 
 	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if bridgeCtx.Err() != nil {
+			return bridgeCtx.Err()
 		}
 		msg, err := in.ReadMessage()
 		if err != nil {
@@ -109,14 +121,14 @@ func RunHTTPBridge(
 			tracker.Track(m)
 		}
 
-		reqCtx := ctx
+		reqCtx := bridgeCtx
 		var reqCancel context.CancelFunc
 		timeout := httpOpts.RequestTimeout
 		if timeout == 0 && proxyOpts.ResponseTimeout > 0 {
 			timeout = proxyOpts.ResponseTimeout
 		}
 		if timeout > 0 {
-			reqCtx, reqCancel = context.WithTimeout(ctx, timeout)
+			reqCtx, reqCancel = context.WithTimeout(bridgeCtx, timeout)
 		}
 		respReader, sendErr := client.SendMessage(reqCtx, forwardMsg)
 		if sendErr != nil {
@@ -143,7 +155,7 @@ func RunHTTPBridge(
 				}
 				break
 			}
-			rDec, cleanResp := proxyOpts.Inspector.InspectResponse(ctx, sess, respMsg, tracker, "mcp_http_bridge")
+			rDec, cleanResp := proxyOpts.Inspector.InspectResponse(bridgeCtx, sess, respMsg, tracker, "mcp_http_bridge")
 			if !rDec.Allowed {
 				id := recoverTopID(respMsg)
 				if len(id) > 0 && string(id) != jsonrpc.Null {
@@ -175,6 +187,7 @@ type HTTPHandler struct {
 	timeout      time.Duration
 	authToken    string
 	origins      map[string]struct{}
+	conns        *killswitch.ConnRegistry
 
 	upstreamMu      sync.RWMutex
 	upstreamSessMap map[string]string // watchman sessionID -> upstream Mcp-Session-Id
@@ -230,6 +243,7 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 		timeout:         timeout,
 		authToken:       httpOpts.RequireAuthToken,
 		origins:         originSet,
+		conns:           httpOpts.ConnRegistry,
 		upstreamSessMap: make(map[string]string),
 	}, nil
 }
@@ -267,9 +281,43 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enforce Phase 4 KillSwitch & Containment uniformly across all MCP HTTP verbs.
+	sessID := strings.TrimSpace(r.Header.Get(headerSessionID))
+	if sessID == "" {
+		sessID = strings.TrimSpace(r.Header.Get(headerWatchmanToken))
+	}
+	agentID := strings.TrimSpace(r.Header.Get(config.WatchmanAgentHeader))
+	approvalID := strings.TrimSpace(r.Header.Get(headerApprovalID))
+	if agentID == "" && sessID != "" {
+		if s, ok := h.sessions.Get(sessID); ok {
+			agentID = s.AgentID()
+		}
+	}
+	enforcedCtx := decision.WithActionContext(r.Context(), decision.ActionContext{
+		SessionID:  sessID,
+		AgentID:    agentID,
+		Transport:  "mcp_http",
+		Action:     "http:" + r.Method,
+		Target:     h.upstreamRaw,
+		ApprovalID: approvalID,
+		ClientIP:   r.RemoteAddr,
+	})
+	r = r.WithContext(enforcedCtx)
+	if h.inspector != nil && h.inspector.Adapter != nil {
+		preDec, err := h.inspector.Adapter.Apply(enforcedCtx, decision.Allow("mcp_http", "mcp_http"))
+		if err != nil {
+			preDec = decision.Block("mcp_http", "mcp_http", blockreason.InternalError, err.Error())
+		}
+		if !preDec.Allowed {
+			h.auditEvent("mcp_http_enforced", r.Method, "", reqID, preDec)
+			blockreason.WriteJSONError(w, preDec.BlockInfo(reqID), http.StatusForbidden, "MCP HTTP request denied by Watchman enforcement")
+			return
+		}
+	}
+
 	switch r.Method {
 	case http.MethodDelete:
-		h.handleDelete(w, r, reqID)
+		h.handleDelete(w, r)
 	case http.MethodGet:
 		h.handleGetSSE(w, r, reqID)
 	case http.MethodPost:
@@ -350,9 +398,25 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request, reqID s
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.MCPSessionBinding, blockreason.SeverityHigh, blockreason.RetryLater).WithLayer("mcp_http").WithRequestID(reqID), code, err.Error())
 		return
 	}
+	if agentID := strings.TrimSpace(r.Header.Get(config.WatchmanAgentHeader)); agentID != "" {
+		if berr := sess.BindAgent(agentID); berr != nil {
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.MCPSessionBinding, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http").WithRequestID(reqID), http.StatusForbidden, "session bound to a different agent identity")
+			return
+		}
+	}
+	if ac, ok := decision.ActionContextFrom(r.Context()); ok {
+		ac.SessionID = sess.ID()
+		if ac.AgentID == "" {
+			ac.AgentID = sess.AgentID()
+		}
+		r = r.WithContext(decision.WithActionContext(r.Context(), ac))
+	}
 
 	dec, forwardBody, metas := h.inspector.InspectRequest(r.Context(), sess, body, "mcp_http")
 	if !dec.Allowed {
+		if apvID := dec.Metadata[decision.MetaApprovalID]; apvID != "" {
+			w.Header().Set(headerApprovalID, apvID)
+		}
 		blockreason.WriteJSONError(w, dec.BlockInfo(reqID), http.StatusForbidden, "MCP request blocked by Watchman security policy")
 		return
 	}
@@ -417,7 +481,7 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request, reqID s
 	}
 
 	if transport.IsSSEContentType(resp.Header.Get("Content-Type")) {
-		h.relaySSEResponse(w, r.Context(), resp, sess, tracker, reqID)
+		h.relaySSEResponse(w, r.Context(), resp, sess, tracker)
 		return
 	}
 
@@ -449,7 +513,22 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request, reqID s
 	_, _ = w.Write(outResp)
 }
 
-func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Context, resp *http.Response, sess *session.State, tracker *RequestTracker, reqID string) {
+func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Context, resp *http.Response, sess *session.State, tracker *RequestTracker) {
+	sseCtx, sseCancel := context.WithCancel(ctx)
+	defer sseCancel()
+	if h.conns != nil {
+		sid, aid := "", ""
+		if sess != nil {
+			sid = sess.ID()
+			aid = sess.AgentID()
+		}
+		regID := h.conns.Register(sid, aid, func() {
+			sseCancel()
+			_ = resp.Body.Close()
+		})
+		defer h.conns.Unregister(regID)
+	}
+
 	sse := transport.NewSSEReaderWithLimit(resp.Body, int(h.maxBodyBytes))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -458,7 +537,7 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 
 	bw := bufio.NewWriter(w)
 	for {
-		if ctx.Err() != nil {
+		if sseCtx.Err() != nil {
 			return
 		}
 		evData, err := sse.ReadMessage()
@@ -473,7 +552,7 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 			}
 			return
 		}
-		evDec, cleanEv := h.inspector.InspectResponse(ctx, sess, evData, tracker, "mcp_http_sse")
+		evDec, cleanEv := h.inspector.InspectResponse(sseCtx, sess, evData, tracker, "mcp_http_sse")
 		if !evDec.Allowed {
 			id := recoverTopID(evData)
 			errMsg := jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP SSE event: "+string(evDec.ReasonCode))
@@ -531,10 +610,10 @@ func (h *HTTPHandler) handleGetSSE(w http.ResponseWriter, r *http.Request, reqID
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityMedium, blockreason.RetryNever).WithLayer("mcp_http"), http.StatusBadGateway, "upstream GET stream did not return text/event-stream")
 		return
 	}
-	h.relaySSEResponse(w, r.Context(), resp, sess, nil, reqID)
+	h.relaySSEResponse(w, r.Context(), resp, sess, nil)
 }
 
-func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request, reqID string) {
+func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	sessID := strings.TrimSpace(r.Header.Get(headerSessionID))
 	if sessID != "" {
 		h.sessions.Delete(sessID)

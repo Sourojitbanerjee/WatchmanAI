@@ -82,6 +82,12 @@ const (
 	MCPParseError     Reason = "mcp_parse_error"
 	MCPMethodDenied   Reason = "mcp_method_denied"
 	ApprovalRequired  Reason = "approval_required"
+	ApprovalExpired   Reason = "approval_expired"
+	ApprovalReplay    Reason = "approval_replay"
+	ApprovalMismatch  Reason = "approval_mismatch"
+	KillSwitch        Reason = "kill_switch"
+	SessionContained  Reason = "session_contained"
+	ProcessIsolation  Reason = "process_isolation"
 	A2ABlocked        Reason = "a2a_blocked"
 	A2ACardDrift      Reason = "a2a_card_drift"
 	InternalError     Reason = "internal_error"
@@ -146,6 +152,12 @@ var validReasons = map[Reason]struct{}{
 	MCPParseError:              {},
 	MCPMethodDenied:            {},
 	ApprovalRequired:           {},
+	ApprovalExpired:            {},
+	ApprovalReplay:             {},
+	ApprovalMismatch:           {},
+	KillSwitch:                 {},
+	SessionContained:           {},
+	ProcessIsolation:           {},
 	A2ABlocked:                 {},
 	A2ACardDrift:               {},
 	InternalError:              {},

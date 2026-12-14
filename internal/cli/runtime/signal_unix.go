@@ -13,3 +13,7 @@ import (
 func shutdownSignals() []os.Signal {
 	return []os.Signal{os.Interrupt, syscall.SIGTERM}
 }
+
+func killSwitchSignals() []os.Signal {
+	return []os.Signal{syscall.SIGUSR1}
+}

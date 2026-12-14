@@ -165,6 +165,18 @@ func Defaults() *Config {
 			HealthExempt:  ptrBool(true),
 			MetricsExempt: ptrBool(true),
 			APIExempt:     ptrBool(true),
+			CloseExisting: ptrBool(true),
+		},
+		Containment: Containment{
+			DefaultDurationSeconds: 600,
+			MaxDurationSeconds:     86400,
+			MaxContained:           1000,
+			BlockAllOnHard:         ptrBool(true),
+		},
+		Approvals: Approvals{
+			TTLSeconds:         300,
+			MaxPending:         256,
+			RequirePolicyMatch: ptrBool(true),
 		},
 		AdaptiveEnforcement: AdaptiveEnforcement{
 			LevelDurationSeconds:      300,
@@ -190,6 +202,14 @@ func Defaults() *Config {
 				HardMinutes:  5,
 				DrainMinutes: 2,
 			},
+		},
+		Sandbox: Sandbox{
+			MaxOpenFiles:            4096,
+			MaxFileSizeMB:           1024,
+			GracefulShutdownSeconds: 5,
+			DisableCoreDumps:        ptrBool(true),
+			KillProcessTree:         ptrBool(true),
+			CleanEnv:                ptrBool(true),
 		},
 		FileSentry: FileSentry{
 			ScanContent:  ptrBool(true),
@@ -471,6 +491,30 @@ func (c *Config) ApplyDefaults() {
 	if c.KillSwitch.APIExempt == nil {
 		c.KillSwitch.APIExempt = ptrBool(true)
 	}
+	if c.KillSwitch.CloseExisting == nil {
+		c.KillSwitch.CloseExisting = ptrBool(true)
+	}
+	if c.Containment.DefaultDurationSeconds == 0 {
+		c.Containment.DefaultDurationSeconds = def.Containment.DefaultDurationSeconds
+	}
+	if c.Containment.MaxDurationSeconds == 0 {
+		c.Containment.MaxDurationSeconds = def.Containment.MaxDurationSeconds
+	}
+	if c.Containment.MaxContained == 0 {
+		c.Containment.MaxContained = def.Containment.MaxContained
+	}
+	if c.Containment.BlockAllOnHard == nil {
+		c.Containment.BlockAllOnHard = ptrBool(true)
+	}
+	if c.Approvals.TTLSeconds == 0 {
+		c.Approvals.TTLSeconds = def.Approvals.TTLSeconds
+	}
+	if c.Approvals.MaxPending == 0 {
+		c.Approvals.MaxPending = def.Approvals.MaxPending
+	}
+	if c.Approvals.RequirePolicyMatch == nil {
+		c.Approvals.RequirePolicyMatch = ptrBool(true)
+	}
 	if c.AdaptiveEnforcement.LevelDurationSeconds == 0 {
 		c.AdaptiveEnforcement.LevelDurationSeconds = def.AdaptiveEnforcement.LevelDurationSeconds
 	}
@@ -512,6 +556,24 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Airlock.Timers.DrainMinutes == 0 {
 		c.Airlock.Timers.DrainMinutes = def.Airlock.Timers.DrainMinutes
+	}
+	if c.Sandbox.MaxOpenFiles == 0 {
+		c.Sandbox.MaxOpenFiles = def.Sandbox.MaxOpenFiles
+	}
+	if c.Sandbox.MaxFileSizeMB == 0 {
+		c.Sandbox.MaxFileSizeMB = def.Sandbox.MaxFileSizeMB
+	}
+	if c.Sandbox.GracefulShutdownSeconds == 0 {
+		c.Sandbox.GracefulShutdownSeconds = def.Sandbox.GracefulShutdownSeconds
+	}
+	if c.Sandbox.DisableCoreDumps == nil {
+		c.Sandbox.DisableCoreDumps = ptrBool(true)
+	}
+	if c.Sandbox.KillProcessTree == nil {
+		c.Sandbox.KillProcessTree = ptrBool(true)
+	}
+	if c.Sandbox.CleanEnv == nil {
+		c.Sandbox.CleanEnv = ptrBool(true)
 	}
 	if c.FileSentry.ScanContent == nil {
 		c.FileSentry.ScanContent = ptrBool(true)

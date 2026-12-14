@@ -45,6 +45,14 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`mcp_input_scanning` / `mcp_tool_scanning` / `mcp_tool_policy` / `mcp_session_binding` / `tool_chain_detection`**: Argument/response scanning, tool poisoning + rug-pull drift detection (`detect_drift`, `new_tool_admission`), deterministic tool/arg/shell-normalized policy rules, isolated per-session tool inventory binding, and multi-step attack chain detection.
 - **`a2a_scanning` / `browser_shield` / `media_policy` / `request_policy`**: A2A Agent Card & message scanning, HTML/SVG hidden-trap stripping, JPEG/PNG metadata stripping + audio/video gating, and declarative HTTP route/GraphQL/discriminator policies.
 
+## Phase 4 Enforcement, Containment, Approval & Supervision Fields
+
+- **`kill_switch`**: `enabled`, `listen` (admin API bind address, requires bearer token), `sentinel_file`, `api_token`, `api_token_file`, `message`, `health_exempt`, `metrics_exempt`, `api_exempt`, `close_existing` (default `true` — tears down tracked open connections on activation), `allowlist_cidrs`.
+- **`containment`**: `enabled`, `default_duration_seconds` (default `600`), `max_duration_seconds` (default `86400`), `max_contained` (default `1000`, fails closed when saturated without evicting active containment), `block_all_on_hard` (default `true`), `prohibited_actions` (optional action/transport overrides for `soft` tier).
+- **`approvals`**: `enabled`, `ttl_seconds` (default `300`, max `86400`), `max_pending` (default `256`), `state_file` (optional `0600` atomic JSON store), `require_policy_match` (default `true`), `allow_interactive_tty` (default `false`).
+- **`adaptive_enforcement` & `airlock`**: Automatic escalation thresholds and `on_elevated` / `on_high` / `on_critical` airlock tier mapping (`none`, `soft`, `hard`) with `soft_minutes`, `hard_minutes`, `drain_minutes` timers.
+- **`sandbox`**: Child process supervision limits (`enabled`, `strict`, `best_effort`, `workspace`, `max_open_files` default `4096`, `max_file_size_mb` default `1024`, `max_memory_mb`, `graceful_shutdown_seconds` default `5`, `disable_core_dumps` default `true`, `kill_process_tree` default `true`, `clean_env` default `true`).
+
 ## Path Resolution, Runtime Credentials & Policy Hashing
 
 - Relative paths resolve relative to the configuration file's directory; `file_sentry.watch_paths` rejects `..` traversal outside that directory.

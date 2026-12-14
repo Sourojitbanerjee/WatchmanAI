@@ -81,6 +81,11 @@ Quick start:
 		cliruntime.RunCmd(),
 		cliruntime.MCPCmd(),
 		cliruntime.TLSCmd(),
+		cliruntime.KillSwitchCmd(),
+		cliruntime.ContainCmd(),
+		cliruntime.ApproveCmd(),
+		cliruntime.ExecCmd(),
+		cliruntime.SandboxCmd(),
 	)
 
 	guardGroupingCommands(cmd)

@@ -1,0 +1,476 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+// Package enforce implements Watchman's unified Phase 4 enforcement engine,
+// combining KillSwitch, Containment, Policy/Scanner BLOCK evaluation,
+// single-use REQUIRE_APPROVAL authorization, and WARN/ALLOW verdicts under a
+// single strict monotonic precedence order across all transports.
+//
+// Precedence (highest to lowest):
+//  1. KILL_SWITCH
+//  2. CONTAIN
+//  3. BLOCK
+//  4. REQUIRE_APPROVAL
+//  5. WARN
+//  6. ALLOW
+//
+// A stricter verdict NEVER degrades to ALLOW, and immutable safety-floor
+// blocks (SSRF metadata, DNS rebinding, parse errors, immutable DLP) cannot
+// be overridden by enforce=false or approval grants.
+package enforce
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync/atomic"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/containment"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
+)
+
+// Options configures a unified enforcement Engine.
+type Options struct {
+	KillSwitch  *killswitch.Controller
+	Containment *containment.Manager
+	Approvals   *approval.Manager
+	Sessions    *session.Store
+	Audit       *audit.Logger
+}
+
+// Engine implements decision.EnforcementAdapter over Watchman's KillSwitch,
+// Containment, and Approval controls cleanly without duplicating scanners.
+type Engine struct {
+	cfgPtr      atomic.Pointer[config.Config]
+	KillSwitch  *killswitch.Controller
+	Containment *containment.Manager
+	Approvals   *approval.Manager
+	Sessions    *session.Store
+	Audit       *audit.Logger
+}
+
+// New constructs a unified enforcement Engine from cfg and optional injected subsystems.
+func New(cfg *config.Config, opts Options) (*Engine, error) {
+	if cfg == nil {
+		cfg = config.Defaults()
+	}
+	conns := killswitch.NewConnRegistry()
+	if opts.KillSwitch != nil && opts.KillSwitch.ConnRegistry() != nil {
+		conns = opts.KillSwitch.ConnRegistry()
+	}
+	ks := opts.KillSwitch
+	if ks == nil {
+		ks = killswitch.New(cfg, killswitch.Options{
+			ConnRegistry: conns,
+			Audit:        opts.Audit,
+		})
+	}
+	ct := opts.Containment
+	if ct == nil {
+		ct = containment.New(cfg, containment.Options{
+			ConnRegistry: conns,
+			Audit:        opts.Audit,
+		})
+	}
+	ap := opts.Approvals
+	if ap == nil {
+		var err error
+		ap, err = approval.New(cfg.Approvals, approval.Options{Audit: opts.Audit})
+		if err != nil {
+			return nil, err
+		}
+	}
+	ss := opts.Sessions
+	if ss == nil {
+		maxS := cfg.SessionProfiling.MaxSessions
+		if maxS < cfg.MCPSessionBinding.MaxSessions {
+			maxS = cfg.MCPSessionBinding.MaxSessions
+		}
+		if maxS <= 0 {
+			maxS = 256
+		}
+		ss = session.NewStore(session.StoreOptions{MaxSessions: maxS})
+	}
+
+	e := &Engine{
+		KillSwitch:  ks,
+		Containment: ct,
+		Approvals:   ap,
+		Sessions:    ss,
+		Audit:       opts.Audit,
+	}
+	e.cfgPtr.Store(cfg)
+	return e, nil
+}
+
+// Config returns the active configuration snapshot.
+func (e *Engine) Config() *config.Config {
+	if e == nil {
+		return config.Defaults()
+	}
+	if cfg := e.cfgPtr.Load(); cfg != nil {
+		return cfg
+	}
+	return config.Defaults()
+}
+
+// UpdateConfig hot-reloads configuration across Engine, KillSwitch, and Containment.
+func (e *Engine) UpdateConfig(cfg *config.Config) {
+	if e == nil || cfg == nil {
+		return
+	}
+	e.cfgPtr.Store(cfg)
+	if e.KillSwitch != nil {
+		e.KillSwitch.Reload(cfg)
+	}
+	if e.Containment != nil {
+		e.Containment.UpdateConfig(cfg)
+	}
+}
+
+// ConnRegistry returns the shared active connection teardown registry.
+func (e *Engine) ConnRegistry() *killswitch.ConnRegistry {
+	if e == nil || e.KillSwitch == nil {
+		return nil
+	}
+	return e.KillSwitch.ConnRegistry()
+}
+
+// Apply evaluates the unified Phase 4 enforcement contract for d and ctx.
+func (e *Engine) Apply(ctx context.Context, d decision.Decision) (decision.Decision, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return decision.Block(d.Transport, d.Layer, blockreason.InternalError, "request context cancelled"), ctx.Err()
+	}
+	if e == nil {
+		// Fail closed if adapter invoked with nil receiver when already non-allowed.
+		return d, nil
+	}
+
+	cfg := e.Config()
+	ac, _ := decision.ActionContextFrom(ctx)
+
+	sessID := firstNonEmpty(d.SessionID, ac.SessionID)
+	agentID := firstNonEmpty(d.Metadata[decision.MetaAgentID], ac.AgentID)
+	transport := firstNonEmpty(d.Transport, ac.Transport)
+	action := firstNonEmpty(d.Metadata[decision.MetaAction], ac.Action)
+	target := firstNonEmpty(d.Metadata[decision.MetaTarget], ac.Target)
+	argsDigest := firstNonEmpty(d.Metadata[decision.MetaArgsDigest], ac.ArgsDigest)
+	approvalID := firstNonEmpty(d.Metadata[decision.MetaApprovalID], ac.ApprovalID)
+	policyHash := firstNonEmpty(d.PolicyHash, cfg.CanonicalPolicyHash())
+
+	d.SessionID = sessID
+	d.Transport = transport
+	d.PolicyHash = policyHash
+
+	// Resolve session agent identity consistently if session exists in Store.
+	var sessState *session.State
+	if e.Sessions != nil && sessID != "" {
+		if s, ok := e.Sessions.Get(sessID); ok {
+			sessState = s
+			if agentID == "" {
+				agentID = s.AgentID()
+			} else if err := s.BindAgent(agentID); err != nil {
+				blk := decision.Block(transport, "session_binding", blockreason.MCPSessionBinding, "session bound to conflicting agent identity")
+				blk.SessionID = sessID
+				blk.PolicyHash = policyHash
+				blk.SetMeta(decision.MetaAgentID, agentID)
+				return blk, nil
+			}
+		}
+	}
+	if agentID != "" {
+		d.SetMeta(decision.MetaAgentID, agentID)
+	}
+
+	// 1. Precedence 1: KILL_SWITCH (global, agent, session) cannot be overridden.
+	if e.KillSwitch != nil && !ac.ExplicitAdmin {
+		ksDec := e.KillSwitch.Evaluate(sessID, agentID)
+		if ksDec.Active {
+			out := decision.KillSwitch(transport, "killswitch", ksDec.Source, ksDec.Message)
+			out.SessionID = sessID
+			out.PolicyHash = policyHash
+			out.Findings = d.Findings
+			out.Guidance = d.Guidance
+			if agentID != "" {
+				out.SetMeta(decision.MetaAgentID, agentID)
+			}
+			e.logEnforcedBlock("killswitch_blocked", action, target, d.Metadata, out)
+			return out, nil
+		}
+	}
+	if d.Verdict == decision.VerdictKillSwitch {
+		d.Allowed = false
+		return d, nil
+	}
+
+	// 2. Precedence 2: CONTAIN (session or agent across all transports).
+	if e.Containment != nil && !ac.ExplicitAdmin {
+		cRes := e.Containment.Check(sessID, agentID, transport, action, target)
+		if cRes.Blocked {
+			out := decision.Contain(transport, "containment", cRes.Tier, cRes.Reason, d.Findings...)
+			out.SessionID = sessID
+			out.PolicyHash = policyHash
+			out.Guidance = d.Guidance
+			if agentID != "" {
+				out.SetMeta(decision.MetaAgentID, agentID)
+			}
+			e.logEnforcedBlock("containment_blocked", action, target, d.Metadata, out)
+			return out, nil
+		}
+	}
+	if d.Verdict == decision.VerdictContain {
+		d.Allowed = false
+		return d, nil
+	}
+
+	// 3. Guard against malformed non-allowed verdict claims.
+	if !d.Allowed && d.Verdict == decision.VerdictAllow {
+		d.Verdict = decision.VerdictBlock
+		if d.ReasonCode == "" {
+			d.ReasonCode = blockreason.InternalError
+		}
+	}
+
+	immutable, topSeverity := inspectFindings(d.Findings)
+	nonDowngradable := immutable ||
+		d.ReasonCode == blockreason.SSRFMetadata ||
+		d.ReasonCode == blockreason.SSRFDNSRebind ||
+		d.ReasonCode == blockreason.MCPParseError ||
+		d.ReasonCode == blockreason.ApprovalReplay ||
+		d.ReasonCode == blockreason.ApprovalExpired ||
+		d.ReasonCode == blockreason.ApprovalMismatch
+
+	// 4. Precedence 3: BLOCK (never accidentally downgrade BLOCK -> ALLOW).
+	if d.Verdict == decision.VerdictBlock {
+		if cfg.Enforce != nil && !*cfg.Enforce && !nonDowngradable {
+			d.Verdict = decision.VerdictWarn
+			d.Allowed = true
+			return d, nil
+		}
+		d.Allowed = false
+		if e.Containment != nil && sessState != nil && !ac.ExplicitAdmin {
+			fp := findingFingerprint(d)
+			_, _ = e.Containment.RecordBlockSignal(sessState, agentID, fp, topSeverity, d.Summary)
+		}
+		return d, nil
+	}
+
+	// 5. Precedence 4: REQUIRE_APPROVAL (strict single-use cryptographic binding).
+	if d.Verdict == decision.VerdictRequireApproval {
+		if e.Approvals == nil {
+			d.Allowed = false
+			d.ReasonCode = blockreason.ApprovalRequired
+			return d, nil
+		}
+		binding := approval.Binding{
+			SessionID:  sessID,
+			AgentID:    agentID,
+			Transport:  transport,
+			Action:     action,
+			Target:     target,
+			ArgsDigest: argsDigest,
+			PolicyHash: policyHash,
+		}
+		out, err := e.Approvals.EvaluateAndConsume(binding, approvalID, d.Summary)
+		if err != nil || !out.Approved {
+			res := decision.RequireApproval(transport, firstNonEmpty(d.Layer, "approval"), firstNonEmpty(out.Summary, d.Summary), d.Findings...)
+			res.SessionID = sessID
+			res.PolicyHash = policyHash
+			res.Guidance = d.Guidance
+			if agentID != "" {
+				res.SetMeta(decision.MetaAgentID, agentID)
+			}
+			// Never expose ConfirmCode onto wire responses or Decision metadata.
+			if out.Record.ID != "" {
+				res.SetMeta(decision.MetaApprovalID, out.Record.ID)
+			}
+			if out.ReasonCode != "" {
+				res.ReasonCode = out.ReasonCode
+			}
+			return res, nil
+		}
+
+		// Re-check emergency kill switch & hard containment immediately before authorizing.
+		if e.KillSwitch != nil {
+			if ksDec := e.KillSwitch.Evaluate(sessID, agentID); ksDec.Active {
+				ksOut := decision.KillSwitch(transport, "killswitch", ksDec.Source, ksDec.Message)
+				ksOut.SessionID = sessID
+				ksOut.PolicyHash = policyHash
+				return ksOut, nil
+			}
+		}
+		if e.Containment != nil {
+			if cRes := e.Containment.Check(sessID, agentID, transport, action, target); cRes.Blocked {
+				cOut := decision.Contain(transport, "containment", cRes.Tier, cRes.Reason, d.Findings...)
+				cOut.SessionID = sessID
+				cOut.PolicyHash = policyHash
+				return cOut, nil
+			}
+		}
+
+		approved := decision.Decision{
+			Verdict:         decision.VerdictAllow,
+			Allowed:         true,
+			Layer:           firstNonEmpty(d.Layer, "approval"),
+			Summary:         "authorized by single-use operator approval " + out.Record.ID,
+			Transport:       transport,
+			SessionID:       sessID,
+			PolicyHash:      policyHash,
+			Findings:        d.Findings,
+			Guidance:        d.Guidance,
+			ModifiedPayload: d.ModifiedPayload,
+			Metadata:        map[string]string{decision.MetaApprovalID: out.Record.ID, decision.MetaApprover: out.Record.Approver},
+		}
+		if len(d.Findings) > 0 {
+			approved.Verdict = decision.VerdictWarn
+		}
+		if agentID != "" {
+			approved.SetMeta(decision.MetaAgentID, agentID)
+		}
+		return approved, nil
+	}
+
+	// 6. Precedence 5 & 6: WARN / ALLOW.
+	if d.Verdict == decision.VerdictWarn {
+		d.Allowed = true
+		return d, nil
+	}
+	if sessState != nil && d.Verdict == decision.VerdictAllow {
+		sessState.RecordClean(0.5)
+	}
+	d.Allowed = true
+	return d, nil
+}
+
+// AuthorizeHTTPRequest evaluates KillSwitch (honoring non-proxied health/admin separation)
+// and runtime Containment before HTTP request parsing or dialing occurs.
+func (e *Engine) AuthorizeHTTPRequest(r *http.Request, sessID, agentID, transport string) (decision.Decision, bool) {
+	if e == nil {
+		return decision.Allow(transport, "enforce"), true
+	}
+	cfg := e.Config()
+	if e.KillSwitch != nil {
+		if ks := e.KillSwitch.IsActiveHTTP(r, sessID, agentID); ks.Active {
+			d := decision.KillSwitch(transport, "killswitch", ks.Source, ks.Message)
+			d.SessionID = sessID
+			d.PolicyHash = cfg.CanonicalPolicyHash()
+			if agentID != "" {
+				d.SetMeta(decision.MetaAgentID, agentID)
+			}
+			e.logEnforcedBlock("killswitch_http_blocked", r.Method, r.URL.String(), d.Metadata, d)
+			return d, false
+		}
+	}
+	if e.Containment != nil {
+		target := ""
+		method := ""
+		if r != nil {
+			method = r.Method
+			if r.URL != nil {
+				target = r.URL.String()
+			}
+			if target == "" {
+				target = r.Host
+			}
+		}
+		if cr := e.Containment.Check(sessID, agentID, transport, method, target); cr.Blocked {
+			d := decision.Contain(transport, "containment", cr.Tier, cr.Reason)
+			d.SessionID = sessID
+			d.PolicyHash = cfg.CanonicalPolicyHash()
+			if agentID != "" {
+				d.SetMeta(decision.MetaAgentID, agentID)
+			}
+			e.logEnforcedBlock("containment_http_blocked", method, target, d.Metadata, d)
+			return d, false
+		}
+	}
+	return decision.Allow(transport, "enforce"), true
+}
+
+// AuthorizeTunnel checks KillSwitch and Containment inside active CONNECT or WS relays.
+func (e *Engine) AuthorizeTunnel(clientIP, sessID, agentID, transport, action, target string) decision.Decision {
+	if e == nil {
+		return decision.Allow(transport, "enforce")
+	}
+	cfg := e.Config()
+	if e.KillSwitch != nil {
+		if ks := e.KillSwitch.IsActiveForIP(clientIP, sessID, agentID); ks.Active {
+			d := decision.KillSwitch(transport, "killswitch", ks.Source, ks.Message)
+			d.SessionID = sessID
+			d.PolicyHash = cfg.CanonicalPolicyHash()
+			return d
+		}
+	}
+	if e.Containment != nil {
+		if cr := e.Containment.Check(sessID, agentID, transport, action, target); cr.Blocked {
+			d := decision.Contain(transport, "containment", cr.Tier, cr.Reason)
+			d.SessionID = sessID
+			d.PolicyHash = cfg.CanonicalPolicyHash()
+			return d
+		}
+	}
+	return decision.Allow(transport, "enforce")
+}
+
+func (e *Engine) logEnforcedBlock(evType, method, target string, meta map[string]string, d decision.Decision) {
+	if e == nil || e.Audit == nil {
+		return
+	}
+	e.Audit.LogDecision(evType, method, redact.SanitizeLogString(target), "", "", d)
+	_ = meta
+}
+
+func inspectFindings(fs []finding.Finding) (immutable bool, maxSeverity string) {
+	rank := func(sev string) int {
+		switch strings.ToLower(sev) {
+		case config.SeverityCritical:
+			return 4
+		case config.SeverityHigh:
+			return 3
+		case config.SeverityMedium:
+			return 2
+		case config.SeverityLow:
+			return 1
+		default:
+			return 0
+		}
+	}
+	bestRank := 0
+	for _, f := range fs {
+		if f.Immutable {
+			immutable = true
+		}
+		if r := rank(f.Severity); r > bestRank {
+			bestRank = r
+			maxSeverity = f.Severity
+		}
+	}
+	return immutable, maxSeverity
+}
+
+func findingFingerprint(d decision.Decision) string {
+	if len(d.Findings) > 0 && d.Findings[0].ID != "" {
+		return string(d.ReasonCode) + ":" + d.Findings[0].ID
+	}
+	if d.ReasonCode != "" {
+		return d.Transport + ":" + string(d.ReasonCode)
+	}
+	return ""
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

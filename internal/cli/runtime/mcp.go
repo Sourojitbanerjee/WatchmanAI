@@ -18,10 +18,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/proxy"
@@ -38,10 +38,6 @@ var reservedTransportHeaders = map[string]struct{}{
 	http.CanonicalHeaderKey("Content-Length"):    {},
 	http.CanonicalHeaderKey("Transfer-Encoding"): {},
 	http.CanonicalHeaderKey("Host"):              {},
-}
-
-func buildProxy(cfg *config.Config, sc *scanner.Scanner, al *audit.Logger) (*proxy.Proxy, error) {
-	return proxy.New(cfg, sc, al)
 }
 
 func snapshotFromScannerResult(rawURL string, res scanner.Result) (scanner.DialScanSnapshot, bool) {
@@ -165,6 +161,9 @@ func mcpProxyCmd() *cobra.Command {
 		sessionBinding   bool
 		responseTimeoutS int
 		auditFormat      string
+		agentID          string
+		sandboxEnabled   bool
+		workspace        string
 	)
 
 	cmd := &cobra.Command{
@@ -207,6 +206,15 @@ func mcpProxyCmd() *cobra.Command {
 			if responseTimeoutS > 0 {
 				cfg.MCPInputScanning.ResponseTimeoutSeconds = responseTimeoutS
 			}
+			if sandboxEnabled {
+				cfg.Sandbox.Enabled = true
+			}
+			if workspace != "" {
+				cfg.Sandbox.Workspace = workspace
+			}
+			if err := cfg.ResolveRuntimeCredentials(); err != nil {
+				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+			}
 			if err := cfg.Validate(); err != nil {
 				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 			}
@@ -228,6 +236,11 @@ func mcpProxyCmd() *cobra.Command {
 			}
 			defer auditLogger.Close()
 
+			eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger})
+			if err != nil {
+				return err
+			}
+
 			var extraPoison []rules.CompiledToolPoisonRule
 			if bundleRes != nil {
 				extraPoison = bundleRes.ToolPoison
@@ -236,8 +249,10 @@ func mcpProxyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ins.Adapter = eng
+			ins.AgentID = agentID
 			ins.RequireInitialized = requireInit
-			sessStore := session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.MCPSessionBinding.MaxSessions)})
+			sessStore := eng.Sessions
 			timeout := time.Duration(cfg.MCPInputScanning.ResponseTimeoutSeconds) * time.Second
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), shutdownSignals()...)
@@ -248,7 +263,7 @@ func mcpProxyCmd() *cobra.Command {
 				if upstreamURL == "" {
 					return errors.New("--upstream is required when --listen is set")
 				}
-				return runMCPHTTPListener(ctx, listenAddr, upstreamURL, hdrs, authTokenFile, allowedOrigins, timeout, cfg, sc, ins, sessStore, cmd)
+				return runMCPHTTPListener(ctx, listenAddr, upstreamURL, hdrs, authTokenFile, allowedOrigins, timeout, sc, eng, ins, sessStore, cmd)
 			}
 
 			// Mode 2: stdio -> upstream URL (WS or HTTP/SSE).
@@ -256,7 +271,7 @@ func mcpProxyCmd() *cobra.Command {
 				if len(subArgs) > 0 {
 					return errors.New("cannot specify both --upstream and subprocess command after --")
 				}
-				return runMCPUpstreamBridge(ctx, upstreamURL, hdrs, timeout, sc, ins, sessStore, cmd)
+				return runMCPUpstreamBridge(ctx, upstreamURL, hdrs, timeout, agentID, sc, eng, ins, sessStore, cmd)
 			}
 
 			// Mode 3: stdio -> child subprocess (-- COMMAND ARGS...).
@@ -266,7 +281,10 @@ func mcpProxyCmd() *cobra.Command {
 			err = mcp.RunStdioSubprocess(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), subArgs[0], subArgs[1:], mcp.ProxyOptions{
 				Inspector:       ins,
 				Sessions:        sessStore,
+				AgentID:         agentID,
 				ResponseTimeout: timeout,
+				ConnRegistry:    eng.ConnRegistry(),
+				Sandbox:         cfg.Sandbox,
 			})
 			if err != nil {
 				return cliutil.ExitCodeError(cliutil.ExitSubprocess, err)
@@ -285,6 +303,9 @@ func mcpProxyCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&sessionBinding, "session-binding", false, "Enforce per-session tools/list baseline binding")
 	cmd.Flags().IntVar(&responseTimeoutS, "timeout", 0, "Per-response timeout seconds (0 = disabled)")
 	cmd.Flags().StringVar(&auditFormat, "audit-format", "", "Audit log format (json or text)")
+	cmd.Flags().StringVar(&agentID, "agent", "", "Logical agent identity bound to this MCP proxy session")
+	cmd.Flags().BoolVar(&sandboxEnabled, "sandbox", false, "Enable OS workspace isolation when supervising subprocesses")
+	cmd.Flags().StringVar(&workspace, "workspace", "", "Validated workspace root for --sandbox subprocesses")
 
 	return cmd
 }
@@ -296,8 +317,8 @@ func runMCPHTTPListener(
 	authTokenFile string,
 	allowedOrigins []string,
 	timeout time.Duration,
-	cfg *config.Config,
 	sc *scanner.Scanner,
+	eng *enforce.Engine,
 	ins *mcp.Inspector,
 	sessStore *session.Store,
 	cmd *cobra.Command,
@@ -322,6 +343,7 @@ func runMCPHTTPListener(
 		RequestTimeout:   timeout,
 		RequireAuthToken: authToken,
 		AllowedOrigins:   allowedOrigins,
+		ConnRegistry:     eng.ConnRegistry(),
 	}, ins, sessStore)
 	if err != nil {
 		return err
@@ -358,7 +380,9 @@ func runMCPUpstreamBridge(
 	upstreamURL string,
 	hdrs http.Header,
 	timeout time.Duration,
+	agentID string,
 	sc *scanner.Scanner,
+	eng *enforce.Engine,
 	ins *mcp.Inspector,
 	sessStore *session.Store,
 	cmd *cobra.Command,
@@ -382,7 +406,9 @@ func runMCPUpstreamBridge(
 	opts := mcp.ProxyOptions{
 		Inspector:       ins,
 		Sessions:        sessStore,
+		AgentID:         agentID,
 		ResponseTimeout: timeout,
+		ConnRegistry:    eng.ConnRegistry(),
 	}
 	if scheme == "ws" || scheme == "wss" {
 		return mcp.RunWSProxy(ctx, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), upstreamURL, dialFn, opts)

@@ -94,6 +94,7 @@ type State struct {
 
 	id              string
 	clientIdentity  string
+	agentID         string
 	initialized     bool
 	initCount       int
 	protocolVersion string
@@ -105,6 +106,45 @@ type State struct {
 	cleanStreak     int
 	toolInventory   map[string]struct{}
 	baselineLocked  bool
+}
+
+// AgentID returns the normalized agent identifier associated with this session.
+func (s *State) AgentID() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.agentID
+}
+
+// BindAgent binds agentID onto the session, rejecting attempts to mutate an
+// already bound non-empty agent identifier to prevent session hijacking.
+func (s *State) BindAgent(agentID string) error {
+	if s == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(agentID)
+	if trimmed == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agentID != "" && s.agentID != trimmed {
+		return ErrIdentityMismatch
+	}
+	s.agentID = trimmed
+	return nil
+}
+
+// LastSeen returns the most recent session activity timestamp.
+func (s *State) LastSeen() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastSeen
 }
 
 // ID returns the immutable session identifier.
@@ -336,6 +376,18 @@ func (st *Store) Delete(id string) {
 	st.mu.Lock()
 	delete(st.sessions, id)
 	st.mu.Unlock()
+}
+
+// ListIDs returns active non-expired session IDs.
+func (st *Store) ListIDs() []string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.pruneExpiredLocked(st.now())
+	ids := make([]string, 0, len(st.sessions))
+	for id := range st.sessions {
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 // Count returns active non-expired session count.

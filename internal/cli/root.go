@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/canary"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/diag"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/evidence"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
@@ -68,6 +69,7 @@ Quick start:
 		canary.Cmd(),
 		diag.CheckCmd(),
 		diag.TestCmd(),
+		evidence.Cmd(),
 		explainCmd(),
 		generate.Cmd(),
 		presets.Cmd(),

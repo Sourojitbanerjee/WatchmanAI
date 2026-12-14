@@ -39,7 +39,7 @@ func TestVocabularyAndPrivacyGuarantees(t *testing.T) {
 	if reason := New(ToolPolicyDeny, SeverityHigh, RetryNever).WSCloseReason(); len(reason) > 123 || !strings.Contains(reason, "tool_policy_deny") {
 		t.Fatalf("unexpected WSCloseReason: %q", reason)
 	}
-	for _, r := range []Reason{KillSwitch, SessionContained, ApprovalExpired, ApprovalReplay, ApprovalMismatch, ProcessIsolation} {
+	for _, r := range []Reason{KillSwitch, SessionContained, ApprovalExpired, ApprovalReplay, ApprovalMismatch, ProcessIsolation, EvidenceFailure} {
 		if err := New(r, SeverityCritical, RetryNever).WithLayer("enforcement").Validate(); err != nil {
 			t.Fatalf("Phase 4 reason %q failed Validate: %v", r, err)
 		}

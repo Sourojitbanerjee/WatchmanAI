@@ -68,7 +68,11 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 	// Validate destination through Phase 2 URL + WebSocket + SSRF pipeline.
 	scanRes := p.Scanner.ScanWebSocket(wsCtx, targetURL)
 	urlDec := p.applyAdapter(wsCtx, decision.FromScannerResult(scanRes, targetURL, TransportWebSocket))
-	p.logDecision("websocket_handshake", r.Method, targetURL, reqID, urlDec)
+	if eErr := p.emitDecision(wsCtx, "websocket_handshake", r.Method, targetURL, reqID, urlDec, evidenceOutcomeFor(urlDec, false)); eErr != nil && urlDec.Allowed {
+		evBlock := decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "WebSocket blocked: durable evidence persistence failed")
+		return
+	}
 	if !urlDec.Allowed {
 		blockreason.WriteJSONError(w, urlDec.BlockInfo(reqID), http.StatusForbidden, "WebSocket handshake blocked by Watchman security policy")
 		return
@@ -79,6 +83,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 		uParsed, _ := url.Parse(targetURL)
 		rpDec := p.applyAdapter(r.Context(), m.Evaluate(uParsed.Hostname(), r.Method, uParsed.Path, r.Header, nil, TransportWebSocket))
 		if !rpDec.Allowed {
+			_ = p.emitDecision(r.Context(), "websocket_request_policy", r.Method, targetURL, reqID, rpDec, "blocked")
 			blockreason.WriteJSONError(w, rpDec.BlockInfo(reqID), http.StatusForbidden, "WebSocket route denied by request_policy")
 			return
 		}
@@ -117,6 +122,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 	if err != nil {
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
+			_ = p.emitDecision(wsCtx, "ws_dial_blocked", r.Method, targetURL, reqID, decision.Block(TransportWebSocket, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "WebSocket dial blocked: "+dialBlock.Detail)
 			return
 		}
@@ -329,7 +335,7 @@ func (p *Proxy) relayWebSocket(
 			}
 
 			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
-				p.logDecision("ws_binary_client", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary WebSocket frame rejected"))
+				_ = p.emitDecision(ctx, "ws_binary_client", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary WebSocket frame rejected"), "blocked")
 				clientWriteMu.Lock()
 				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
 				clientWriteMu.Unlock()
@@ -354,7 +360,7 @@ func (p *Proxy) relayWebSocket(
 			if p.Engine != nil {
 				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_CLIENT_FRAME", targetURL)
 				if !wsFrameDec.Allowed {
-					p.logDecision("ws_client_enforced", "WS", targetURL, reqID, wsFrameDec)
+					_ = p.emitDecision(ctx, "ws_client_enforced", "WS", targetURL, reqID, wsFrameDec, evidenceOutcomeFor(wsFrameDec, false))
 					clientWriteMu.Lock()
 					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
 					clientWriteMu.Unlock()
@@ -376,8 +382,10 @@ func (p *Proxy) relayWebSocket(
 					if !dlp.Clean || dlp.InspectionIncomplete {
 						dec := p.applyAdapter(ctx, decision.FromTextDLP(dlp, "websocket_dlp", hostname, TransportWebSocket, cfg.RequestBodyScanning.Action))
 						_ = audit.DirectionClientToServer
-						p.logDecision("ws_client_frame", "WS", targetURL, reqID, dec)
-						if !dec.Allowed {
+						if eErr := p.emitDecision(ctx, "ws_client_frame", "WS", targetURL, reqID, dec, evidenceOutcomeFor(dec, false)); (eErr != nil && dec.Allowed) || !dec.Allowed {
+							if dec.Allowed {
+								dec = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
+							}
 							clientWriteMu.Lock()
 							wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, dec.BlockInfo(reqID).WSCloseReason())
 							clientWriteMu.Unlock()
@@ -386,6 +394,15 @@ func (p *Proxy) relayWebSocket(
 							upWriteMu.Unlock()
 							return
 						}
+					} else if eErr := p.recordEvidenceOnly(ctx, "ws_client_frame", "WS", targetURL, reqID, decision.Allow(TransportWebSocket, "websocket"), "allowed"); eErr != nil {
+						evBlock := decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
+						clientWriteMu.Lock()
+						wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, evBlock.BlockInfo(reqID).WSCloseReason())
+						clientWriteMu.Unlock()
+						upWriteMu.Lock()
+						wswrap.WriteClientCloseFrame(upConn, ws.StatusNormalClosure, "")
+						upWriteMu.Unlock()
+						return
 					}
 				}
 			}
@@ -460,7 +477,7 @@ func (p *Proxy) relayWebSocket(
 			}
 
 			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
-				p.logDecision("ws_binary_server", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary server WebSocket frame rejected"))
+				_ = p.emitDecision(ctx, "ws_binary_server", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary server WebSocket frame rejected"), "blocked")
 				clientWriteMu.Lock()
 				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
 				clientWriteMu.Unlock()
@@ -485,7 +502,7 @@ func (p *Proxy) relayWebSocket(
 			if p.Engine != nil {
 				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_SERVER_FRAME", targetURL)
 				if !wsFrameDec.Allowed {
-					p.logDecision("ws_server_enforced", "WS", targetURL, reqID, wsFrameDec)
+					_ = p.emitDecision(ctx, "ws_server_enforced", "WS", targetURL, reqID, wsFrameDec, evidenceOutcomeFor(wsFrameDec, false))
 					clientWriteMu.Lock()
 					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
 					clientWriteMu.Unlock()
@@ -503,7 +520,11 @@ func (p *Proxy) relayWebSocket(
 					respRes := p.Scanner.ScanResponseWithSuppress(ctx, string(msg), hostname, cfg.Suppress)
 					dResp := p.applyAdapter(ctx, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))
 					if !dResp.Allowed || dResp.Verdict == decision.VerdictWarn {
-						p.logDecision("ws_server_frame", "WS", targetURL, reqID, dResp)
+						if eErr := p.emitDecision(ctx, "ws_server_frame", "WS", targetURL, reqID, dResp, evidenceOutcomeFor(dResp, false)); eErr != nil && dResp.Allowed {
+							dResp = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
+						}
+					} else if eErr := p.recordEvidenceOnly(ctx, "ws_server_frame", "WS", targetURL, reqID, dResp, "allowed"); eErr != nil {
+						dResp = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
 					}
 					if !dResp.Allowed {
 						clientWriteMu.Lock()

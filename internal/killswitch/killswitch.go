@@ -7,6 +7,7 @@
 package killswitch
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,15 +93,17 @@ type Controller struct {
 	agentKills   map[string]ScopedKill
 	sessionKills map[string]ScopedKill
 
-	conns *ConnRegistry
-	audit *audit.Logger
-	now   func() time.Time
+	conns    *ConnRegistry
+	audit    *audit.Logger
+	evidence decision.EvidenceRecorder
+	now      func() time.Time
 }
 
 // Options customizes Controller initialization.
 type Options struct {
 	ConnRegistry   *ConnRegistry
 	Audit          *audit.Logger
+	Evidence       decision.EvidenceRecorder
 	MaxScopedKills int
 	Now            func() time.Time
 }
@@ -128,11 +131,12 @@ func New(cfg *config.Config, opts Options) *Controller {
 		sessionKills: make(map[string]ScopedKill),
 		conns:        conns,
 		audit:        opts.Audit,
+		evidence:     opts.Evidence,
 		now:          now,
 	}
 	rt := buildRuntime(cfg)
 	c.cfg.Store(rt)
-	if rt.cfgEnabled && c.audit != nil {
+	if rt.cfgEnabled && (c.audit != nil || c.evidence != nil) {
 		c.logEvent("killswitch_activate", "global", "config", "config", rt.message, decision.VerdictKillSwitch)
 	}
 	return c
@@ -764,7 +768,7 @@ func maskTargetForStatus(id string) string {
 }
 
 func (c *Controller) logEvent(eventType, scope, target, actor, msg string, verdict decision.Verdict) {
-	if c == nil || c.audit == nil {
+	if c == nil {
 		return
 	}
 	var sessionID, agentID string
@@ -774,15 +778,40 @@ func (c *Controller) logEvent(eventType, scope, target, actor, msg string, verdi
 	case SourceAgent:
 		agentID = target
 	}
-	c.audit.Log(audit.Event{
-		Type:       eventType,
-		Verdict:    verdict,
-		Layer:      "killswitch",
-		ReasonCode: blockreason.KillSwitch,
-		Target:     scope + ":" + target,
-		Method:     actor,
-		SessionID:  sessionID,
-		AgentID:    agentID,
-		Message:    fmt.Sprintf("killswitch %s target=%s actor=%s %s", scope, target, actor, msg),
-	})
+	fullMsg := fmt.Sprintf("killswitch %s target=%s actor=%s %s", scope, target, actor, msg)
+	if c.audit != nil {
+		c.audit.Log(audit.Event{
+			Type:       eventType,
+			Verdict:    verdict,
+			Layer:      "killswitch",
+			ReasonCode: blockreason.KillSwitch,
+			Target:     scope + ":" + target,
+			Method:     actor,
+			SessionID:  sessionID,
+			AgentID:    agentID,
+			Message:    fullMsg,
+		})
+	}
+	if c.evidence != nil {
+		dec := decision.Decision{
+			Verdict:    verdict,
+			Allowed:    verdict == decision.VerdictAllow || verdict == decision.VerdictWarn,
+			Layer:      "killswitch",
+			ReasonCode: blockreason.KillSwitch,
+			Summary:    fullMsg,
+			Transport:  "killswitch",
+			SessionID:  sessionID,
+			Metadata: map[string]string{
+				decision.MetaAgentID:    agentID,
+				decision.MetaKillSource: scope,
+			},
+		}
+		_ = c.evidence.RecordDecision(context.Background(), decision.EvidenceInput{
+			EventType: eventType,
+			Category:  "killswitch_lifecycle",
+			Operation: eventType,
+			Target:    scope + ":" + target,
+			Decision:  dec,
+		})
+	}
 }

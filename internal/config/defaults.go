@@ -6,6 +6,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 )
 
@@ -223,6 +224,15 @@ func Defaults() *Config {
 			SignCheckpoints:    ptrBool(true),
 			MaxEntriesPerFile:  10000,
 		},
+		Evidence: EvidenceConfig{
+			Enabled:              ptrBool(true),
+			RecordingPolicy:      EvidenceRecordingAll,
+			RetentionDays:        30,
+			MaxStorageBytes:      100 * 1024 * 1024,
+			FsyncPolicy:          EvidenceFsyncEveryEntry,
+			VerificationRequired: ptrBool(false),
+			FailPolicy:           EvidenceFailWarn,
+		},
 		Logging: LoggingConfig{
 			Format:         DefaultLogFormat,
 			Output:         DefaultLogOutput,
@@ -259,6 +269,108 @@ func (c *Config) ExplainBlocksEnabled() bool {
 		return false
 	}
 	return *c.ExplainBlocks
+}
+
+// ApplyEvidenceOverrides applies explicit CLI evidence flags onto cfg safely.
+func (c *Config) ApplyEvidenceOverrides(storagePath, signingKeyPath, failPolicy string) {
+	if c == nil {
+		return
+	}
+	if s := strings.TrimSpace(storagePath); s != "" {
+		c.Evidence.StoragePath = s
+		c.FlightRecorder.Dir = ""
+		c.Evidence.Enabled = ptrBool(true)
+		c.FlightRecorder.Enabled = true
+	}
+	if k := strings.TrimSpace(signingKeyPath); k != "" {
+		c.Evidence.SigningKeyPath = k
+		c.FlightRecorder.SigningKeyPath = ""
+	}
+	if fp := strings.TrimSpace(failPolicy); fp != "" {
+		c.Evidence.FailPolicy = fp
+	}
+}
+
+// EffectiveEvidence returns the reconciled single view of Phase 5 evidence settings
+// merging canonical `evidence.*` and backward-compatible `flight_recorder.*`.
+func (c *Config) EffectiveEvidence() EffectiveEvidencePolicy {
+	if c == nil {
+		return Defaults().EffectiveEvidence()
+	}
+	enabled := c.FlightRecorder.Enabled
+	if c.Evidence.Enabled != nil {
+		enabled = *c.Evidence.Enabled
+	}
+	storagePath := c.Evidence.StoragePath
+	if storagePath == "" {
+		storagePath = c.FlightRecorder.Dir
+	}
+	signingKey := c.Evidence.SigningKeyPath
+	if signingKey == "" {
+		signingKey = c.FlightRecorder.SigningKeyPath
+	}
+	verReq := c.FlightRecorder.RequireReceipts
+	if c.Evidence.VerificationRequired != nil {
+		verReq = *c.Evidence.VerificationRequired
+	}
+	recPolicy := c.Evidence.RecordingPolicy
+	if recPolicy == "" {
+		recPolicy = EvidenceRecordingAll
+	}
+	retDays := c.Evidence.RetentionDays
+	if retDays == 0 {
+		retDays = 30
+	}
+	maxBytes := c.Evidence.MaxStorageBytes
+	if maxBytes == 0 {
+		maxBytes = 100 * 1024 * 1024
+	}
+	fsync := c.Evidence.FsyncPolicy
+	if fsync == "" {
+		fsync = EvidenceFsyncEveryEntry
+	}
+	failPolicy := c.Evidence.FailPolicy
+	if failPolicy == "" {
+		if verReq {
+			failPolicy = EvidenceFailClosed
+		} else {
+			failPolicy = EvidenceFailWarn
+		}
+	}
+	ckptInterval := c.FlightRecorder.CheckpointInterval
+	if ckptInterval == 0 {
+		ckptInterval = 1000
+	}
+	maxPerFile := c.FlightRecorder.MaxEntriesPerFile
+	if maxPerFile == 0 {
+		maxPerFile = 10000
+	}
+	signCkpts := true
+	if c.FlightRecorder.SignCheckpoints != nil {
+		signCkpts = *c.FlightRecorder.SignCheckpoints
+	}
+	redact := true
+	if c.FlightRecorder.Redact != nil {
+		redact = *c.FlightRecorder.Redact
+	}
+	return EffectiveEvidencePolicy{
+		Enabled:              enabled,
+		StoragePath:          storagePath,
+		SigningKeyPath:       signingKey,
+		PublicKeyPath:        c.Evidence.PublicKeyPath,
+		TrustedPublicKeys:    append([]string(nil), c.Evidence.TrustedPublicKeys...),
+		RecordingPolicy:      recPolicy,
+		RetentionDays:        retDays,
+		MaxStorageBytes:      maxBytes,
+		FsyncPolicy:          fsync,
+		ExportDirectory:      c.Evidence.ExportDirectory,
+		VerificationRequired: verReq,
+		FailPolicy:           failPolicy,
+		CheckpointInterval:   ckptInterval,
+		MaxEntriesPerFile:    maxPerFile,
+		SignCheckpoints:      signCkpts,
+		Redact:               redact,
+	}
 }
 
 // ApplyDefaults populates omitted optional fields on a decoded Config without
@@ -596,6 +708,36 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.FlightRecorder.MaxEntriesPerFile == 0 {
 		c.FlightRecorder.MaxEntriesPerFile = def.FlightRecorder.MaxEntriesPerFile
+	}
+
+	if !c.evidenceEnabledExplicit && c.Evidence.Enabled == nil {
+		c.Evidence.Enabled = ptrBool(c.FlightRecorder.Enabled)
+	} else if c.Evidence.Enabled != nil && !c.flightRecorderEnabledSet {
+		c.FlightRecorder.Enabled = *c.Evidence.Enabled
+	}
+	if !c.evidenceVerificationReqSet && c.Evidence.VerificationRequired == nil {
+		c.Evidence.VerificationRequired = ptrBool(c.FlightRecorder.RequireReceipts)
+	} else if c.Evidence.VerificationRequired != nil && !c.flightRecorderReqReceiptsSet {
+		c.FlightRecorder.RequireReceipts = *c.Evidence.VerificationRequired
+	}
+	if c.Evidence.RecordingPolicy == "" {
+		c.Evidence.RecordingPolicy = def.Evidence.RecordingPolicy
+	}
+	if c.Evidence.RetentionDays == 0 {
+		c.Evidence.RetentionDays = def.Evidence.RetentionDays
+	}
+	if c.Evidence.MaxStorageBytes == 0 {
+		c.Evidence.MaxStorageBytes = def.Evidence.MaxStorageBytes
+	}
+	if c.Evidence.FsyncPolicy == "" {
+		c.Evidence.FsyncPolicy = def.Evidence.FsyncPolicy
+	}
+	if c.Evidence.FailPolicy == "" {
+		if c.EffectiveEvidence().VerificationRequired {
+			c.Evidence.FailPolicy = EvidenceFailClosed
+		} else {
+			c.Evidence.FailPolicy = def.Evidence.FailPolicy
+		}
 	}
 
 	if c.Logging.Format == "" {

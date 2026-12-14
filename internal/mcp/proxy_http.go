@@ -276,7 +276,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Inspect headers for credential exfiltration / injection without logging raw token values.
 	if dec := h.inspectHeaders(r.Context(), r.Header); !dec.Allowed {
-		h.auditEvent("mcp_http_header_blocked", r.Method, "", reqID, dec)
+		_ = h.emitDecision(r.Context(), "mcp_http_header_blocked", r.Method, "", reqID, dec, "blocked")
 		blockreason.WriteJSONError(w, dec.BlockInfo(reqID), http.StatusForbidden, "request headers blocked by watchman security policy")
 		return
 	}
@@ -309,7 +309,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			preDec = decision.Block("mcp_http", "mcp_http", blockreason.InternalError, err.Error())
 		}
 		if !preDec.Allowed {
-			h.auditEvent("mcp_http_enforced", r.Method, "", reqID, preDec)
+			_ = h.emitDecision(enforcedCtx, "mcp_http_enforced", r.Method, "", reqID, preDec, mcpEvidenceOutcome(preDec, false))
 			blockreason.WriteJSONError(w, preDec.BlockInfo(reqID), http.StatusForbidden, "MCP HTTP request denied by Watchman enforcement")
 			return
 		}
@@ -628,6 +628,14 @@ func (h *HTTPHandler) auditEvent(evType, method, toolName, reqID string, d decis
 	if h.inspector != nil && h.inspector.Audit != nil {
 		h.inspector.Audit.LogDecision(evType, method, redact.URL(h.upstreamRaw), toolName, reqID, d)
 	}
+}
+
+func (h *HTTPHandler) emitDecision(ctx context.Context, evType, method, toolName, reqID string, d decision.Decision, outcome string) error {
+	h.auditEvent(evType, method, toolName, reqID, d)
+	if h.inspector == nil {
+		return nil
+	}
+	return h.inspector.recordDecisionEvidence(ctx, evType, method, redact.URL(h.upstreamRaw), toolName, reqID, d, outcome)
 }
 
 func copySafeUpstreamHeaders(dst, src, extras http.Header) {

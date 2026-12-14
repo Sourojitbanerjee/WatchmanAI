@@ -173,6 +173,10 @@ func (c *Config) Clone() *Config {
 	clone.FlightRecorder.Redact = cloneBoolPtr(c.FlightRecorder.Redact)
 	clone.FlightRecorder.SignCheckpoints = cloneBoolPtr(c.FlightRecorder.SignCheckpoints)
 
+	clone.Evidence.Enabled = cloneBoolPtr(c.Evidence.Enabled)
+	clone.Evidence.VerificationRequired = cloneBoolPtr(c.Evidence.VerificationRequired)
+	clone.Evidence.TrustedPublicKeys = slices.Clone(c.Evidence.TrustedPublicKeys)
+
 	return &clone
 }
 

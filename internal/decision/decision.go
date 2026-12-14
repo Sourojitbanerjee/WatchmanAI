@@ -49,6 +49,25 @@ const (
 	MetaKillSource    = "kill_switch_source"
 )
 
+// EvidenceInput captures a transport-neutral security decision or control-lifecycle
+// event forwarded to Phase 5 receipt and flight-recorder persistence.
+type EvidenceInput struct {
+	EventType string
+	Category  string
+	Operation string
+	Target    string
+	Outcome   string
+	RequestID string
+	Decision  Decision
+}
+
+// EvidenceRecorder persists tamper-evident security receipts for Watchman.
+// Returning a non-nil error indicates durable persistence failure under an
+// explicit fail_closed policy.
+type EvidenceRecorder interface {
+	RecordDecision(ctx context.Context, ev EvidenceInput) error
+}
+
 // ActionContext binds transport-neutral identity and action metadata into a request
 // context so enforcement adapters evaluate consistent policy across HTTP,
 // CONNECT, WebSocket, MCP stdio, MCP HTTP/SSE, and A2A boundaries.

@@ -25,7 +25,7 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
 
 | Layer | Implemented Watchman Packages | Phase |
 |---|---|---|
-| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*`, `internal/cliutil` | Phases 1–4 |
+| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*`, `internal/cliutil` | Phases 1–5 |
 | Filesystem & JSON Safety | `internal/secperm`, `internal/securefile`, `internal/atomicfile`, `internal/jsonscan` | Phases 1–2 |
 | Configuration & Presets | `internal/config`, `configs/*.yaml` | Phases 1–2 |
 | Normalization, Destination & Seeds | `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/finding` | Phase 2 |
@@ -33,8 +33,8 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
 | Static Supply-Chain & Bundles | `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules` | Phase 2 |
 | Network & MCP Mediation | `internal/proxy`, `internal/mcp` (`a2amethods`, `chains`, `jsonrpc`, `policy`, `tools`, `transport`), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/decision`, `internal/blockreason`, `internal/redact`, `internal/audit`, `internal/session`, `internal/cli/runtime` | Phase 3 (Complete) |
 | Enforcement & Isolation | `internal/enforce`, `internal/killswitch`, `internal/containment`, `internal/approval`, `internal/process` | Phase 4 (Complete) |
-| Evidence & Operations | `internal/receipt`, `internal/recorder`, `internal/metrics`, `internal/emit`, `cmd/watchman-verifier` | Phase 5 (Pending) |
-| Release & Hardening | `Dockerfile`, `charts/`, `deploy/`, `.github/workflows/`, end-to-end hardening | Phase 6 (Pending) |
+| Evidence & Flight Recorder | `internal/receipt`, `internal/flightrecorder`, `internal/evidence`, `internal/cli/evidence` | Phase 5 (Complete) |
+| Operations, Release & Hardening | `Dockerfile`, `charts/`, `deploy/`, `.github/workflows/`, external telemetry sinks | Phase 6 (Pending) |
 
 ---
 

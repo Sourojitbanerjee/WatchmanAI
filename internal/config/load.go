@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/signing"
 	"gopkg.in/yaml.v3"
 )
 
@@ -240,6 +241,29 @@ func (c *Config) resolvePaths(configDir string) error {
 	if c.FlightRecorder.SigningKeyPath != "" {
 		c.FlightRecorder.SigningKeyPath = resolveRel(c.FlightRecorder.SigningKeyPath)
 	}
+	if c.Evidence.StoragePath != "" {
+		c.Evidence.StoragePath = resolveRel(c.Evidence.StoragePath)
+	}
+	if c.Evidence.SigningKeyPath != "" {
+		c.Evidence.SigningKeyPath = resolveRel(c.Evidence.SigningKeyPath)
+	}
+	if c.Evidence.PublicKeyPath != "" {
+		if _, err := signing.ParsePublicKey(c.Evidence.PublicKeyPath); err != nil {
+			c.Evidence.PublicKeyPath = resolveRel(c.Evidence.PublicKeyPath)
+		}
+	}
+	if c.Evidence.ExportDirectory != "" {
+		c.Evidence.ExportDirectory = resolveRel(c.Evidence.ExportDirectory)
+	}
+	for i, k := range c.Evidence.TrustedPublicKeys {
+		trimmed := strings.TrimSpace(k)
+		if trimmed == "" {
+			continue
+		}
+		if _, err := signing.ParsePublicKey(trimmed); err != nil {
+			c.Evidence.TrustedPublicKeys[i] = resolveRel(trimmed)
+		}
+	}
 
 	for i, raw := range c.FileSentry.WatchPaths {
 		if raw == "" {
@@ -352,7 +376,15 @@ func applySecurityDefaults(data []byte, cfg *Config) {
 	setDefaultTrueIfAbsent(&cfg.Rules.TrustEmbeddedKeys, "rules", "trust_embedded_keys")
 	setDefaultTrueIfAbsent(&cfg.Rules.AllowUnversionedBundleLoad, "rules", "allow_unversioned_bundle_load")
 	setDefaultTrueIfAbsent(&cfg.AdaptiveEnforcement.CooperativeToolDownweight, "adaptive_enforcement", "cooperative_tool_downweight")
-	setDefaultTrueIfAbsent(&cfg.FlightRecorder.Enabled, "flight_recorder", "enabled")
+	cfg.evidenceEnabledExplicit = yamlHasNonNullField(root, "evidence", "enabled")
+	cfg.flightRecorderEnabledSet = yamlHasNonNullField(root, "flight_recorder", "enabled")
+	cfg.evidenceVerificationReqSet = yamlHasNonNullField(root, "evidence", "verification_required")
+	cfg.flightRecorderReqReceiptsSet = yamlHasNonNullField(root, "flight_recorder", "require_receipts")
+	if cfg.evidenceEnabledExplicit && cfg.Evidence.Enabled != nil && !cfg.flightRecorderEnabledSet {
+		cfg.FlightRecorder.Enabled = *cfg.Evidence.Enabled
+	} else {
+		setDefaultTrueIfAbsent(&cfg.FlightRecorder.Enabled, "flight_recorder", "enabled")
+	}
 	setDefaultTrueIfAbsent(&cfg.Logging.IncludeAllowed, "logging", "include_allowed")
 	setDefaultTrueIfAbsent(&cfg.Logging.IncludeBlocked, "logging", "include_blocked")
 	setDefaultTrueIfAbsent(&cfg.HealthWatchdog.Enabled, "health_watchdog", "enabled")

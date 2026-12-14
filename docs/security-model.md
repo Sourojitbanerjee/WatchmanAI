@@ -1,8 +1,8 @@
-# Watchman Security Model (Phases 1–4)
+# Watchman Security Model (Phases 1–5)
 
 ## Current Scope & Honest Boundaries
 
-Watchman is built across six phases. **Phases 1–4 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, and unified enforcement & process supervision layer.**
+Watchman is built across six phases. **Phases 1–5 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, unified enforcement & process supervision layer, and verifiable signed evidence & flight-recorder infrastructure.**
 
 ### Enforced Security Controls (Phases 1–2)
 
@@ -43,6 +43,10 @@ Watchman is built across six phases. **Phases 1–4 implement Watchman's strict 
      - **Windows**: `CREATE_NEW_PROCESS_GROUP` and Win32 Job Objects (`KILL_ON_JOB_CLOSE` + optional `ProcessMemoryLimit`); POSIX rlimits/Seatbelt/Landlock do not exist on Windows.
      - **`js/wasm`**: Subprocess spawning is unsupported (`ErrUnsupported`) while libraries compile cleanly.
 
-### Explicitly Deferred to Phases 5–6
-- Signed flight-recorder receipts, hash-chained audit logs, `watchman-verifier`, Prometheus metrics, SIEM emitters (**Phase 5**)
-- Production deployment manifests, fuzz-CI matrices, release signing automation (**Phase 6**)
+7. **Verifiable Evidence & Flight Recorder Controls (Phase 5)**:
+   - **Canonical Signed Action Receipts (`internal/receipt`)**: Deterministic schema (`schema_version: 1`) covering `ALLOW`, `WARN`, `BLOCK`, `REQUIRE_APPROVAL`, `CONTAIN`, and `KILL_SWITCH` verdicts and explicit outcomes (`intended`, `allowed`, `blocked`, `approval_required`, `contained`, `kill_switched`, `executed`, `execution_failed`). Uses domain-separated SHA-256 digests (`watchman-receipt-core-v1\x00`), domain-separated Ed25519 signatures (`watchman-receipt-sig-v1\x00`), strict purpose-bound keys (`receipt-signing`), strict JSON decoding via `internal/jsonscan` (rejecting duplicate/folded keys, unsafe integers, and unknown fields), URL credential stripping (`normalize.URLInput` + userinfo removal), and pre/post DLP redaction checks that fail closed (`ErrSecretLeak`) if secret patterns remain.
+   - **Tamper-Evident Local Flight Recorder (`internal/flightrecorder`)**: Append-only segmented JSONL (`segments/seg-000001.jsonl`) maintaining monotonic sequence numbers, hash chaining (`GenesisEntryHash` -> `prev_entry_hash` -> `entry_hash` + `prev_receipt_hash` -> `receipt_hash`), signature references, retention manifests (`manifest.json`), and optional signed checkpoints (`checkpoints.jsonl`). Protected with strict `0700`/`0600` POSIX modes on Unix, `securefile` symlink/device rejection, OS `flock` + in-process mutex serialization, and strict corruption detection (refusing silent auto-repair). Configurable `fsync_policy` (`every_entry`, `checkpoint`, `none`) and explicit runtime `fail_policy` (`fail_closed` blocks runtime actions with `evidence_failure`; `warn` logs `evidence_persist_error` while keeping security enforcement blocks authoritative).
+   - **Offline Independent Verification & Export (`internal/evidence`)**: Works offline with no Watchman daemon via `watchman evidence verify` and `watchman evidence export`. Classifies evidence strictly as `VALID`, `INVALID`, `INCOMPLETE`, `UNTRUSTED`, or `UNSUPPORTED`, explicitly separating hash-chain integrity (`ChainIntact`) from cryptographic authenticity (`AuthenticityVerified`), and preserves raw secret redaction across `json` and `jsonl` reports.
+
+### Explicitly Deferred to Phase 6
+- Production deployment manifests, external metrics/SIEM sinks, fuzz-CI matrices, and release signing automation (**Phase 6**)

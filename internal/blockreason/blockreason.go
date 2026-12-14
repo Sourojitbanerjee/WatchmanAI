@@ -90,6 +90,7 @@ const (
 	ProcessIsolation  Reason = "process_isolation"
 	A2ABlocked        Reason = "a2a_blocked"
 	A2ACardDrift      Reason = "a2a_card_drift"
+	EvidenceFailure   Reason = "evidence_failure"
 	InternalError     Reason = "internal_error"
 )
 
@@ -160,6 +161,7 @@ var validReasons = map[Reason]struct{}{
 	ProcessIsolation:           {},
 	A2ABlocked:                 {},
 	A2ACardDrift:               {},
+	EvidenceFailure:            {},
 	InternalError:              {},
 }
 

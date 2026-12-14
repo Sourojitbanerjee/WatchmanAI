@@ -44,6 +44,7 @@ type Inspector struct {
 	CardBaseline          *CardBaseline
 	ExtraPoison           []rules.CompiledToolPoisonRule
 	Adapter               decision.EnforcementAdapter
+	Evidence              decision.EvidenceRecorder
 	Audit                 *audit.Logger
 	AgentID               string
 	AllowUnboundResponses bool
@@ -91,7 +92,9 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, raw []byte, transport string) (decision.Decision, []byte, []RequestMeta) {
 	cfg := ins.effectiveConfig()
 	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
-		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_framing", blockreason.RequestBodyInspectionLimit, fmt.Sprintf("MCP request exceeds %d bytes", ins.MaxMessageBytes)))
+		reqCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
+		d := ins.applyAdapter(reqCtx, decision.Block(transport, "mcp_framing", blockreason.RequestBodyInspectionLimit, fmt.Sprintf("MCP request exceeds %d bytes", ins.MaxMessageBytes)))
+		d = ins.finalizeDecision(reqCtx, "mcp_request", "", ins.Target, "", d, false)
 		return d, nil, nil
 	}
 
@@ -104,19 +107,23 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 		} else {
 			d = decision.Block(transport, "mcp_parser", code, summary)
 		}
-		return ins.applyAdapter(ctx, d), nil, nil
+		reqCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
+		d = ins.finalizeDecision(reqCtx, "mcp_request", "", ins.Target, "", ins.applyAdapter(reqCtx, d), false)
+		return d, nil, nil
 	}
 
 	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
 	if err != nil {
-		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC request")
-		return ins.applyAdapter(ctx, d), nil, nil
+		reqCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
+		d := ins.finalizeDecision(reqCtx, "mcp_request", "", ins.Target, "", ins.applyAdapter(reqCtx, decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC request")), false)
+		return d, nil, nil
 	}
 
 	metas := make([]RequestMeta, 0, len(msgs))
 	var stageDecisions []decision.Decision
 	outMsgs := make([]json.RawMessage, 0, len(msgs))
 	modifiedAny := false
+	var lastItemCtx context.Context
 
 	for _, env := range msgs {
 		if !env.IsRequest() {
@@ -136,6 +143,7 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 			meta.SessionID = sess.ID()
 		}
 		itemCtx, approvalID := ins.enrichActionContext(ctx, sess, env.Params, transport, meta)
+		lastItemCtx = itemCtx
 		if meta.ToolName != "" {
 			dOne.SetMeta(decision.MetaTarget, meta.ToolName)
 			dOne.SetMeta(decision.MetaAction, "tools/call:"+meta.ToolName)
@@ -172,16 +180,21 @@ func (ins *Inspector) InspectRequest(ctx context.Context, sess *session.State, r
 		toolLabel = metas[0].ToolName
 		methodLabel = metas[0].Method
 	}
+	finalCtx := ctx
 	if isBatch {
 		// Batch envelopes also pass top-level adapter verification (e.g. kill switch/containment
 		// on client-reply batches or empty batches) without flattening already-denied items.
 		batchCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{Method: methodLabel, ToolName: toolLabel})
 		finalDecision = ins.applyAdapter(batchCtx, finalDecision)
+		finalCtx = batchCtx
 	} else if len(metas) == 0 {
 		reqCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
 		finalDecision = ins.applyAdapter(reqCtx, finalDecision)
+		finalCtx = reqCtx
+	} else if lastItemCtx != nil {
+		finalCtx = lastItemCtx
 	}
-	ins.logDecision("mcp_request", methodLabel, ins.Target, toolLabel, finalDecision)
+	finalDecision = ins.finalizeDecision(finalCtx, "mcp_request", methodLabel, ins.Target, toolLabel, finalDecision, false)
 
 	if !finalDecision.Allowed {
 		return finalDecision, nil, metas
@@ -340,19 +353,25 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 func (ins *Inspector) InspectResponse(ctx context.Context, sess *session.State, raw []byte, tracker *RequestTracker, transport string) (decision.Decision, []byte) {
 	cfg := ins.effectiveConfig()
 	if ins.MaxMessageBytes > 0 && len(raw) > ins.MaxMessageBytes {
-		d := ins.applyAdapter(ctx, decision.Block(transport, "mcp_response", blockreason.ResponseSize, fmt.Sprintf("MCP response exceeds %d bytes", ins.MaxMessageBytes)))
+		respCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
+		d := ins.applyAdapter(respCtx, decision.Block(transport, "mcp_response", blockreason.ResponseSize, fmt.Sprintf("MCP response exceeds %d bytes", ins.MaxMessageBytes)))
+		d = ins.finalizeDecision(respCtx, "mcp_response", "", ins.Target, "", d, false)
 		return d, nil
 	}
 
 	if err := jsonrpc.ValidateMessage(raw, jsonrpc.DefaultMaxDepth); err != nil {
+		respCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
 		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "invalid MCP JSON-RPC response: "+redact.SanitizeLogString(err.Error()))
-		return ins.applyAdapter(ctx, d), nil
+		d = ins.finalizeDecision(respCtx, "mcp_response", "", ins.Target, "", ins.applyAdapter(respCtx, d), false)
+		return d, nil
 	}
 
 	msgs, isBatch, err := jsonrpc.ParseMessages(raw)
 	if err != nil {
+		respCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{})
 		d := decision.Block(transport, "mcp_parser", blockreason.MCPParseError, "malformed JSON-RPC response")
-		return ins.applyAdapter(ctx, d), nil
+		d = ins.finalizeDecision(respCtx, "mcp_response", "", ins.Target, "", ins.applyAdapter(respCtx, d), false)
+		return d, nil
 	}
 
 	var stages []decision.Decision
@@ -411,7 +430,7 @@ func (ins *Inspector) InspectResponse(ctx context.Context, sess *session.State, 
 	}
 	respCtx, _ := ins.enrichActionContext(ctx, sess, raw, transport, RequestMeta{Method: reqMethod})
 	finalDecision = ins.applyAdapter(respCtx, finalDecision)
-	ins.logDecision("mcp_response", reqMethod, ins.Target, "", finalDecision)
+	finalDecision = ins.finalizeDecision(respCtx, "mcp_response", reqMethod, ins.Target, "", finalDecision, true)
 
 	if !finalDecision.Allowed {
 		return finalDecision, nil
@@ -664,6 +683,63 @@ func (ins *Inspector) logDecision(eventType, method, target, toolName string, d 
 		return
 	}
 	ins.Audit.LogDecision(eventType, method, target, toolName, "", d)
+}
+
+func (ins *Inspector) finalizeDecision(ctx context.Context, evType, method, target, toolName string, d decision.Decision, executedOnAllow bool) decision.Decision {
+	ins.logDecision(evType, method, target, toolName, d)
+	if err := ins.recordDecisionEvidence(ctx, evType, method, target, toolName, "", d, mcpEvidenceOutcome(d, executedOnAllow)); err != nil {
+		return decision.Block(d.Transport, "evidence", blockreason.EvidenceFailure, "durable evidence persistence failed: "+err.Error())
+	}
+	return d
+}
+
+func (ins *Inspector) recordDecisionEvidence(ctx context.Context, evType, method, target, toolName, reqID string, d decision.Decision, outcome string) error {
+	if ins == nil {
+		return nil
+	}
+	rec := ins.Evidence
+	if rec == nil {
+		if er, ok := ins.Adapter.(decision.EvidenceRecorder); ok {
+			rec = er
+		}
+	}
+	if rec == nil {
+		return nil
+	}
+	op := method
+	if toolName != "" {
+		op = "tools/call:" + toolName
+		target = toolName
+	}
+	if op == "" {
+		op = evType
+	}
+	return rec.RecordDecision(ctx, decision.EvidenceInput{
+		EventType: evType,
+		Operation: op,
+		Target:    target,
+		Outcome:   outcome,
+		RequestID: reqID,
+		Decision:  d,
+	})
+}
+
+func mcpEvidenceOutcome(d decision.Decision, executedOnAllow bool) string {
+	switch d.Verdict {
+	case decision.VerdictAllow, decision.VerdictWarn:
+		if executedOnAllow {
+			return "executed"
+		}
+		return "allowed"
+	case decision.VerdictRequireApproval:
+		return "approval_required"
+	case decision.VerdictContain:
+		return "contained"
+	case decision.VerdictKillSwitch:
+		return "kill_switched"
+	default:
+		return "blocked"
+	}
 }
 
 func extractInitializeProtocolVersion(raw json.RawMessage) string {

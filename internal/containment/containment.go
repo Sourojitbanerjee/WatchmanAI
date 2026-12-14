@@ -12,6 +12,7 @@
 package containment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -69,6 +70,7 @@ type CheckResult struct {
 type Options struct {
 	ConnRegistry *killswitch.ConnRegistry
 	Audit        *audit.Logger
+	Evidence     decision.EvidenceRecorder
 	Now          func() time.Time
 }
 
@@ -81,6 +83,7 @@ type Manager struct {
 	denialDedup  map[string]map[string]struct{} // sessionID -> seen signal fingerprints
 	conns        *killswitch.ConnRegistry
 	audit        *audit.Logger
+	evidence     decision.EvidenceRecorder
 	now          func() time.Time
 	prohibitList map[string]struct{}
 }
@@ -101,6 +104,7 @@ func New(cfg *config.Config, opts Options) *Manager {
 		denialDedup: make(map[string]map[string]struct{}),
 		conns:       opts.ConnRegistry,
 		audit:       opts.Audit,
+		evidence:    opts.Evidence,
 		now:         now,
 	}
 	m.rebuildProhibitedLocked(cfg)
@@ -468,7 +472,7 @@ func (m *Manager) pruneExpiredLocked(now time.Time) {
 }
 
 func (m *Manager) logLifecycle(eventType string, rec Record, verdict decision.Verdict) {
-	if m == nil || m.audit == nil {
+	if m == nil {
 		return
 	}
 	var sessionID, agentID string
@@ -477,21 +481,47 @@ func (m *Manager) logLifecycle(eventType string, rec Record, verdict decision.Ve
 	} else {
 		agentID = rec.Target
 	}
-	m.audit.Log(audit.Event{
-		Type:       eventType,
-		Verdict:    verdict,
-		Layer:      "containment",
-		ReasonCode: blockreason.SessionContained,
-		Target:     rec.Scope + ":" + redactTarget(rec.Scope, rec.Target),
-		Method:     rec.Actor,
-		SessionID:  sessionID,
-		AgentID:    agentID,
-		Message:    fmt.Sprintf("tier=%s %s", rec.Tier, rec.Reason),
-	})
+	msg := fmt.Sprintf("tier=%s %s", rec.Tier, rec.Reason)
+	safeTarget := rec.Scope + ":" + redactTarget(rec.Scope, rec.Target)
+	if m.audit != nil {
+		m.audit.Log(audit.Event{
+			Type:       eventType,
+			Verdict:    verdict,
+			Layer:      "containment",
+			ReasonCode: blockreason.SessionContained,
+			Target:     safeTarget,
+			Method:     rec.Actor,
+			SessionID:  sessionID,
+			AgentID:    agentID,
+			Message:    msg,
+		})
+	}
+	if m.evidence != nil {
+		dec := decision.Decision{
+			Verdict:    verdict,
+			Allowed:    verdict == decision.VerdictAllow || verdict == decision.VerdictWarn,
+			Layer:      "containment",
+			ReasonCode: blockreason.SessionContained,
+			Summary:    msg,
+			Transport:  "containment",
+			SessionID:  sessionID,
+			Metadata: map[string]string{
+				decision.MetaAgentID:     agentID,
+				decision.MetaContainment: rec.Tier,
+			},
+		}
+		_ = m.evidence.RecordDecision(context.Background(), decision.EvidenceInput{
+			EventType: eventType,
+			Category:  "containment_lifecycle",
+			Operation: eventType,
+			Target:    safeTarget,
+			Decision:  dec,
+		})
+	}
 }
 
 func (m *Manager) logLifecycleAsync(eventType string, rec Record) {
-	if m.audit == nil {
+	if m == nil {
 		return
 	}
 	var sessionID, agentID string
@@ -500,16 +530,42 @@ func (m *Manager) logLifecycleAsync(eventType string, rec Record) {
 	} else {
 		agentID = rec.Target
 	}
-	m.audit.Log(audit.Event{
-		Type:       eventType,
-		Verdict:    decision.VerdictAllow,
-		Layer:      "containment",
-		ReasonCode: blockreason.SessionContained,
-		Target:     rec.Scope + ":" + redactTarget(rec.Scope, rec.Target),
-		SessionID:  sessionID,
-		AgentID:    agentID,
-		Message:    fmt.Sprintf("expired tier=%s", rec.Tier),
-	})
+	msg := fmt.Sprintf("expired tier=%s", rec.Tier)
+	safeTarget := rec.Scope + ":" + redactTarget(rec.Scope, rec.Target)
+	if m.audit != nil {
+		m.audit.Log(audit.Event{
+			Type:       eventType,
+			Verdict:    decision.VerdictAllow,
+			Layer:      "containment",
+			ReasonCode: blockreason.SessionContained,
+			Target:     safeTarget,
+			SessionID:  sessionID,
+			AgentID:    agentID,
+			Message:    msg,
+		})
+	}
+	if m.evidence != nil {
+		dec := decision.Decision{
+			Verdict:    decision.VerdictAllow,
+			Allowed:    true,
+			Layer:      "containment",
+			ReasonCode: blockreason.SessionContained,
+			Summary:    msg,
+			Transport:  "containment",
+			SessionID:  sessionID,
+			Metadata: map[string]string{
+				decision.MetaAgentID:     agentID,
+				decision.MetaContainment: rec.Tier,
+			},
+		}
+		_ = m.evidence.RecordDecision(context.Background(), decision.EvidenceInput{
+			EventType: eventType,
+			Category:  "containment_lifecycle",
+			Operation: eventType,
+			Target:    safeTarget,
+			Decision:  dec,
+		})
+	}
 }
 
 func redactTarget(scope, target string) string {

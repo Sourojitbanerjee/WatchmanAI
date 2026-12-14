@@ -57,7 +57,7 @@ func (c *Config) ValidateWithWarnings() ([]Warning, error) {
 	if err := c.validateEnforcement(); err != nil {
 		return warnings, err
 	}
-	if err := c.validateOperations(); err != nil {
+	if err := c.validateOperations(&warnings); err != nil {
 		return warnings, err
 	}
 
@@ -653,7 +653,10 @@ func (c *Config) validateEnforcement() error {
 	return nil
 }
 
-func (c *Config) validateOperations() error {
+func (c *Config) validateOperations(warnings *[]Warning) error {
+	if err := c.validateEvidence(warnings); err != nil {
+		return err
+	}
 	if c.FlightRecorder.CheckpointInterval <= 0 || c.FlightRecorder.MaxEntriesPerFile <= 0 {
 		return fmt.Errorf("flight_recorder.checkpoint_interval and max_entries_per_file must be positive")
 	}
@@ -695,6 +698,63 @@ func (c *Config) validateOperations() error {
 	}
 	if c.HealthWatchdog.IntervalSeconds <= 0 {
 		return fmt.Errorf("health_watchdog.interval_seconds must be positive")
+	}
+	return nil
+}
+
+func (c *Config) validateEvidence(warnings *[]Warning) error {
+	if c.evidenceEnabledExplicit && c.flightRecorderEnabledSet &&
+		c.Evidence.Enabled != nil && *c.Evidence.Enabled != c.FlightRecorder.Enabled {
+		return fmt.Errorf("conflicting evidence.enabled (%v) and flight_recorder.enabled (%v)", *c.Evidence.Enabled, c.FlightRecorder.Enabled)
+	}
+	if c.evidenceVerificationReqSet && c.flightRecorderReqReceiptsSet &&
+		c.Evidence.VerificationRequired != nil && *c.Evidence.VerificationRequired != c.FlightRecorder.RequireReceipts {
+		return fmt.Errorf("conflicting evidence.verification_required (%v) and flight_recorder.require_receipts (%v)", *c.Evidence.VerificationRequired, c.FlightRecorder.RequireReceipts)
+	}
+	if c.Evidence.StoragePath != "" && c.FlightRecorder.Dir != "" && c.Evidence.StoragePath != c.FlightRecorder.Dir {
+		return fmt.Errorf("conflicting evidence.storage_path (%q) and flight_recorder.dir (%q)", c.Evidence.StoragePath, c.FlightRecorder.Dir)
+	}
+	if c.Evidence.SigningKeyPath != "" && c.FlightRecorder.SigningKeyPath != "" && c.Evidence.SigningKeyPath != c.FlightRecorder.SigningKeyPath {
+		return fmt.Errorf("conflicting evidence.signing_key_path (%q) and flight_recorder.signing_key_path (%q)", c.Evidence.SigningKeyPath, c.FlightRecorder.SigningKeyPath)
+	}
+
+	eff := c.EffectiveEvidence()
+	switch eff.RecordingPolicy {
+	case EvidenceRecordingAll, EvidenceRecordingSecurityEvents, EvidenceRecordingBlocksOnly, EvidenceRecordingNone:
+	default:
+		return fmt.Errorf("evidence.recording_policy %q must be all, security_events, blocks_only, or none", eff.RecordingPolicy)
+	}
+	if eff.RetentionDays < 1 || eff.RetentionDays > 36500 {
+		return fmt.Errorf("evidence.retention_days (%d) must be in 1..36500", eff.RetentionDays)
+	}
+	if eff.MaxStorageBytes < 4096 {
+		return fmt.Errorf("evidence.maximum_storage_bytes (%d) must be at least 4096", eff.MaxStorageBytes)
+	}
+	switch eff.FsyncPolicy {
+	case EvidenceFsyncEveryEntry, EvidenceFsyncCheckpoint, EvidenceFsyncNone:
+	default:
+		return fmt.Errorf("evidence.fsync_policy %q must be every_entry, checkpoint, or none", eff.FsyncPolicy)
+	}
+	switch eff.FailPolicy {
+	case EvidenceFailClosed, EvidenceFailWarn:
+	default:
+		return fmt.Errorf("evidence.fail_policy %q must be fail_closed or warn", eff.FailPolicy)
+	}
+	if eff.VerificationRequired {
+		if !eff.Enabled {
+			return fmt.Errorf("evidence.verification_required cannot be true while evidence is disabled")
+		}
+		if eff.SigningKeyPath == "" && eff.PublicKeyPath == "" && len(eff.TrustedPublicKeys) == 0 && warnings != nil {
+			*warnings = append(*warnings, Warning{
+				Field:   "evidence.verification_required",
+				Message: "verification_required is true without signing_key_path, public_key_path, or trusted_public_keys; runtime receipt signing and verification require explicit keys",
+			})
+		}
+	}
+	for i, k := range eff.TrustedPublicKeys {
+		if strings.TrimSpace(k) == "" {
+			return fmt.Errorf("evidence.trusted_public_keys[%d] must not be empty", i)
+		}
 	}
 	return nil
 }

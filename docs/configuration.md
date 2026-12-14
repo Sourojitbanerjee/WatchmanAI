@@ -53,6 +53,11 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`adaptive_enforcement` & `airlock`**: Automatic escalation thresholds and `on_elevated` / `on_high` / `on_critical` airlock tier mapping (`none`, `soft`, `hard`) with `soft_minutes`, `hard_minutes`, `drain_minutes` timers.
 - **`sandbox`**: Child process supervision limits (`enabled`, `strict`, `best_effort`, `workspace`, `max_open_files` default `4096`, `max_file_size_mb` default `1024`, `max_memory_mb`, `graceful_shutdown_seconds` default `5`, `disable_core_dumps` default `true`, `kill_process_tree` default `true`, `clean_env` default `true`).
 
+## Phase 5 Evidence & Flight Recorder Fields
+
+- **`evidence`**: Canonical Phase 5 configuration (`enabled` defaulting `true` with no silent auto-directory creation when `storage_path` is empty, `storage_path`, `signing_key_path`, `public_key_path`, `trusted_public_keys`, `recording_policy`: `all` | `blocks_only` | `security_events` | `none`, `retention_days` default `30`, `maximum_storage_bytes` default `100 MiB`, `fsync_policy`: `every_entry` | `checkpoint` | `none`, `export_directory`, `verification_required`, and `fail_policy`: `warn` | `fail_closed`).
+- **`flight_recorder`**: Retained for backward compatibility (`enabled`, `dir`, `signing_key_path`, `require_receipts`, `checkpoint_interval` default `1000`, `redact` default `true`, `sign_checkpoints` default `true`, `max_entries_per_file` default `10000`). `Config.EffectiveEvidence()` reconciles `evidence` and `flight_recorder` cleanly and rejects conflicting definitions across both blocks at validation time.
+
 ## Path Resolution, Runtime Credentials & Policy Hashing
 
 - Relative paths resolve relative to the configuration file's directory; `file_sentry.watch_paths` rejects `..` traversal outside that directory.

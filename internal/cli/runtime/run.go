@@ -40,21 +40,24 @@ const (
 
 // ServerOpts configures Watchman's combined network & MCP runtime server.
 type ServerOpts struct {
-	ConfigFile        string
-	Mode              string
-	ModeChanged       bool
-	Listen            string
-	ListenChanged     bool
-	EnableForward     bool
-	EnableWebSocket   bool
-	MCPListen         string
-	MCPUpstream       string
-	MCPAuthTokenFile  string
-	MCPAllowedOrigins []string
-	AdminListen       string
-	AdminTokenFile    string
-	AuditFormat       string
-	AuditFile         string
+	ConfigFile         string
+	Mode               string
+	ModeChanged        bool
+	Listen             string
+	ListenChanged      bool
+	EnableForward      bool
+	EnableWebSocket    bool
+	MCPListen          string
+	MCPUpstream        string
+	MCPAuthTokenFile   string
+	MCPAllowedOrigins  []string
+	AdminListen        string
+	AdminTokenFile     string
+	AuditFormat        string
+	AuditFile          string
+	EvidenceDir        string
+	EvidenceKey        string
+	EvidenceFailPolicy string
 }
 
 // RunCmd returns the "watchman run" cobra command.
@@ -93,6 +96,9 @@ func RunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.AdminTokenFile, "admin-token-file", "", "Optional bearer token file authenticating --admin-listen")
 	cmd.Flags().StringVar(&opts.AuditFormat, "audit-format", "", "Audit format override (json or text)")
 	cmd.Flags().StringVar(&opts.AuditFile, "audit-file", "", "Optional audit log file path")
+	cmd.Flags().StringVar(&opts.EvidenceDir, "evidence-dir", "", "Flight recorder evidence directory path")
+	cmd.Flags().StringVar(&opts.EvidenceKey, "evidence-key", "", "Ed25519 signing private key path for security receipts")
+	cmd.Flags().StringVar(&opts.EvidenceFailPolicy, "evidence-fail-policy", "", "Evidence persistence failure policy (warn or fail_closed)")
 
 	return cmd
 }
@@ -119,6 +125,7 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		cfg.KillSwitch.APIToken = ""
 		cfg.KillSwitch.APITokenFile = opts.AdminTokenFile
 	}
+	cfg.ApplyEvidenceOverrides(opts.EvidenceDir, opts.EvidenceKey, opts.EvidenceFailPolicy)
 	if err := cfg.ResolveRuntimeCredentials(); err != nil {
 		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 	}
@@ -141,10 +148,11 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	}
 	defer auditLogger.Close()
 
-	eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger})
+	eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger, Scanner: sc})
 	if err != nil {
 		return fmt.Errorf("initialize enforcement engine: %w", err)
 	}
+	defer func() { _ = eng.Close() }()
 
 	// Listen for SIGUSR1 to toggle emergency kill switch on Unix hosts cleanly.
 	if sigs := killSwitchSignals(); len(sigs) > 0 {
@@ -362,6 +370,7 @@ func buildMCPHTTPListener(
 	}
 	if eng != nil {
 		ins.Adapter = eng
+		ins.Evidence = eng
 	}
 	sessStore := eng.Sessions
 	if sessStore == nil {

@@ -10,6 +10,7 @@ package approval
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -99,8 +100,9 @@ type Outcome struct {
 
 // Options configures the approval Manager.
 type Options struct {
-	Audit *audit.Logger
-	Now   func() time.Time
+	Audit    *audit.Logger
+	Evidence decision.EvidenceRecorder
+	Now      func() time.Time
 }
 
 // Manager manages unique bounded single-use approval requests and resolutions.
@@ -113,6 +115,7 @@ type Manager struct {
 	ttl                time.Duration
 	maxPending         int
 	audit              *audit.Logger
+	evidence           decision.EvidenceRecorder
 	now                func() time.Time
 }
 
@@ -193,6 +196,7 @@ func New(cfg config.Approvals, opts Options) (*Manager, error) {
 		ttl:                ttl,
 		maxPending:         maxPending,
 		audit:              opts.Audit,
+		evidence:           opts.Evidence,
 		now:                now,
 	}
 	if m.stateFile != "" {
@@ -563,20 +567,58 @@ func cloneRecord(r *Record) Record {
 }
 
 func (m *Manager) logAudit(evType string, rec Record, verdict decision.Verdict, summary string) {
-	if m == nil || m.audit == nil {
+	if m == nil {
 		return
 	}
-	m.audit.Log(audit.Event{
-		Type:       evType,
-		Transport:  rec.Binding.Transport,
-		Verdict:    verdict,
-		Layer:      "approval",
-		ReasonCode: blockreason.ApprovalRequired,
-		Method:     rec.Binding.Action,
-		Target:     rec.Binding.Target,
-		SessionID:  rec.Binding.SessionID,
-		AgentID:    rec.Binding.AgentID,
-		ApprovalID: rec.ID,
-		Message:    fmt.Sprintf("status=%s approver=%s %s", rec.Status, redact.SanitizeLogString(rec.Approver), redact.SanitizeLogString(summary)),
-	})
+	msg := fmt.Sprintf("status=%s approver=%s %s", rec.Status, redact.SanitizeLogString(rec.Approver), redact.SanitizeLogString(summary))
+	if m.audit != nil {
+		m.audit.Log(audit.Event{
+			Type:       evType,
+			Transport:  rec.Binding.Transport,
+			Verdict:    verdict,
+			Layer:      "approval",
+			ReasonCode: blockreason.ApprovalRequired,
+			Method:     rec.Binding.Action,
+			Target:     rec.Binding.Target,
+			SessionID:  rec.Binding.SessionID,
+			AgentID:    rec.Binding.AgentID,
+			ApprovalID: rec.ID,
+			Message:    msg,
+		})
+	}
+	if m.evidence != nil {
+		dec := decision.Decision{
+			Verdict:    verdict,
+			Allowed:    verdict == decision.VerdictAllow || verdict == decision.VerdictWarn,
+			Layer:      "approval",
+			ReasonCode: blockreason.ApprovalRequired,
+			Summary:    msg,
+			Transport:  firstNonEmptyApproval(rec.Binding.Transport, "approval"),
+			SessionID:  rec.Binding.SessionID,
+			PolicyHash: rec.Binding.PolicyHash,
+			Metadata: map[string]string{
+				decision.MetaAgentID:    rec.Binding.AgentID,
+				decision.MetaApprovalID: rec.ID,
+				decision.MetaApprover:   rec.Approver,
+				decision.MetaArgsDigest: rec.Binding.ArgsDigest,
+			},
+		}
+		_ = m.evidence.RecordDecision(context.Background(), decision.EvidenceInput{
+			EventType: evType,
+			Category:  "approval_lifecycle",
+			Operation: firstNonEmptyApproval(rec.Binding.Action, evType),
+			Target:    rec.Binding.Target,
+			RequestID: rec.ID,
+			Decision:  dec,
+		})
+	}
+}
+
+func firstNonEmptyApproval(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

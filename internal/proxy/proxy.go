@@ -51,6 +51,7 @@ type Proxy struct {
 	Logger        *audit.Logger
 	Engine        *enforce.Engine
 	Adapter       decision.EnforcementAdapter
+	Evidence      decision.EvidenceRecorder
 	customAdapter bool
 	Conns         *killswitch.ConnRegistry
 	CertCache     *certgen.CertCache
@@ -72,6 +73,7 @@ func WithEngine(eng *enforce.Engine) Option {
 		p.Engine = eng
 		if eng != nil {
 			p.Adapter = eng
+			p.Evidence = eng
 			p.customAdapter = true
 			if eng.Sessions != nil {
 				p.Sessions = eng.Sessions
@@ -83,10 +85,20 @@ func WithEngine(eng *enforce.Engine) Option {
 	}
 }
 
+// WithEvidenceRecorder attaches an explicit Phase 5 EvidenceRecorder.
+func WithEvidenceRecorder(rec decision.EvidenceRecorder) Option {
+	return func(p *Proxy) {
+		p.Evidence = rec
+	}
+}
+
 // WithEnforcementAdapter overrides the EnforcementAdapter directly (for custom hooks/tests).
 func WithEnforcementAdapter(a decision.EnforcementAdapter) Option {
 	return func(p *Proxy) {
 		p.Adapter = a
+		if rec, ok := a.(decision.EvidenceRecorder); ok && p.Evidence == nil {
+			p.Evidence = rec
+		}
 		p.customAdapter = true
 	}
 }
@@ -140,6 +152,9 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 		}
 		p.Engine = eng
 		p.Adapter = eng
+		if p.Evidence == nil {
+			p.Evidence = eng
+		}
 	}
 	if err := p.setupRequestPolicy(cfg); err != nil {
 		return nil, err
@@ -346,7 +361,11 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	fetchCtx := withProxyActionContext(r.Context(), r, TransportFetch, targetURL, nil)
 	res := p.Scanner.Scan(fetchCtx, targetURL)
 	d := p.applyAdapter(fetchCtx, decision.FromScannerResult(res, targetURL, TransportFetch))
-	p.logDecision("fetch_url", r.Method, targetURL, reqID, d)
+	if eErr := p.emitDecision(fetchCtx, "fetch_url", r.Method, targetURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
+		d = decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "fetch blocked: durable evidence persistence failed")
+		return
+	}
 	if !d.Allowed {
 		if apvID := d.Metadata[decision.MetaApprovalID]; apvID != "" {
 			w.Header().Set("X-Watchman-Approval-ID", apvID)
@@ -403,6 +422,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
+			_ = p.emitDecision(fetchCtx, "fetch_dial_blocked", r.Method, targetURL, reqID, decision.Block(TransportFetch, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "fetch dial blocked: "+string(dialBlock.Reason))
 			return
 		}
@@ -418,13 +438,18 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		host = parsedURL.Hostname()
 	}
 
-	respDec, body, ct, err := p.InspectHTTPResponse(r.Context(), resp, host, maxBytes, TransportFetch)
+	respDec, body, ct, err := p.InspectHTTPResponse(fetchCtx, resp, host, maxBytes, TransportFetch)
 	if err != nil || !respDec.Allowed {
 		if respDec.Allowed {
 			respDec = decision.Block(TransportFetch, "response", blockreason.ResponseIncomplete, "upstream fetch read failed")
 		}
-		p.logDecision("fetch_response", r.Method, targetURL, reqID, respDec)
+		_ = p.emitDecision(fetchCtx, "fetch_response", r.Method, targetURL, reqID, respDec, "blocked")
 		blockreason.WriteJSONError(w, respDec.BlockInfo(reqID), http.StatusForbidden, "fetched response blocked by Watchman security policy")
+		return
+	}
+	if eErr := p.recordEvidenceOnly(fetchCtx, "fetch_response", r.Method, targetURL, reqID, respDec, "executed"); eErr != nil {
+		evBlock := decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "fetched response blocked: durable evidence persistence failed")
 		return
 	}
 
@@ -454,5 +479,51 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 func (p *Proxy) logDecision(evType, method, target, reqID string, d decision.Decision) {
 	if p.Logger != nil {
 		p.Logger.LogDecision(evType, method, target, "", reqID, d)
+	}
+}
+
+func (p *Proxy) emitDecision(ctx context.Context, evType, method, target, reqID string, d decision.Decision, outcome string) error {
+	p.logDecision(evType, method, target, reqID, d)
+	return p.recordEvidenceOnly(ctx, evType, method, target, reqID, d, outcome)
+}
+
+func (p *Proxy) recordEvidenceOnly(ctx context.Context, evType, method, target, reqID string, d decision.Decision, outcome string) error {
+	if p == nil {
+		return nil
+	}
+	rec := p.Evidence
+	if rec == nil {
+		if er, ok := p.Adapter.(decision.EvidenceRecorder); ok {
+			rec = er
+		}
+	}
+	if rec == nil {
+		return nil
+	}
+	return rec.RecordDecision(ctx, decision.EvidenceInput{
+		EventType: evType,
+		Operation: method,
+		Target:    target,
+		Outcome:   outcome,
+		RequestID: reqID,
+		Decision:  d,
+	})
+}
+
+func evidenceOutcomeFor(d decision.Decision, executedOnAllow bool) string {
+	switch d.Verdict {
+	case decision.VerdictAllow, decision.VerdictWarn:
+		if executedOnAllow {
+			return "executed"
+		}
+		return "allowed"
+	case decision.VerdictRequireApproval:
+		return "approval_required"
+	case decision.VerdictContain:
+		return "contained"
+	case decision.VerdictKillSwitch:
+		return "kill_switched"
+	default:
+		return "blocked"
 	}
 }

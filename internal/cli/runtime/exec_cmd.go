@@ -15,25 +15,31 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/process"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/receipt"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 )
 
 // ExecCmd returns "watchman exec" for supervised child command execution.
 func ExecCmd() *cobra.Command {
 	var (
-		configFile     string
-		agentID        string
-		sessionID      string
-		sandboxEnabled bool
-		strict         bool
-		workspace      string
-		maxMemoryMB    int
-		maxOpenFiles   int
-		timeout        time.Duration
-		graceTimeout   time.Duration
+		configFile         string
+		agentID            string
+		sessionID          string
+		sandboxEnabled     bool
+		strict             bool
+		workspace          string
+		maxMemoryMB        int
+		maxOpenFiles       int
+		timeout            time.Duration
+		graceTimeout       time.Duration
+		evidenceDir        string
+		evidenceKey        string
+		evidenceFailPolicy string
 	)
 	cmd := &cobra.Command{
 		Use:   "exec [flags] -- COMMAND [ARGS...]",
@@ -65,6 +71,7 @@ func ExecCmd() *cobra.Command {
 			if graceTimeout > 0 {
 				cfg.Sandbox.GracefulShutdownSeconds = max(1, int(graceTimeout.Seconds()))
 			}
+			cfg.ApplyEvidenceOverrides(evidenceDir, evidenceKey, evidenceFailPolicy)
 			if err := cfg.Validate(); err != nil {
 				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 			}
@@ -75,10 +82,17 @@ func ExecCmd() *cobra.Command {
 			}
 			defer al.Close()
 
-			eng, err := enforce.New(cfg, enforce.Options{Audit: al})
+			sc, err := scanner.New(cfg)
 			if err != nil {
 				return err
 			}
+			defer sc.Close()
+
+			eng, err := enforce.New(cfg, enforce.Options{Audit: al, Scanner: sc})
+			if err != nil {
+				return err
+			}
+			defer func() { _ = eng.Close() }()
 
 			execCtx := decision.WithActionContext(cmd.Context(), decision.ActionContext{
 				SessionID: sessionID,
@@ -89,7 +103,24 @@ func ExecCmd() *cobra.Command {
 			})
 			dec, err := eng.Apply(execCtx, decision.Allow("subprocess", "exec"))
 			if err != nil || !dec.Allowed {
+				_ = eng.RecordDecision(execCtx, decision.EvidenceInput{
+					EventType: "subprocess_policy",
+					Category:  string(receipt.CategoryProcessExec),
+					Operation: "exec",
+					Target:    args[0],
+					Decision:  dec,
+				})
 				return cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("subprocess blocked (%s): %s", dec.ReasonCode, dec.Summary))
+			}
+			if rErr := eng.RecordDecision(execCtx, decision.EvidenceInput{
+				EventType: "subprocess_policy",
+				Category:  string(receipt.CategoryProcessExec),
+				Operation: "exec",
+				Target:    args[0],
+				Outcome:   string(receipt.OutcomeAllowed),
+				Decision:  dec,
+			}); rErr != nil {
+				return cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("subprocess aborted (%s): %w", blockreason.EvidenceFailure, rErr))
 			}
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), shutdownSignals()...)
@@ -113,8 +144,25 @@ func ExecCmd() *cobra.Command {
 				SessionID:    sessionID,
 				AgentID:      agentID,
 			})
+			postOutcome := receipt.OutcomeExecuted
+			postDec := decision.Allow("subprocess", "exec")
+			if runErr != nil {
+				postOutcome = receipt.OutcomeExecutionFailed
+				postDec.Summary = "subprocess exited with error: " + runErr.Error()
+			}
+			postErr := eng.RecordDecision(execCtx, decision.EvidenceInput{
+				EventType: "subprocess_execution",
+				Category:  string(receipt.CategoryProcessExec),
+				Operation: "exec",
+				Target:    args[0],
+				Outcome:   string(postOutcome),
+				Decision:  postDec,
+			})
 			if runErr != nil {
 				return cliutil.ExitCodeError(cliutil.ExitSubprocess, runErr)
+			}
+			if postErr != nil {
+				return cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("post-execution evidence persistence failed (%s): %w", blockreason.EvidenceFailure, postErr))
 			}
 			return nil
 		},
@@ -130,6 +178,9 @@ func ExecCmd() *cobra.Command {
 	cmd.Flags().IntVar(&maxOpenFiles, "max-open-files", 0, "Optional open file descriptor limit override")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "Maximum child execution duration")
 	cmd.Flags().DurationVar(&graceTimeout, "grace-timeout", 5*time.Second, "Graceful termination window before forced tree kill")
+	cmd.Flags().StringVar(&evidenceDir, "evidence-dir", "", "Flight recorder evidence directory path")
+	cmd.Flags().StringVar(&evidenceKey, "evidence-key", "", "Ed25519 signing private key path for security receipts")
+	cmd.Flags().StringVar(&evidenceFailPolicy, "evidence-fail-policy", "", "Evidence persistence failure policy (warn or fail_closed)")
 	return cmd
 }
 

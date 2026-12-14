@@ -151,19 +151,22 @@ func mcpScanCmd() *cobra.Command {
 
 func mcpProxyCmd() *cobra.Command {
 	var (
-		configFile       string
-		upstreamURL      string
-		listenAddr       string
-		rawHeaders       []string
-		authTokenFile    string
-		allowedOrigins   []string
-		requireInit      bool
-		sessionBinding   bool
-		responseTimeoutS int
-		auditFormat      string
-		agentID          string
-		sandboxEnabled   bool
-		workspace        string
+		configFile         string
+		upstreamURL        string
+		listenAddr         string
+		rawHeaders         []string
+		authTokenFile      string
+		allowedOrigins     []string
+		requireInit        bool
+		sessionBinding     bool
+		responseTimeoutS   int
+		auditFormat        string
+		agentID            string
+		sandboxEnabled     bool
+		workspace          string
+		evidenceDir        string
+		evidenceKey        string
+		evidenceFailPolicy string
 	)
 
 	cmd := &cobra.Command{
@@ -212,6 +215,7 @@ func mcpProxyCmd() *cobra.Command {
 			if workspace != "" {
 				cfg.Sandbox.Workspace = workspace
 			}
+			cfg.ApplyEvidenceOverrides(evidenceDir, evidenceKey, evidenceFailPolicy)
 			if err := cfg.ResolveRuntimeCredentials(); err != nil {
 				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 			}
@@ -236,10 +240,11 @@ func mcpProxyCmd() *cobra.Command {
 			}
 			defer auditLogger.Close()
 
-			eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger})
+			eng, err := enforce.New(cfg, enforce.Options{Audit: auditLogger, Scanner: sc})
 			if err != nil {
 				return err
 			}
+			defer func() { _ = eng.Close() }()
 
 			var extraPoison []rules.CompiledToolPoisonRule
 			if bundleRes != nil {
@@ -250,6 +255,7 @@ func mcpProxyCmd() *cobra.Command {
 				return err
 			}
 			ins.Adapter = eng
+			ins.Evidence = eng
 			ins.AgentID = agentID
 			ins.RequireInitialized = requireInit
 			sessStore := eng.Sessions
@@ -306,6 +312,9 @@ func mcpProxyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&agentID, "agent", "", "Logical agent identity bound to this MCP proxy session")
 	cmd.Flags().BoolVar(&sandboxEnabled, "sandbox", false, "Enable OS workspace isolation when supervising subprocesses")
 	cmd.Flags().StringVar(&workspace, "workspace", "", "Validated workspace root for --sandbox subprocesses")
+	cmd.Flags().StringVar(&evidenceDir, "evidence-dir", "", "Flight recorder evidence directory path")
+	cmd.Flags().StringVar(&evidenceKey, "evidence-key", "", "Ed25519 signing private key path for security receipts")
+	cmd.Flags().StringVar(&evidenceFailPolicy, "evidence-fail-policy", "", "Evidence persistence failure policy (warn or fail_closed)")
 
 	return cmd
 }

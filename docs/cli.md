@@ -110,7 +110,7 @@ watchman rules schema --allow-dev
 
 ### `watchman run`
 
-Starts Watchman's network mediation server (`/fetch`, Forward HTTP + `CONNECT` proxy, optional TLS MITM inspection, WebSocket proxy, and optional Streamable HTTP/SSE MCP listener):
+Starts Watchman's network mediation server (`/fetch`, Forward HTTP + `CONNECT` proxy, optional TLS MITM inspection, WebSocket proxy, and optional Streamable HTTP/SSE MCP listener), with optional Phase 5 evidence capture (`--evidence-dir`, `--evidence-key`, `--evidence-fail-policy`):
 
 ```bash
 watchman run --config watchman.yaml --forward --ws
@@ -141,8 +141,9 @@ watchman mcp proxy --upstream https://mcp.example.com/v1 --header "Authorization
 # Upstream WebSocket mediation
 watchman mcp proxy --upstream wss://mcp.example.com/ws --session-binding
 
-# Standalone MCP HTTP reverse proxy
-watchman mcp proxy --listen 127.0.0.1:8889 --upstream http://127.0.0.1:3000/mcp
+# Standalone MCP HTTP reverse proxy with signed flight-recorder capture
+watchman mcp proxy --listen 127.0.0.1:8889 --upstream http://127.0.0.1:3000/mcp \
+  --evidence-dir ~/.watchman/evidence --evidence-key ./receipt.key.json --evidence-fail-policy fail_closed
 ```
 
 ### `watchman tls`
@@ -195,4 +196,60 @@ Reports honest per-OS process isolation support and executes subprocesses with s
 ```bash
 watchman sandbox probe --json
 watchman exec --workspace ./sandbox-ws --sandbox -- echo "isolated"
+watchman exec --evidence-dir ~/.watchman/evidence --evidence-key ./receipt.key.json -- echo "attested"
+```
+
+---
+
+## Phase 5 Verifiable Evidence Commands
+
+### `watchman evidence record`
+
+Creates, optionally Ed25519-signs (`receipt-signing` purpose key), and appends a receipt to local flight-recorder storage (and optionally writes a standalone receipt JSON via `--out`):
+
+```bash
+watchman signing keygen --out receipt --purpose receipt-signing
+watchman evidence record --config watchman.yaml \
+  --storage-path ~/.watchman/evidence --key receipt.key.json \
+  --agent agent-1 --session sess-1 --transport mcp_stdio \
+  --operation tools/call:read_file --target read_file \
+  --verdict BLOCK --outcome blocked --reason-code mcp_tool_denied \
+  --reason "denied unsafe path" --json
+```
+
+### `watchman evidence verify`
+
+Performs offline cryptographic, hash-chain, sequence, and structural verification on a directory, single segment file, or standalone receipt JSON without requiring a running Watchman daemon:
+
+```bash
+watchman evidence verify ./evidence/ --pub receipt.pub --require-signature --strict-permissions
+watchman evidence verify ./evidence/receipt.json --pub receipt.pub --json
+```
+
+Classification statuses emitted unambiguously: `VALID`, `INVALID`, `INCOMPLETE`, `UNTRUSTED`, `UNSUPPORTED`.
+
+### `watchman evidence inspect`
+
+Filters and displays receipt details (`--receipt-id`, `--seq`) alongside per-entry cryptographic status (`--json` supported):
+
+```bash
+watchman evidence inspect ./evidence/receipt.json --pub receipt.pub
+watchman evidence inspect ./evidence/ --seq 42 --pub receipt.pub --json
+```
+
+### `watchman evidence export`
+
+Verifies and exports evidence in structured `json` or `jsonl` format (`--verdict`, `--from`, `--to`, `--output`), preserving verification state and redaction invariants:
+
+```bash
+watchman evidence export ./evidence/ --format json --output ./export/ --pub receipt.pub
+watchman evidence export ./evidence/ --format jsonl --output ./export/ --verdict BLOCK --json
+```
+
+### `watchman evidence status`
+
+Reports flight-recorder health, chain head sequence/hashes, storage usage vs. `maximum_storage_bytes`, signing fingerprint, and offline integrity state (`--json` supported):
+
+```bash
+watchman evidence status --config watchman.yaml --pub receipt.pub --json
 ```

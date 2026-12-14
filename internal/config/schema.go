@@ -97,6 +97,21 @@ const (
 	AirlockTierHard = "hard"
 )
 
+// Evidence recording, fsync, and persistence failure policies.
+const (
+	EvidenceRecordingAll            = "all"
+	EvidenceRecordingSecurityEvents = "security_events"
+	EvidenceRecordingBlocksOnly     = "blocks_only"
+	EvidenceRecordingNone           = "none"
+
+	EvidenceFsyncEveryEntry = "every_entry"
+	EvidenceFsyncCheckpoint = "checkpoint"
+	EvidenceFsyncNone       = "none"
+
+	EvidenceFailClosed = "fail_closed"
+	EvidenceFailWarn   = "warn"
+)
+
 // Operational defaults and environment variable names.
 const (
 	DefaultListen           = "127.0.0.1:8888"
@@ -162,16 +177,21 @@ type Config struct {
 	Sandbox             Sandbox             `yaml:"sandbox" json:"sandbox"`
 	FileSentry          FileSentry          `yaml:"file_sentry" json:"file_sentry"`
 	FlightRecorder      FlightRecorder      `yaml:"flight_recorder" json:"flight_recorder"`
+	Evidence            EvidenceConfig      `yaml:"evidence" json:"evidence"`
 	Logging             LoggingConfig       `yaml:"logging" json:"-"`
 	MetricsListen       string              `yaml:"metrics_listen" json:"-"`
 	Emit                EmitConfig          `yaml:"emit" json:"-"`
 	HealthWatchdog      HealthWatchdog      `yaml:"health_watchdog" json:"-"`
 
-	rawBytes                   []byte        `yaml:"-" json:"-"`
-	runtimeConfigDir           string        `yaml:"-" json:"-"`
-	canonicalHashCache         *atomic.Value `yaml:"-" json:"-"`
-	resolvedKillSwitchAPIToken string        `yaml:"-" json:"-"`
-	killSwitchTokenResolved    bool          `yaml:"-" json:"-"`
+	rawBytes                     []byte        `yaml:"-" json:"-"`
+	runtimeConfigDir             string        `yaml:"-" json:"-"`
+	canonicalHashCache           *atomic.Value `yaml:"-" json:"-"`
+	resolvedKillSwitchAPIToken   string        `yaml:"-" json:"-"`
+	killSwitchTokenResolved      bool          `yaml:"-" json:"-"`
+	evidenceEnabledExplicit      bool          `yaml:"-" json:"-"`
+	flightRecorderEnabledSet     bool          `yaml:"-" json:"-"`
+	evidenceVerificationReqSet   bool          `yaml:"-" json:"-"`
+	flightRecorderReqReceiptsSet bool          `yaml:"-" json:"-"`
 }
 
 // SuppressEntry suppresses a specific rule match on a specific path/URL pattern.
@@ -599,6 +619,44 @@ type FlightRecorder struct {
 	Redact             *bool  `yaml:"redact" json:"redact"`
 	SignCheckpoints    *bool  `yaml:"sign_checkpoints" json:"sign_checkpoints"`
 	MaxEntriesPerFile  int    `yaml:"max_entries_per_file" json:"max_entries_per_file"`
+}
+
+// EvidenceConfig configures Watchman's Phase 5 verifiable receipt generation,
+// durable hash-chained flight recorder storage, retention, fsync, and export.
+type EvidenceConfig struct {
+	Enabled              *bool    `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	StoragePath          string   `yaml:"storage_path,omitempty" json:"-"`
+	SigningKeyPath       string   `yaml:"signing_key_path,omitempty" json:"-"`
+	PublicKeyPath        string   `yaml:"public_key_path,omitempty" json:"-"`
+	TrustedPublicKeys    []string `yaml:"trusted_public_keys,omitempty" json:"-"`
+	RecordingPolicy      string   `yaml:"recording_policy,omitempty" json:"recording_policy,omitempty"`
+	RetentionDays        int      `yaml:"retention_days,omitempty" json:"retention_days,omitempty"`
+	MaxStorageBytes      int64    `yaml:"maximum_storage_bytes,omitempty" json:"maximum_storage_bytes,omitempty"`
+	FsyncPolicy          string   `yaml:"fsync_policy,omitempty" json:"fsync_policy,omitempty"`
+	ExportDirectory      string   `yaml:"export_directory,omitempty" json:"-"`
+	VerificationRequired *bool    `yaml:"verification_required,omitempty" json:"verification_required,omitempty"`
+	FailPolicy           string   `yaml:"fail_policy,omitempty" json:"fail_policy,omitempty"`
+}
+
+// EffectiveEvidencePolicy represents the unified resolved evidence configuration
+// reconciling `evidence` and legacy `flight_recorder` fields without conflicts.
+type EffectiveEvidencePolicy struct {
+	Enabled              bool
+	StoragePath          string
+	SigningKeyPath       string
+	PublicKeyPath        string
+	TrustedPublicKeys    []string
+	RecordingPolicy      string
+	RetentionDays        int
+	MaxStorageBytes      int64
+	FsyncPolicy          string
+	ExportDirectory      string
+	VerificationRequired bool
+	FailPolicy           string
+	CheckpointInterval   int
+	MaxEntriesPerFile    int
+	SignCheckpoints      bool
+	Redact               bool
 }
 
 // LoggingConfig configures structured runtime and audit logging.

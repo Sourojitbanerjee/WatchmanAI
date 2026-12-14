@@ -21,8 +21,10 @@ package enforce
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
@@ -32,8 +34,11 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/containment"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/flightrecorder"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/receipt"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
 
@@ -44,17 +49,34 @@ type Options struct {
 	Approvals   *approval.Manager
 	Sessions    *session.Store
 	Audit       *audit.Logger
+	Recorder    *flightrecorder.Recorder
+	Scanner     *scanner.Scanner
 }
 
 // Engine implements decision.EnforcementAdapter over Watchman's KillSwitch,
 // Containment, and Approval controls cleanly without duplicating scanners.
 type Engine struct {
-	cfgPtr      atomic.Pointer[config.Config]
-	KillSwitch  *killswitch.Controller
-	Containment *containment.Manager
-	Approvals   *approval.Manager
-	Sessions    *session.Store
-	Audit       *audit.Logger
+	cfgPtr       atomic.Pointer[config.Config]
+	KillSwitch   *killswitch.Controller
+	Containment  *containment.Manager
+	Approvals    *approval.Manager
+	Sessions     *session.Store
+	Audit        *audit.Logger
+	Recorder     *flightrecorder.Recorder
+	Scanner      *scanner.Scanner
+	ownsRecorder bool
+	closeOnce    sync.Once
+}
+
+type engineEvidenceHook struct {
+	engine *Engine
+}
+
+func (h *engineEvidenceHook) RecordDecision(ctx context.Context, ev decision.EvidenceInput) error {
+	if h == nil || h.engine == nil {
+		return nil
+	}
+	return h.engine.RecordDecision(ctx, ev)
 }
 
 // New constructs a unified enforcement Engine from cfg and optional injected subsystems.
@@ -66,11 +88,45 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if opts.KillSwitch != nil && opts.KillSwitch.ConnRegistry() != nil {
 		conns = opts.KillSwitch.ConnRegistry()
 	}
+
+	e := &Engine{
+		Audit:   opts.Audit,
+		Scanner: opts.Scanner,
+	}
+	e.cfgPtr.Store(cfg)
+
+	if opts.Recorder != nil {
+		e.Recorder = opts.Recorder
+	} else {
+		eff := cfg.EffectiveEvidence()
+		if eff.Enabled && strings.TrimSpace(eff.StoragePath) != "" {
+			rec, err := flightrecorder.Open(flightrecorder.Config{
+				Dir:                eff.StoragePath,
+				SigningKeyPath:     eff.SigningKeyPath,
+				CheckpointInterval: eff.CheckpointInterval,
+				SignCheckpoints:    eff.SignCheckpoints,
+				MaxEntriesPerFile:  eff.MaxEntriesPerFile,
+				RetentionDays:      eff.RetentionDays,
+				MaxStorageBytes:    eff.MaxStorageBytes,
+				FsyncPolicy:        eff.FsyncPolicy,
+				Scanner:            opts.Scanner,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("initialize flight recorder: %w", err)
+			}
+			e.Recorder = rec
+			e.ownsRecorder = true
+		}
+	}
+
+	hook := &engineEvidenceHook{engine: e}
+
 	ks := opts.KillSwitch
 	if ks == nil {
 		ks = killswitch.New(cfg, killswitch.Options{
 			ConnRegistry: conns,
 			Audit:        opts.Audit,
+			Evidence:     hook,
 		})
 	}
 	ct := opts.Containment
@@ -78,13 +134,18 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		ct = containment.New(cfg, containment.Options{
 			ConnRegistry: conns,
 			Audit:        opts.Audit,
+			Evidence:     hook,
 		})
 	}
 	ap := opts.Approvals
 	if ap == nil {
 		var err error
-		ap, err = approval.New(cfg.Approvals, approval.Options{Audit: opts.Audit})
+		ap, err = approval.New(cfg.Approvals, approval.Options{
+			Audit:    opts.Audit,
+			Evidence: hook,
+		})
 		if err != nil {
+			_ = e.Close()
 			return nil, err
 		}
 	}
@@ -100,15 +161,25 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		ss = session.NewStore(session.StoreOptions{MaxSessions: maxS})
 	}
 
-	e := &Engine{
-		KillSwitch:  ks,
-		Containment: ct,
-		Approvals:   ap,
-		Sessions:    ss,
-		Audit:       opts.Audit,
-	}
-	e.cfgPtr.Store(cfg)
+	e.KillSwitch = ks
+	e.Containment = ct
+	e.Approvals = ap
+	e.Sessions = ss
 	return e, nil
+}
+
+// Close closes any flight recorder owned by Engine cleanly.
+func (e *Engine) Close() error {
+	if e == nil {
+		return nil
+	}
+	var closeErr error
+	e.closeOnce.Do(func() {
+		if e.ownsRecorder && e.Recorder != nil {
+			closeErr = e.Recorder.Close()
+		}
+	})
+	return closeErr
 }
 
 // Config returns the active configuration snapshot.
@@ -357,6 +428,19 @@ func (e *Engine) AuthorizeHTTPRequest(r *http.Request, sessID, agentID, transpor
 		return decision.Allow(transport, "enforce"), true
 	}
 	cfg := e.Config()
+	reqCtx := context.Background()
+	reqMethod, reqTarget, reqID := "", "", ""
+	if r != nil {
+		reqCtx = r.Context()
+		reqMethod = r.Method
+		if r.URL != nil {
+			reqTarget = r.URL.String()
+		}
+		if reqTarget == "" {
+			reqTarget = r.Host
+		}
+		reqID = r.Header.Get("X-Request-Id")
+	}
 	if e.KillSwitch != nil {
 		if ks := e.KillSwitch.IsActiveHTTP(r, sessID, agentID); ks.Active {
 			d := decision.KillSwitch(transport, "killswitch", ks.Source, ks.Message)
@@ -365,30 +449,35 @@ func (e *Engine) AuthorizeHTTPRequest(r *http.Request, sessID, agentID, transpor
 			if agentID != "" {
 				d.SetMeta(decision.MetaAgentID, agentID)
 			}
-			e.logEnforcedBlock("killswitch_http_blocked", r.Method, r.URL.String(), d.Metadata, d)
+			e.logEnforcedBlock("killswitch_http_blocked", reqMethod, reqTarget, d.Metadata, d)
+			_ = e.RecordDecision(reqCtx, decision.EvidenceInput{
+				EventType: "killswitch_http_blocked",
+				Operation: reqMethod,
+				Target:    reqTarget,
+				Outcome:   string(receipt.OutcomeKillSwitched),
+				RequestID: reqID,
+				Decision:  d,
+			})
 			return d, false
 		}
 	}
 	if e.Containment != nil {
-		target := ""
-		method := ""
-		if r != nil {
-			method = r.Method
-			if r.URL != nil {
-				target = r.URL.String()
-			}
-			if target == "" {
-				target = r.Host
-			}
-		}
-		if cr := e.Containment.Check(sessID, agentID, transport, method, target); cr.Blocked {
+		if cr := e.Containment.Check(sessID, agentID, transport, reqMethod, reqTarget); cr.Blocked {
 			d := decision.Contain(transport, "containment", cr.Tier, cr.Reason)
 			d.SessionID = sessID
 			d.PolicyHash = cfg.CanonicalPolicyHash()
 			if agentID != "" {
 				d.SetMeta(decision.MetaAgentID, agentID)
 			}
-			e.logEnforcedBlock("containment_http_blocked", method, target, d.Metadata, d)
+			e.logEnforcedBlock("containment_http_blocked", reqMethod, reqTarget, d.Metadata, d)
+			_ = e.RecordDecision(reqCtx, decision.EvidenceInput{
+				EventType: "containment_http_blocked",
+				Operation: reqMethod,
+				Target:    reqTarget,
+				Outcome:   string(receipt.OutcomeContained),
+				RequestID: reqID,
+				Decision:  d,
+			})
 			return d, false
 		}
 	}
@@ -418,6 +507,73 @@ func (e *Engine) AuthorizeTunnel(clientIP, sessID, agentID, transport, action, t
 		}
 	}
 	return decision.Allow(transport, "enforce")
+}
+
+// RecordDecision converts ev into a redacted, hashed, optionally Ed25519-signed
+// security receipt and persists it in the Engine's flight recorder respecting
+// recording_policy and fail_policy.
+func (e *Engine) RecordDecision(ctx context.Context, ev decision.EvidenceInput) error {
+	if e == nil || e.Recorder == nil {
+		return nil
+	}
+	cfg := e.Config()
+	eff := cfg.EffectiveEvidence()
+	if !shouldRecordEvidence(eff, ev) {
+		return nil
+	}
+	d := ev.Decision
+	if d.PolicyHash == "" {
+		d.PolicyHash = cfg.CanonicalPolicyHash()
+	}
+	rec, err := receipt.FromDecision(ctx, d, receipt.ActionCategory(ev.Category), ev.Operation, ev.Target, receipt.Outcome(ev.Outcome), "", e.Scanner)
+	if err != nil {
+		e.logEvidenceError(ev.Decision.Transport, ev.RequestID, err)
+		if eff.FailPolicy == config.EvidenceFailClosed {
+			return err
+		}
+		return nil
+	}
+	if _, aerr := e.Recorder.AppendReceipt(rec); aerr != nil {
+		e.logEvidenceError(ev.Decision.Transport, ev.RequestID, aerr)
+		if eff.FailPolicy == config.EvidenceFailClosed {
+			return fmt.Errorf("%s: %w", blockreason.EvidenceFailure, aerr)
+		}
+		return nil
+	}
+	return nil
+}
+
+func (e *Engine) logEvidenceError(transport, reqID string, err error) {
+	if e == nil || e.Audit == nil || err == nil {
+		return
+	}
+	e.Audit.Log(audit.Event{
+		Type:       "evidence_persist_error",
+		Transport:  transport,
+		Verdict:    decision.VerdictBlock,
+		Layer:      "evidence",
+		ReasonCode: blockreason.EvidenceFailure,
+		RequestID:  reqID,
+		Message:    redact.SanitizeLogString(err.Error()),
+	})
+}
+
+func shouldRecordEvidence(eff config.EffectiveEvidencePolicy, ev decision.EvidenceInput) bool {
+	if !eff.Enabled || eff.RecordingPolicy == config.EvidenceRecordingNone {
+		return false
+	}
+	isLifecycle := strings.HasPrefix(ev.EventType, "killswitch_") ||
+		strings.HasPrefix(ev.EventType, "containment_") ||
+		strings.HasPrefix(ev.EventType, "approval_") ||
+		strings.HasPrefix(ev.EventType, "subprocess_")
+	switch eff.RecordingPolicy {
+	case config.EvidenceRecordingBlocksOnly:
+		return !ev.Decision.Allowed || isLifecycle
+	case config.EvidenceRecordingSecurityEvents:
+		return ev.Decision.Verdict != decision.VerdictAllow || isLifecycle
+	default:
+		return true
+	}
 }
 
 func (e *Engine) logEnforcedBlock(evType, method, target string, meta map[string]string, d decision.Decision) {

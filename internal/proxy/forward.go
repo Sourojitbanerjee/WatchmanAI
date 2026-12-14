@@ -77,7 +77,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	if !isConnectPortAllowed(port, cfg.ForwardProxy.ConnectPorts) {
 		info := blockreason.New(blockreason.ConnectPortNotAllowed, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("forward_proxy").WithRequestID(reqID)
-		p.logDecision("connect_port", r.Method, scanURL, reqID, decision.Block(TransportConnect, "forward_proxy", blockreason.ConnectPortNotAllowed, "CONNECT port not permitted"))
+		_ = p.emitDecision(r.Context(), "connect_port", r.Method, scanURL, reqID, decision.Block(TransportConnect, "forward_proxy", blockreason.ConnectPortNotAllowed, "CONNECT port not permitted"), "blocked")
 		blockreason.WriteJSONError(w, info, http.StatusForbidden, fmt.Sprintf("CONNECT port %s not allowed", port))
 		return
 	}
@@ -85,7 +85,11 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	connCtx := withProxyActionContext(r.Context(), r, TransportConnect, scanURL, nil)
 	res, _ := p.Scanner.ScanConnect(connCtx, scanURL)
 	d := p.applyAdapter(connCtx, decision.FromScannerResult(res, scanURL, TransportConnect))
-	p.logDecision("connect", r.Method, scanURL, reqID, d)
+	if eErr := p.emitDecision(connCtx, "connect", r.Method, scanURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
+		evBlock := decision.Block(TransportConnect, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "CONNECT blocked: durable evidence persistence failed")
+		return
+	}
 	if !d.Allowed {
 		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "CONNECT blocked by Watchman security policy")
 		return
@@ -133,6 +137,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
+			_ = p.emitDecision(connCtx, "connect_dial_blocked", r.Method, scanURL, reqID, decision.Block(TransportConnect, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "CONNECT dial blocked: "+dialBlock.Detail)
 			return
 		}
@@ -157,7 +162,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		checked, sniErr := inspectConnectSNI(clientConn, host, cfg.ForwardProxy.SNIRequireTLS)
 		_ = clientConn.SetReadDeadline(time.Time{})
 		if sniErr != nil {
-			p.logDecision("connect_sni", r.Method, scanURL, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()))
+			_ = p.emitDecision(r.Context(), "connect_sni", r.Method, scanURL, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()), "blocked")
 			return
 		}
 		relayConn = checked
@@ -196,7 +201,7 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 		checked, sniErr := inspectConnectSNI(clientConn, targetHost, true)
 		_ = clientConn.SetReadDeadline(time.Time{})
 		if sniErr != nil {
-			p.logDecision("intercept_sni", http.MethodConnect, targetHost, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()))
+			_ = p.emitDecision(ctx, "intercept_sni", http.MethodConnect, targetHost, reqID, decision.Block(TransportConnect, "sni", blockreason.SNIMismatch, sniErr.Error()), "blocked")
 			return
 		}
 		clientConn = checked
@@ -252,7 +257,7 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 			if p.Engine != nil {
 				td := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportConnect, ir.Method, u.String())
 				if !td.Allowed {
-					p.logDecision("intercept_enforced", ir.Method, u.String(), reqID, td)
+					_ = p.emitDecision(ir.Context(), "intercept_enforced", ir.Method, u.String(), reqID, td, evidenceOutcomeFor(td, false))
 					blockreason.WriteJSONError(iw, td.BlockInfo(reqID), http.StatusForbidden, "HTTPS request denied by Watchman enforcement")
 					return
 				}
@@ -278,8 +283,12 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 			// Re-run full URL + SSRF + DLP pipeline inside decrypted HTTPS request!
 			scanRes := p.Scanner.Scan(ir.Context(), u.String())
 			urlDec := p.applyAdapter(ir.Context(), decision.FromScannerResult(scanRes, u.String(), TransportConnect))
+			if eErr := p.emitDecision(ir.Context(), "intercept_url", ir.Method, u.String(), reqID, urlDec, evidenceOutcomeFor(urlDec, false)); eErr != nil && urlDec.Allowed {
+				evBlock := decision.Block(TransportConnect, "evidence", blockreason.EvidenceFailure, eErr.Error())
+				blockreason.WriteJSONError(iw, evBlock.BlockInfo(reqID), http.StatusForbidden, "HTTPS request blocked: durable evidence persistence failed")
+				return
+			}
 			if !urlDec.Allowed {
-				p.logDecision("intercept_url", ir.Method, u.String(), reqID, urlDec)
 				blockreason.WriteJSONError(iw, urlDec.BlockInfo(reqID), http.StatusForbidden, "HTTPS intercepted request blocked by Watchman")
 				return
 			}
@@ -307,7 +316,11 @@ func (p *Proxy) handleForwardHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(fwdCtx)
 	res := p.Scanner.Scan(fwdCtx, targetURL)
 	d := p.applyAdapter(fwdCtx, decision.FromScannerResult(res, targetURL, TransportForward))
-	p.logDecision("forward_url", r.Method, targetURL, reqID, d)
+	if eErr := p.emitDecision(fwdCtx, "forward_url", r.Method, targetURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
+		evBlock := decision.Block(TransportForward, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "request blocked: durable evidence persistence failed")
+		return
+	}
 	if !d.Allowed {
 		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusForbidden, "request blocked by Watchman security policy")
 		return
@@ -332,7 +345,11 @@ func (p *Proxy) forwardHTTPRequest(
 ) {
 	reqID := r.Header.Get("X-Request-Id")
 	dec, forwardBody, err := p.InspectHTTPRequest(r.Context(), r, host, transportName)
-	p.logDecision("http_request", r.Method, targetURL.String(), reqID, dec)
+	if eErr := p.emitDecision(r.Context(), "http_request", r.Method, targetURL.String(), reqID, dec, evidenceOutcomeFor(dec, false)); eErr != nil && dec.Allowed {
+		evBlock := decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "request blocked: durable evidence persistence failed")
+		return
+	}
 	if err != nil || !dec.Allowed {
 		if dec.Allowed {
 			dec = decision.Block(transportName, "request_body", blockreason.BadRequest, "failed inspecting HTTP request")
@@ -381,6 +398,7 @@ func (p *Proxy) forwardHTTPRequest(
 	if err != nil {
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
+			_ = p.emitDecision(r.Context(), "http_dial_blocked", r.Method, targetURL.String(), reqID, decision.Block(transportName, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "dial blocked: "+string(dialBlock.Reason))
 			return
 		}
@@ -390,7 +408,11 @@ func (p *Proxy) forwardHTTPRequest(
 	defer resp.Body.Close()
 
 	respDec, outBody, outCT, rerr := p.InspectHTTPResponse(r.Context(), resp, host, maxRespBytes, transportName)
-	p.logDecision("http_response", r.Method, targetURL.String(), reqID, respDec)
+	if eErr := p.emitDecision(r.Context(), "http_response", r.Method, targetURL.String(), reqID, respDec, evidenceOutcomeFor(respDec, true)); eErr != nil && respDec.Allowed {
+		evBlock := decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "response blocked: durable evidence persistence failed")
+		return
+	}
 	if rerr != nil || !respDec.Allowed {
 		if respDec.Allowed {
 			respDec = decision.Block(transportName, "response", blockreason.ResponseIncomplete, "upstream response inspection failed")

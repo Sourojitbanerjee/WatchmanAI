@@ -14,10 +14,15 @@ cd "$repo_root"
 image="${WATCHMAN_IMAGE:-watchman:ci}"
 container="watchman-smoke-$$"
 tmp="$(mktemp -d)"
+chowned=0
 
 cleanup() {
 	docker rm -f "$container" >/dev/null 2>&1 || true
-	rm -rf "$tmp"
+	if [[ "$chowned" == "1" && "$(id -u)" != "0" ]]; then
+		sudo rm -rf "$tmp"
+	else
+		rm -rf "$tmp"
+	fi
 }
 trap cleanup EXIT
 
@@ -58,8 +63,9 @@ chown_tree() {
 		sudo chown -R "$@"
 	fi
 }
-chown_tree 65532:65532 "$tmp/evidence" "$tmp/queue" "$tmp/secrets"
 chmod 700 "$tmp/evidence" "$tmp/queue"
+chowned=1
+chown_tree 65532:65532 "$tmp/evidence" "$tmp/queue" "$tmp/secrets"
 
 docker run -d --name "$container" \
 	--user 65532:65532 \

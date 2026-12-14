@@ -1,0 +1,38 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Evidence and delivery-queue storage. A PersistentVolume is durable storage,
+# not immutable evidence storage: retention, snapshots, volume policies, and
+# off-cluster copies are operator responsibilities.
+#
+# Access mode ReadWriteOnce and one replica only: the flight recorder uses an
+# exclusive file lock and is designed for a single writer.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: watchman-evidence
+  namespace: watchman
+  labels:
+    app.kubernetes.io/name: watchman
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # storageClassName: <your-rwo-class>
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: watchman-queue
+  namespace: watchman
+  labels:
+    app.kubernetes.io/name: watchman
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # storageClassName: <your-rwo-class>
+  resources:
+    requests:
+      storage: 2Gi

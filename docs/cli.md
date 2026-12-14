@@ -29,6 +29,20 @@ watchman check --config watchman.yaml --json
 watchman check --config watchman.yaml --url https://pastebin.com/raw/abc
 ```
 
+### `watchman health`
+
+Offline liveness and readiness probe for containers. It never opens the flight
+recorder and never contacts remote sinks.
+
+```bash
+watchman health --liveness --config /etc/watchman/watchman.yaml
+watchman health --config /etc/watchman/watchman.yaml --json
+```
+
+Exit codes: `0` live/ready, `1` not ready, `2` configuration invalid. Readiness
+checks evidence storage writability and mode, signing-key loadability, and
+`fail_closed` remote-queue capacity. See `docs/operations.md`.
+
 ### `watchman test`
 
 Runs built-in deterministic offline security test vectors against your config (`dlp`, `blocklist`, `entropy`, `scheme`, `ssrf`, `response_injection`, `clean`):

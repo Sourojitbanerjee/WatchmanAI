@@ -1,0 +1,14 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: watchman
+  labels:
+    app.kubernetes.io/name: watchman
+    # "baseline" is required because the one-shot prepare-runtime init
+    # container runs as uid 0 with only CAP_CHOWN to fix volume ownership.
+    # The Watchman container itself satisfies the restricted profile.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -232,6 +232,18 @@ func Defaults() *Config {
 			FsyncPolicy:          EvidenceFsyncEveryEntry,
 			VerificationRequired: ptrBool(false),
 			FailPolicy:           EvidenceFailWarn,
+			Remote: RemoteEvidenceConfig{
+				DeliveryPolicy:        "best_effort",
+				MaxQueueDepth:         10000,
+				MaxAttempts:           8,
+				InitialBackoffMS:      250,
+				MaxBackoffMS:          30000,
+				RequestTimeoutSeconds: 10,
+				MaxRequestBytes:       1024 * 1024,
+				DrainTimeoutSeconds:   10,
+				PublishCheckpoints:    ptrBool(true),
+				CheckpointInterval:    1000,
+			},
 		},
 		Logging: LoggingConfig{
 			Format:         DefaultLogFormat,
@@ -245,6 +257,9 @@ func Defaults() *Config {
 				Network: "udp",
 				Tag:     DefaultSyslogTag,
 			},
+			QueueSize:  1024,
+			MaxRetries: 3,
+			MinLevel:   DefaultLogLevel,
 		},
 		HealthWatchdog: HealthWatchdog{
 			Enabled:         true,
@@ -740,6 +755,37 @@ func (c *Config) ApplyDefaults() {
 		}
 	}
 
+	if c.Evidence.Remote.DeliveryPolicy == "" && c.Evidence.Remote.Enabled {
+		c.Evidence.Remote.DeliveryPolicy = def.Evidence.Remote.DeliveryPolicy
+	}
+	if c.Evidence.Remote.MaxQueueDepth == 0 {
+		c.Evidence.Remote.MaxQueueDepth = def.Evidence.Remote.MaxQueueDepth
+	}
+	if c.Evidence.Remote.MaxAttempts == 0 {
+		c.Evidence.Remote.MaxAttempts = def.Evidence.Remote.MaxAttempts
+	}
+	if c.Evidence.Remote.InitialBackoffMS == 0 {
+		c.Evidence.Remote.InitialBackoffMS = def.Evidence.Remote.InitialBackoffMS
+	}
+	if c.Evidence.Remote.MaxBackoffMS == 0 {
+		c.Evidence.Remote.MaxBackoffMS = def.Evidence.Remote.MaxBackoffMS
+	}
+	if c.Evidence.Remote.RequestTimeoutSeconds == 0 {
+		c.Evidence.Remote.RequestTimeoutSeconds = def.Evidence.Remote.RequestTimeoutSeconds
+	}
+	if c.Evidence.Remote.MaxRequestBytes == 0 {
+		c.Evidence.Remote.MaxRequestBytes = def.Evidence.Remote.MaxRequestBytes
+	}
+	if c.Evidence.Remote.DrainTimeoutSeconds == 0 {
+		c.Evidence.Remote.DrainTimeoutSeconds = def.Evidence.Remote.DrainTimeoutSeconds
+	}
+	if c.Evidence.Remote.PublishCheckpoints == nil {
+		c.Evidence.Remote.PublishCheckpoints = ptrBool(true)
+	}
+	if c.Evidence.Remote.CheckpointInterval == 0 {
+		c.Evidence.Remote.CheckpointInterval = def.Evidence.Remote.CheckpointInterval
+	}
+
 	if c.Logging.Format == "" {
 		c.Logging.Format = def.Logging.Format
 	}
@@ -754,6 +800,24 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Emit.Syslog.Tag == "" {
 		c.Emit.Syslog.Tag = def.Emit.Syslog.Tag
+	}
+	if c.Emit.QueueSize == 0 {
+		c.Emit.QueueSize = def.Emit.QueueSize
+	}
+	if c.Emit.MaxRetries == 0 {
+		c.Emit.MaxRetries = def.Emit.MaxRetries
+	}
+	if c.Emit.MinLevel == "" {
+		c.Emit.MinLevel = def.Emit.MinLevel
+	}
+	if c.Emit.Splunk.Source == "" {
+		c.Emit.Splunk.Source = "watchman"
+	}
+	if c.Emit.Splunk.Sourcetype == "" {
+		c.Emit.Splunk.Sourcetype = "watchman:telemetry"
+	}
+	if c.Emit.Elastic.Index == "" {
+		c.Emit.Elastic.Index = "watchman-telemetry"
 	}
 	if c.HealthWatchdog.IntervalSeconds == 0 {
 		c.HealthWatchdog.IntervalSeconds = def.HealthWatchdog.IntervalSeconds

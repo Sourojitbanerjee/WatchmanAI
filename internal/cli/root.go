@@ -18,6 +18,7 @@ import (
 	cliruntime "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/runtime"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/scan"
 	clisigning "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/signing"
+	clitelemetry "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/telemetry"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 )
 
@@ -69,6 +70,7 @@ Quick start:
 		canary.Cmd(),
 		diag.CheckCmd(),
 		diag.TestCmd(),
+		diag.HealthCmd(),
 		evidence.Cmd(),
 		explainCmd(),
 		generate.Cmd(),
@@ -76,6 +78,7 @@ Quick start:
 		rules.Cmd(),
 		scan.Cmd(),
 		clisigning.Cmd(),
+		clitelemetry.Cmd(),
 		skillScanCmd(),
 		versionCmd(),
 	)

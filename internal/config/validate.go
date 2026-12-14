@@ -6,7 +6,6 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -679,22 +678,8 @@ func (c *Config) validateOperations(warnings *[]Warning) error {
 	if err := validateListenAddr(c.MetricsListen, "metrics_listen", false); err != nil {
 		return err
 	}
-	if c.Emit.Webhook.Enabled {
-		u, err := url.Parse(c.Emit.Webhook.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("emit.webhook.url %q must be a valid http or https URL", c.Emit.Webhook.URL)
-		}
-	}
-	if c.Emit.Syslog.Enabled {
-		if c.Emit.Syslog.Network != "udp" && c.Emit.Syslog.Network != "tcp" {
-			return fmt.Errorf("emit.syslog.network %q must be udp or tcp", c.Emit.Syslog.Network)
-		}
-		if err := validateListenAddr(c.Emit.Syslog.Address, "emit.syslog.address", true); err != nil {
-			return err
-		}
-	}
-	if c.Emit.OTLP.Enabled && strings.TrimSpace(c.Emit.OTLP.Endpoint) == "" {
-		return fmt.Errorf("emit.otlp.endpoint is required when emit.otlp.enabled is true")
+	if err := c.validateTelemetry(); err != nil {
+		return err
 	}
 	if c.HealthWatchdog.IntervalSeconds <= 0 {
 		return fmt.Errorf("health_watchdog.interval_seconds must be positive")
@@ -756,7 +741,7 @@ func (c *Config) validateEvidence(warnings *[]Warning) error {
 			return fmt.Errorf("evidence.trusted_public_keys[%d] must not be empty", i)
 		}
 	}
-	return nil
+	return c.validateRemoteEvidence(warnings)
 }
 
 func (c *Config) validateKillSwitchTokenSource() error {

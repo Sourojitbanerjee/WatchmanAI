@@ -1,0 +1,74 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Default-deny for the Watchman pod, with explicit allow rules.
+# Adjust labels and CIDRs to your cluster. Hostname-based egress (the remote
+# evidence sink and SIEM endpoints in the example config) needs CNI FQDN
+# support such as Cilium toFQDNs, or you must allow the resolved CIDRs below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchman
+  namespace: watchman
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: watchman
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Agents call the proxy. Label the agent namespace accordingly.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              watchman.io/agents: "true"
+      ports:
+        - protocol: TCP
+          port: 8888
+    # Optional: metrics scraping from a monitoring namespace. The endpoint
+    # still requires the bearer token from /run/secrets/metrics_token.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+  egress:
+    # DNS resolution. Assumes cluster DNS runs in kube-system (CoreDNS or
+    # NodeLocal DNSCache). Change the label if your resolver lives elsewhere;
+    # without this rule every hostname lookup fails closed.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Proxied egress. Watchman is an egress proxy: agents send destinations to
+    # this pod and the proxy connects upstream. Allow only HTTPS and exclude
+    # private, link-local, and shared address space; the SSRF guard plus the
+    # configured allowlist remain the per-destination control. Replace this
+    # rule with explicit destination CIDRs or CNI FQDN policies if your cluster
+    # supports them.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 0.0.0.0/8
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443
+    # IPv6 egress is intentionally absent: this is an IPv4-only allow rule, so
+    # default-deny blocks IPv6. Add an equivalent ::/0 rule with fe80::/10,
+    # fc00::/7, and ::1/128 excluded only if your upstreams need IPv6.

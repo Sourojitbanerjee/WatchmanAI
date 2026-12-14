@@ -17,6 +17,11 @@ coverage.html
 *.local.yaml
 .env
 .watchman/
+/watchman.yaml
+/secrets/
+/evidence/
+/queue/
+/dist/
 
 # OS / editor artifacts
 .DS_Store

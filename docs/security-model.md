@@ -1,8 +1,8 @@
-# Watchman Security Model (Phases 1–5)
+# Watchman Security Model (Phases 1–6)
 
 ## Current Scope & Honest Boundaries
 
-Watchman is built across six phases. **Phases 1–5 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, unified enforcement & process supervision layer, and verifiable signed evidence & flight-recorder infrastructure.**
+Watchman is built across six phases. **Phases 1–5 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, unified enforcement & process supervision layer, and verifiable signed evidence & flight-recorder infrastructure. Phase 6 adds remote evidence, telemetry, deployment, CI security, and release engineering.**
 
 ### Enforced Security Controls (Phases 1–2)
 
@@ -48,5 +48,16 @@ Watchman is built across six phases. **Phases 1–5 implement Watchman's strict 
    - **Tamper-Evident Local Flight Recorder (`internal/flightrecorder`)**: Append-only segmented JSONL (`segments/seg-000001.jsonl`) maintaining monotonic sequence numbers, hash chaining (`GenesisEntryHash` -> `prev_entry_hash` -> `entry_hash` + `prev_receipt_hash` -> `receipt_hash`), signature references, retention manifests (`manifest.json`), and optional signed checkpoints (`checkpoints.jsonl`). Protected with strict `0700`/`0600` POSIX modes on Unix, `securefile` symlink/device rejection, OS `flock` + in-process mutex serialization, and strict corruption detection (refusing silent auto-repair). Configurable `fsync_policy` (`every_entry`, `checkpoint`, `none`) and explicit runtime `fail_policy` (`fail_closed` blocks runtime actions with `evidence_failure`; `warn` logs `evidence_persist_error` while keeping security enforcement blocks authoritative).
    - **Offline Independent Verification & Export (`internal/evidence`)**: Works offline with no Watchman daemon via `watchman evidence verify` and `watchman evidence export`. Classifies evidence strictly as `VALID`, `INVALID`, `INCOMPLETE`, `UNTRUSTED`, or `UNSUPPORTED`, explicitly separating hash-chain integrity (`ChainIntact`) from cryptographic authenticity (`AuthenticityVerified`), and preserves raw secret redaction across `json` and `jsonl` reports.
 
-### Explicitly Deferred to Phase 6
-- Production deployment manifests, external metrics/SIEM sinks, fuzz-CI matrices, and release signing automation (**Phase 6**)
+8. **Phase 6 Integration & Supply Chain**:
+   - **Remote Evidence (`internal/evidence/remote`)**: Per-sink persistent queues (`0700`/`0600`), idempotency keys, bounded retries with jitter, ack validation (2xx alone is not proof), SSRF-safe TLS delivery, and a final bounded drain at shutdown. `fail_closed` blocks protected operations when delivery fails, except KILL_SWITCH and CONTAIN, which keep emergency precedence. Remote records cannot upgrade a local INVALID chain, and remote verification never writes local state.
+   - **Telemetry (`internal/telemetry`)**: Prometheus text metrics behind an optional bearer token, rejected non-loopback binding without a token, 512-series-per-metric cap with an `other` overflow, fixed label vocabularies, redaction before export, bounded in-memory exporter queues with counted drops, and independent shutdown of metrics and exporters.
+   - **Deployment**: Distroless non-root image (uid 65532, read-only rootfs, dropped capabilities), Compose limits, Kubernetes single-replica Deployment, default-deny NetworkPolicy, ClusterIP-only service, and secret copies at `0600`.
+   - **CI and release**: SHA-pinned Actions, least-privilege permissions, scheduled fuzzing, govulncheck, gitleaks, reproducible builds, CycloneDX SBOMs, GitHub artifact attestations, keyless cosign bundles, and `scripts/verify-release.sh` with fail-closed strict mode.
+
+### Honest limits
+
+Signing and provenance prove which workflow built which commit and artifact; they
+do not prove the source is safe. A checksum proves integrity, not origin. Remote
+retention and immutability are receiver responsibilities. See
+`docs/threat-model.md`, `docs/known-limitations.md`, and
+`docs/production-readiness.md`.

@@ -73,9 +73,9 @@ type WarnMatch struct {
 
 // CheckStage records a stage name, status, and reason for `watchman explain`.
 type CheckStage struct {
-	Stage   string `json:"stage"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
+	Stage  string `json:"stage"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Result is the deterministic outcome of scanning a URL.

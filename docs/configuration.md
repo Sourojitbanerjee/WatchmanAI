@@ -47,7 +47,7 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 
 ## Phase 4 Enforcement, Containment, Approval & Supervision Fields
 
-- **`kill_switch`**: `enabled`, `listen` (admin API bind address, requires bearer token), `sentinel_file`, `api_token`, `api_token_file`, `message`, `health_exempt`, `metrics_exempt`, `api_exempt`, `close_existing` (default `true` — tears down tracked open connections on activation), `allowlist_cidrs`.
+- **`kill_switch`**: `enabled`, `listen` (admin API bind address, requires bearer token), `sentinel_file`, `api_token`, `api_token_file`, `message`, `health_exempt`, `metrics_exempt`, `api_exempt`, `close_existing` (default `true` — tears down tracked open connections on activation), `allowlist_cidrs`. **`enabled: true` is an active global deny-all switch at startup**, not just an API enable flag. Set it to `false` for normal operation and activate the switch through the authenticated API or a sentinel file.
 - **`containment`**: `enabled`, `default_duration_seconds` (default `600`), `max_duration_seconds` (default `86400`), `max_contained` (default `1000`, fails closed when saturated without evicting active containment), `block_all_on_hard` (default `true`), `prohibited_actions` (optional action/transport overrides for `soft` tier).
 - **`approvals`**: `enabled`, `ttl_seconds` (default `300`, max `86400`), `max_pending` (default `256`), `state_file` (optional `0600` atomic JSON store), `require_policy_match` (default `true`), `allow_interactive_tty` (default `false`).
 - **`adaptive_enforcement` & `airlock`**: Automatic escalation thresholds and `on_elevated` / `on_high` / `on_critical` airlock tier mapping (`none`, `soft`, `hard`) with `soft_minutes`, `hard_minutes`, `drain_minutes` timers.
@@ -57,6 +57,11 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 
 - **`evidence`**: Canonical Phase 5 configuration (`enabled` defaulting `true` with no silent auto-directory creation when `storage_path` is empty, `storage_path`, `signing_key_path`, `public_key_path`, `trusted_public_keys`, `recording_policy`: `all` | `blocks_only` | `security_events` | `none`, `retention_days` default `30`, `maximum_storage_bytes` default `100 MiB`, `fsync_policy`: `every_entry` | `checkpoint` | `none`, `export_directory`, `verification_required`, and `fail_policy`: `warn` | `fail_closed`).
 - **`flight_recorder`**: Retained for backward compatibility (`enabled`, `dir`, `signing_key_path`, `require_receipts`, `checkpoint_interval` default `1000`, `redact` default `true`, `sign_checkpoints` default `true`, `max_entries_per_file` default `10000`). `Config.EffectiveEvidence()` reconciles `evidence` and `flight_recorder` cleanly and rejects conflicting definitions across both blocks at validation time.
+
+## Phase 6 Remote Evidence Delivery Fields
+
+- **`evidence.remote`**: Authenticated forwarding of recorded entries to independent destinations. Fields: `enabled` (default `false`), `delivery_policy` (`best_effort` | `fail_closed`, default `best_effort`), `queue_dir` (required when enabled), `max_queue_depth` (default `10000`), `max_attempts` (default `8`), `initial_backoff_ms` (default `250`), `max_backoff_ms` (default `30000`), `request_timeout_seconds` (default `10`), `max_request_bytes` (default `1048576`), `drain_timeout_seconds` (default `10`), `publish_checkpoints` (default `true`), `checkpoint_interval` (default `1000`), `allow_private_networks` (default `false`), `allow_insecure_http` (default `false`), `ca_file`, and `sinks[]`.
+- **`evidence.remote.sinks[]`**: `name`, `type` (`https` | `webhook` | `object_store`), `url`, `token_file`, `aws_credentials_file`, `require_ack`. Every sink must use `token_file` or `aws_credentials_file`; plain HTTP and embedded URL credentials are rejected unless `allow_insecure_http` is explicitly enabled. See [remote-evidence.md](remote-evidence.md).
 
 ## Path Resolution, Runtime Credentials & Policy Hashing
 

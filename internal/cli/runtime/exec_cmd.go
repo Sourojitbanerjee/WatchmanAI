@@ -76,7 +76,7 @@ func ExecCmd() *cobra.Command {
 				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 			}
 
-			al, err := audit.New(audit.Options{Format: cfg.Logging.Format, Stream: cmd.ErrOrStderr(), IncludeBlocked: true})
+			al, err := audit.New(audit.Options{Format: cfg.Logging.Format, Stream: cmd.ErrOrStderr(), IncludeBlocked: true, Level: cfg.Logging.Level})
 			if err != nil {
 				return err
 			}

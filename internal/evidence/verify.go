@@ -274,7 +274,7 @@ func verifyStandaloneReceipt(res *Result, loc string, raw []byte, opts VerifyOpt
 	sigStatus := verifyReceiptTrust(res, &ev, loc, 0, 1, opts)
 	res.TotalEvents++
 	switch sigStatus {
-case StatusValid:
+	case StatusValid:
 		res.VerifiedEvents++
 	case StatusInvalid, StatusUnsupported:
 		res.InvalidEvents++

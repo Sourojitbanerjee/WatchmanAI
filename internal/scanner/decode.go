@@ -42,14 +42,14 @@ const (
 )
 
 const (
-	maxDecodeCandidates        = 4096
-	maxDecodeTotalBytes        = 8 * 1024 * 1024
-	maxDecodeRounds            = 16
-	maxHTMLEntityDecodePasses  = 16
-	maxReassembledTokenLen     = 4096
-	minSegmentDecodeLen        = 10
-	minDecimalCodeRun          = 6
-	defaultKeywordWindowBytes  = 512
+	maxDecodeCandidates       = 4096
+	maxDecodeTotalBytes       = 8 * 1024 * 1024
+	maxDecodeRounds           = 16
+	maxHTMLEntityDecodePasses = 16
+	maxReassembledTokenLen    = 4096
+	minSegmentDecodeLen       = 10
+	minDecimalCodeRun         = 6
+	defaultKeywordWindowBytes = 512
 )
 
 type decodedResult struct {

@@ -1,12 +1,12 @@
 module github.com/Sourojitbanerjee/WatchmanAI
 
-go 1.26
+go 1.26.0
 
 require (
 	github.com/gobwas/ws v1.5.0
 	github.com/spf13/cobra v1.10.2
-	golang.org/x/net v0.50.0
-	golang.org/x/text v0.34.0
+	golang.org/x/net v0.64.0
+	golang.org/x/text v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

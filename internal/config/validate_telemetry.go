@@ -1,0 +1,108 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+)
+
+func (c *Config) validateTelemetry() error {
+	if c.Emit.QueueSize < 1 || c.Emit.QueueSize > 100_000 {
+		return fmt.Errorf("emit.queue_size (%d) must be in 1..100000", c.Emit.QueueSize)
+	}
+	if c.Emit.MaxRetries < 0 || c.Emit.MaxRetries > 10 {
+		return fmt.Errorf("emit.max_retries (%d) must be in 0..10", c.Emit.MaxRetries)
+	}
+	switch c.Emit.MinLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("emit.min_level %q must be debug, info, warn, or error", c.Emit.MinLevel)
+	}
+
+	if c.Emit.Webhook.Enabled {
+		if err := validateEmitterURL(c.Emit.Webhook.URL, "emit.webhook.url", false); err != nil {
+			return err
+		}
+	}
+	if c.Emit.Splunk.Enabled {
+		if err := validateEmitterURL(c.Emit.Splunk.URL, "emit.splunk.url", false); err != nil {
+			return err
+		}
+		if strings.TrimSpace(c.Emit.Splunk.TokenFile) == "" {
+			return fmt.Errorf("emit.splunk.token_file is required when emit.splunk.enabled is true")
+		}
+	}
+	if c.Emit.Elastic.Enabled {
+		if err := validateEmitterURL(c.Emit.Elastic.URL, "emit.elastic.url", true); err != nil {
+			return err
+		}
+	}
+	if c.Emit.Syslog.Enabled {
+		network := strings.ToLower(strings.TrimSpace(c.Emit.Syslog.Network))
+		if network != "udp" && network != "tcp" && network != "tls" {
+			return fmt.Errorf("emit.syslog.network %q must be udp, tcp, or tls", c.Emit.Syslog.Network)
+		}
+		if err := validateListenAddr(c.Emit.Syslog.Address, "emit.syslog.address", true); err != nil {
+			return err
+		}
+	}
+	if c.Emit.OTLP.Enabled {
+		return fmt.Errorf("emit.otlp is not implemented; use emit.webhook, emit.syslog, emit.splunk, or emit.elastic")
+	}
+
+	if strings.TrimSpace(c.MetricsListen) == "" {
+		if strings.TrimSpace(c.MetricsTokenFile) != "" {
+			return fmt.Errorf("metrics_token_file requires metrics_listen")
+		}
+		return nil
+	}
+	host, _, err := net.SplitHostPort(c.MetricsListen)
+	if err != nil {
+		return fmt.Errorf("metrics_listen %q must be host:port", c.MetricsListen)
+	}
+	if isLoopbackHost(host) {
+		return nil
+	}
+	if strings.TrimSpace(c.MetricsTokenFile) == "" {
+		return fmt.Errorf("metrics_listen %q is not loopback and requires metrics_token_file", c.MetricsListen)
+	}
+	if !c.MetricsAllowRemote {
+		return fmt.Errorf("metrics_listen %q requires metrics_allow_remote: true for non-loopback binding", c.MetricsListen)
+	}
+	return nil
+}
+
+func validateEmitterURL(raw, field string, allowHTTP bool) error {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("%s %q must be a valid URL", field, raw)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("%s must not embed credentials", field)
+	}
+	switch parsed.Scheme {
+	case "https":
+		return nil
+	case "http":
+		// Insecure transport is permitted only for loopback test receivers.
+		if allowHTTP && isLoopbackHost(parsed.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("%s must use https (plain http is allowed only for loopback receivers with an explicit local deployment)", field)
+	default:
+		return fmt.Errorf("%s scheme %q is not supported", field, parsed.Scheme)
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.Trim(host, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}

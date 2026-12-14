@@ -128,7 +128,7 @@ func TestValidatorsDecoyAndPositiveCases(t *testing.T) {
 	if !validateWIF(wif) {
 		t.Fatalf("expected valid WIF %s", wif)
 	}
-	if validateWIF("K"+strings.Repeat("1", 51)) {
+	if validateWIF("K" + strings.Repeat("1", 51)) {
 		t.Fatal("bad checksum WIF passed")
 	}
 

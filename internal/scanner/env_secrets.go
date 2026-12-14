@@ -21,19 +21,19 @@ import (
 )
 
 const (
-	envLeakMinEntropy        = 3.0
-	minOpaqueTokenLen        = 16
-	maxSecretsFileLineLen    = 4096
-	maxSecretsFileEntries    = 10000
-	minWindowsDriveParts     = 2
-	minWindowsUNCParts       = 4
-	windowsPathRejectChars   = `<>:"/|?*%&#;+=`
+	envLeakMinEntropy      = 3.0
+	minOpaqueTokenLen      = 16
+	maxSecretsFileLineLen  = 4096
+	maxSecretsFileEntries  = 10000
+	minWindowsDriveParts   = 2
+	minWindowsUNCParts     = 4
+	windowsPathRejectChars = `<>:"/|?*%&#;+=`
 )
 
 var nonSecretEnvNames = map[string]struct{}{
 	"PWD": {}, "OLDPWD": {}, "HOME": {}, "PATH": {},
 	"TMPDIR": {}, "TEMP": {}, "TMP": {},
-	"_": {},
+	"_":    {},
 	"USER": {}, "LOGNAME": {}, "USERNAME": {}, "HOSTNAME": {}, "HOST": {},
 	"SHELL": {}, "SHLVL": {}, "TERM": {}, "TERM_PROGRAM": {},
 	"COLORTERM": {}, "COLORFGBG": {},
@@ -217,8 +217,8 @@ func LoadSecretsFile(path string, minLen int) ([]string, error) {
 }
 
 type compiledKnownSecret struct {
-	label     string
-	digest    string
+	label      string
+	digest     string
 	normalized string
 	canonical  string
 	b64Std     string

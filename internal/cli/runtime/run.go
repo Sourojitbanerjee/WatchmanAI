@@ -335,6 +335,7 @@ func buildAuditLogger(cfg *config.Config, formatOverride, fileOverride string, c
 		FilePath:       filePath,
 		IncludeAllowed: cfg.Logging.IncludeAllowed,
 		IncludeBlocked: cfg.Logging.IncludeBlocked,
+		Level:          cfg.Logging.Level,
 	}
 	if filePath == "" && (outMode == "" || outMode == "stdout" || outMode == "stderr") {
 		opts.Stream = cmd.ErrOrStderr()

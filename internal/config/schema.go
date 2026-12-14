@@ -180,6 +180,8 @@ type Config struct {
 	Evidence            EvidenceConfig      `yaml:"evidence" json:"evidence"`
 	Logging             LoggingConfig       `yaml:"logging" json:"-"`
 	MetricsListen       string              `yaml:"metrics_listen" json:"-"`
+	MetricsTokenFile    string              `yaml:"metrics_token_file" json:"-"`
+	MetricsAllowRemote  bool                `yaml:"metrics_allow_remote" json:"metrics_allow_remote"`
 	Emit                EmitConfig          `yaml:"emit" json:"-"`
 	HealthWatchdog      HealthWatchdog      `yaml:"health_watchdog" json:"-"`
 
@@ -624,18 +626,50 @@ type FlightRecorder struct {
 // EvidenceConfig configures Watchman's Phase 5 verifiable receipt generation,
 // durable hash-chained flight recorder storage, retention, fsync, and export.
 type EvidenceConfig struct {
-	Enabled              *bool    `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-	StoragePath          string   `yaml:"storage_path,omitempty" json:"-"`
-	SigningKeyPath       string   `yaml:"signing_key_path,omitempty" json:"-"`
-	PublicKeyPath        string   `yaml:"public_key_path,omitempty" json:"-"`
-	TrustedPublicKeys    []string `yaml:"trusted_public_keys,omitempty" json:"-"`
-	RecordingPolicy      string   `yaml:"recording_policy,omitempty" json:"recording_policy,omitempty"`
-	RetentionDays        int      `yaml:"retention_days,omitempty" json:"retention_days,omitempty"`
-	MaxStorageBytes      int64    `yaml:"maximum_storage_bytes,omitempty" json:"maximum_storage_bytes,omitempty"`
-	FsyncPolicy          string   `yaml:"fsync_policy,omitempty" json:"fsync_policy,omitempty"`
-	ExportDirectory      string   `yaml:"export_directory,omitempty" json:"-"`
-	VerificationRequired *bool    `yaml:"verification_required,omitempty" json:"verification_required,omitempty"`
-	FailPolicy           string   `yaml:"fail_policy,omitempty" json:"fail_policy,omitempty"`
+	Enabled              *bool                `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	StoragePath          string               `yaml:"storage_path,omitempty" json:"-"`
+	SigningKeyPath       string               `yaml:"signing_key_path,omitempty" json:"-"`
+	PublicKeyPath        string               `yaml:"public_key_path,omitempty" json:"-"`
+	TrustedPublicKeys    []string             `yaml:"trusted_public_keys,omitempty" json:"-"`
+	RecordingPolicy      string               `yaml:"recording_policy,omitempty" json:"recording_policy,omitempty"`
+	RetentionDays        int                  `yaml:"retention_days,omitempty" json:"retention_days,omitempty"`
+	MaxStorageBytes      int64                `yaml:"maximum_storage_bytes,omitempty" json:"maximum_storage_bytes,omitempty"`
+	FsyncPolicy          string               `yaml:"fsync_policy,omitempty" json:"fsync_policy,omitempty"`
+	ExportDirectory      string               `yaml:"export_directory,omitempty" json:"-"`
+	VerificationRequired *bool                `yaml:"verification_required,omitempty" json:"verification_required,omitempty"`
+	FailPolicy           string               `yaml:"fail_policy,omitempty" json:"fail_policy,omitempty"`
+	Remote               RemoteEvidenceConfig `yaml:"remote,omitempty" json:"remote,omitempty"`
+}
+
+// RemoteEvidenceConfig configures authenticated forwarding of recorded evidence
+// to independent remote destinations.
+type RemoteEvidenceConfig struct {
+	Enabled               bool               `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	DeliveryPolicy        string             `yaml:"delivery_policy,omitempty" json:"delivery_policy,omitempty"`
+	QueueDir              string             `yaml:"queue_dir,omitempty" json:"-"`
+	MaxQueueDepth         int                `yaml:"max_queue_depth,omitempty" json:"max_queue_depth,omitempty"`
+	MaxAttempts           int                `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	InitialBackoffMS      int                `yaml:"initial_backoff_ms,omitempty" json:"initial_backoff_ms,omitempty"`
+	MaxBackoffMS          int                `yaml:"max_backoff_ms,omitempty" json:"max_backoff_ms,omitempty"`
+	RequestTimeoutSeconds int                `yaml:"request_timeout_seconds,omitempty" json:"request_timeout_seconds,omitempty"`
+	MaxRequestBytes       int64              `yaml:"max_request_bytes,omitempty" json:"max_request_bytes,omitempty"`
+	DrainTimeoutSeconds   int                `yaml:"drain_timeout_seconds,omitempty" json:"drain_timeout_seconds,omitempty"`
+	PublishCheckpoints    *bool              `yaml:"publish_checkpoints,omitempty" json:"publish_checkpoints,omitempty"`
+	CheckpointInterval    int                `yaml:"checkpoint_interval,omitempty" json:"checkpoint_interval,omitempty"`
+	AllowPrivateNetworks  bool               `yaml:"allow_private_networks,omitempty" json:"allow_private_networks,omitempty"`
+	AllowInsecureHTTP     bool               `yaml:"allow_insecure_http,omitempty" json:"allow_insecure_http,omitempty"`
+	CAFile                string             `yaml:"ca_file,omitempty" json:"-"`
+	Sinks                 []RemoteSinkConfig `yaml:"sinks,omitempty" json:"sinks,omitempty"`
+}
+
+// RemoteSinkConfig configures one remote evidence destination.
+type RemoteSinkConfig struct {
+	Name               string `yaml:"name" json:"name"`
+	Type               string `yaml:"type" json:"type"`
+	URL                string `yaml:"url" json:"url"`
+	TokenFile          string `yaml:"token_file,omitempty" json:"-"`
+	AWSCredentialsFile string `yaml:"aws_credentials_file,omitempty" json:"-"`
+	RequireAck         *bool  `yaml:"require_ack,omitempty" json:"require_ack,omitempty"`
 }
 
 // EffectiveEvidencePolicy represents the unified resolved evidence configuration
@@ -669,28 +703,57 @@ type LoggingConfig struct {
 	IncludeBlocked bool   `yaml:"include_blocked"`
 }
 
-// EmitConfig configures asynchronous audit event sinks.
+// EmitConfig configures asynchronous telemetry and audit event exporters.
 type EmitConfig struct {
-	Webhook WebhookConfig `yaml:"webhook"`
-	Syslog  SyslogConfig  `yaml:"syslog"`
-	OTLP    OTLPConfig    `yaml:"otlp"`
+	Webhook    WebhookConfig `yaml:"webhook"`
+	Syslog     SyslogConfig  `yaml:"syslog"`
+	Splunk     SplunkConfig  `yaml:"splunk"`
+	Elastic    ElasticConfig `yaml:"elastic"`
+	OTLP       OTLPConfig    `yaml:"otlp"`
+	QueueSize  int           `yaml:"queue_size"`
+	MaxRetries int           `yaml:"max_retries"`
+	MinLevel   string        `yaml:"min_level"`
 }
 
-// WebhookConfig configures HTTP webhook event emission.
+// WebhookConfig configures generic authenticated HTTPS webhook emission.
 type WebhookConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	URL     string `yaml:"url"`
+	Enabled   bool   `yaml:"enabled"`
+	URL       string `yaml:"url"`
+	TokenFile string `yaml:"token_file,omitempty"`
+	CAFile    string `yaml:"ca_file,omitempty"`
 }
 
-// SyslogConfig configures syslog event emission.
+// SyslogConfig configures RFC 5424 syslog event emission.
 type SyslogConfig struct {
 	Enabled bool   `yaml:"enabled"`
 	Network string `yaml:"network"`
 	Address string `yaml:"address"`
 	Tag     string `yaml:"tag"`
+	TLS     bool   `yaml:"tls"`
+	CAFile  string `yaml:"ca_file,omitempty"`
 }
 
-// OTLPConfig configures OpenTelemetry log/event export.
+// SplunkConfig configures Splunk HTTP Event Collector emission.
+type SplunkConfig struct {
+	Enabled    bool   `yaml:"enabled"`
+	URL        string `yaml:"url"`
+	TokenFile  string `yaml:"token_file,omitempty"`
+	Index      string `yaml:"index,omitempty"`
+	Source     string `yaml:"source,omitempty"`
+	Sourcetype string `yaml:"sourcetype,omitempty"`
+	CAFile     string `yaml:"ca_file,omitempty"`
+}
+
+// ElasticConfig configures Elastic-compatible bulk ingestion emission.
+type ElasticConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	URL       string `yaml:"url"`
+	TokenFile string `yaml:"token_file,omitempty"`
+	Index     string `yaml:"index,omitempty"`
+	CAFile    string `yaml:"ca_file,omitempty"`
+}
+
+// OTLPConfig is reserved for OpenTelemetry export and is not implemented.
 type OTLPConfig struct {
 	Enabled  bool   `yaml:"enabled"`
 	Endpoint string `yaml:"endpoint"`

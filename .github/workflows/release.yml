@@ -1,0 +1,227 @@
+name: Release build
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build (for example v1.2.3)"
+        required: true
+      create_draft_release:
+        description: "Create a DRAFT GitHub release from the artifacts (never publishes)"
+        type: boolean
+        default: false
+
+# No write permissions at workflow level. Only the gated draft-release job
+# receives contents: write; signing jobs receive id-token/attestations only.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.26.12"
+
+jobs:
+  source:
+    name: Validate source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Validate tag and revision
+        id: meta
+        run: |
+          set -euo pipefail
+          ref="${{ inputs.tag || github.ref_name }}"
+          if ! printf '%s' "$ref" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag '$ref' is not a semver release tag"
+            exit 1
+          fi
+          git fetch --tags --force
+          tag_commit="$(git rev-list -n1 "refs/tags/$ref")"
+          head_commit="$(git rev-parse HEAD)"
+          if [ "$tag_commit" != "$head_commit" ]; then
+            echo "::error::checked out commit does not match tag $ref"
+            exit 1
+          fi
+          echo "version=${ref#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$head_commit" >> "$GITHUB_OUTPUT"
+      - name: Toolchain consistency
+        run: ./scripts/check-toolchain-consistency.sh
+      - name: Required checks
+        run: |
+          make tidy-check
+          make source-header-check
+          make fmt-check
+          make vet
+          go test -count=1 ./...
+          go test -race -count=1 ./...
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Reproducibility check
+        run: ./scripts/check-reproducibility.sh
+
+  build:
+    name: Build and attest binaries
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Build release artifacts
+        run: |
+          set -euo pipefail
+          epoch="$(git show -s --format=%ct "$RELEASE_COMMIT")"
+          SOURCE_DATE_EPOCH="$epoch" DIST_DIR=dist ./scripts/release-build.sh
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # actions/attest-build-provenance v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.cdx.json
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # sigstore/cosign-installer v4.1.4
+      - name: Keyless sign checksums
+        run: |
+          set -euo pipefail
+          checksums="dist/watchman_${VERSION}_checksums.txt"
+          cosign sign-blob --yes --bundle "${checksums}.bundle" "$checksums"
+      - name: Verify signatures and attestations
+        run: |
+          set -euo pipefail
+          ./scripts/verify-release.sh \
+            --dir dist \
+            --version "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --commit "$RELEASE_COMMIT" \
+            --strict
+      - name: Upload release bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # actions/upload-artifact v7.0.2
+        with:
+          name: release-bundle
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  container:
+    name: Build and attest container image
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # docker/setup-qemu-action v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # docker/setup-buildx-action v4.4.1
+      - name: Build multi-architecture OCI archive (no registry push)
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --build-arg VERSION="$VERSION" \
+            --build-arg GIT_COMMIT="$RELEASE_COMMIT" \
+            --build-arg BUILD_DATE="$(git show -s --format=%cI "$RELEASE_COMMIT")" \
+            --output "type=oci,dest=dist/watchman_${VERSION}_container_multiarch.oci.tar" \
+            -t "watchman:${VERSION}" .
+      - name: Container SBOM
+        run: |
+          set -euo pipefail
+          go run github.com/anchore/syft/cmd/syft@v1.57.0 \
+            scan "oci-archive:dist/watchman_${VERSION}_container_multiarch.oci.tar" \
+            -o "cyclonedx-json=dist/watchman_${VERSION}_container.cdx.json"
+      - name: Container digests
+        run: |
+          set -euo pipefail
+          ( cd dist && sha256sum "watchman_${VERSION}_container_multiarch.oci.tar" > "watchman_${VERSION}_container-digests.txt" )
+      - name: Container provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # actions/attest-build-provenance v4.2.2
+        with:
+          subject-path: |
+            dist/watchman_*_container_multiarch.oci.tar
+            dist/watchman_*_container.cdx.json
+            dist/watchman_*_container-digests.txt
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # sigstore/cosign-installer v4.1.4
+      - name: Keyless sign container digests
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle "dist/watchman_${VERSION}_container-digests.txt.bundle" \
+            "dist/watchman_${VERSION}_container-digests.txt"
+      - name: Upload container bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # actions/upload-artifact v7.0.2
+        with:
+          name: container-bundle
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: Create draft release (manual only)
+    needs: [source, build]
+    # Never runs for a tag push. Requires an explicit workflow_dispatch opt-in.
+    if: github.event_name == 'workflow_dispatch' && inputs.create_draft_release == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # actions/download-artifact v8.0.2
+        with:
+          name: release-bundle
+          path: dist
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "v${{ needs.source.outputs.version }}" dist/* \
+            --draft \
+            --title "Watchman ${{ needs.source.outputs.version }}" \
+            --generate-notes \
+            --repo "$GITHUB_REPOSITORY"

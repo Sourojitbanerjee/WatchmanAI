@@ -1,0 +1,78 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runtime configuration. Secrets are mounted by the pod at /run/secrets as
+# regular files owned by uid 65532 with mode 0600.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: watchman-config
+  namespace: watchman
+  labels:
+    app.kubernetes.io/name: watchman
+data:
+  watchman.yaml: |
+    version: 1
+    mode: balanced
+    enforce: true
+
+    fetch_proxy:
+      listen: 0.0.0.0:8888
+
+    kill_switch:
+      # false starts in normal operation. Set true only to start in emergency
+      # deny-all mode; activate/deactivate later through the authenticated API.
+      enabled: false
+      listen: 0.0.0.0:8081
+      api_token_file: /run/secrets/admin_token
+
+    logging:
+      format: json
+      output: stderr
+      level: info
+      include_allowed: true
+      include_blocked: true
+
+    evidence:
+      enabled: true
+      storage_path: /var/lib/watchman/evidence
+      signing_key_path: /run/secrets/signing_key
+      # Block protected operations when evidence cannot be persisted.
+      # KILL_SWITCH and CONTAIN are never blocked by this policy.
+      fail_policy: fail_closed
+      verification_required: false
+      retention_days: 30
+      maximum_storage_bytes: 5368709120
+      fsync_policy: every_entry
+      remote:
+        enabled: true
+        queue_dir: /var/lib/watchman/queue
+        delivery_policy: best_effort
+        max_queue_depth: 10000
+        max_attempts: 8
+        initial_backoff_ms: 250
+        max_backoff_ms: 30000
+        request_timeout_seconds: 10
+        max_request_bytes: 1048576
+        drain_timeout_seconds: 10
+        publish_checkpoints: true
+        checkpoint_interval: 1000
+        sinks:
+          - name: primary
+            type: https
+            url: https://evidence.example.invalid/v1/records
+            token_file: /run/secrets/remote_token
+            require_ack: true
+
+    metrics_listen: 0.0.0.0:9090
+    metrics_token_file: /run/secrets/metrics_token
+    metrics_allow_remote: true
+
+    emit:
+      queue_size: 1024
+      max_retries: 3
+      min_level: info
+      webhook:
+        enabled: false
+        url: https://siem.example.invalid/ingest/watchman
+        token_file: /run/secrets/siem_token

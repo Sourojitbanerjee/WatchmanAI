@@ -384,8 +384,8 @@ func matchingNormalize(s string, recompose bool) string {
 	return normalizeSegmented(s, &segmentTablesOnce().matching[0], decomposedMatchingFull)
 }
 
-func recomposedMatchingFull(s string) string  { return matchingNormalizeFull(s, true) }
-func decomposedMatchingFull(s string) string  { return matchingNormalizeFull(s, false) }
+func recomposedMatchingFull(s string) string { return matchingNormalizeFull(s, true) }
+func decomposedMatchingFull(s string) string { return matchingNormalizeFull(s, false) }
 func matchingNormalizeFull(s string, recompose bool) string {
 	s = StripZeroWidth(s)
 	folded := norm.NFKC.String(s)

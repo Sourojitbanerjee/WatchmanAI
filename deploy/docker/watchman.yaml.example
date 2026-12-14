@@ -1,0 +1,99 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example production configuration for the container image.
+# Copy this file to ./watchman.yaml and mount it read-only at
+# /etc/watchman/watchman.yaml. Replace every placeholder.
+# The file must not be writable by group or other (chmod 0644 is fine,
+# 0664/0666 is rejected by the runtime config loader).
+
+version: 1
+mode: balanced
+enforce: true
+
+fetch_proxy:
+  # Bind inside the container. Publish only where agents run.
+  listen: 0.0.0.0:8888
+
+kill_switch:
+  # false starts in normal operation. Set true only to start in emergency
+  # deny-all mode; activate/deactivate later through the authenticated API.
+  enabled: false
+  # Authenticated admin API. Keep this port private (loopback publish or
+  # NetworkPolicy) and mount the token from a secret file.
+  listen: 0.0.0.0:8081
+  api_token_file: /run/secrets/watchman_admin_token
+
+logging:
+  format: json
+  output: stderr
+  level: info
+  include_allowed: true
+  include_blocked: true
+
+evidence:
+  enabled: true
+  # Persistent volume owned by uid/gid 65532, mode 0700.
+  storage_path: /var/lib/watchman/evidence
+  # Ed25519 receipt signing key, mounted read-only from a secret file.
+  signing_key_path: /run/secrets/watchman_signing_key
+  # fail_closed blocks protected operations when evidence cannot be persisted.
+  # Emergency KILL_SWITCH and CONTAIN are never blocked. Use fail_closed in
+  # production; the example keeps warn so a fresh deployment can start.
+  fail_policy: warn
+  verification_required: false
+  retention_days: 30
+  maximum_storage_bytes: 5368709120
+  fsync_policy: every_entry
+  remote:
+    enabled: true
+    # Separate persistent volume for the delivery queue (uid/gid 65532, 0700).
+    queue_dir: /var/lib/watchman/queue
+    delivery_policy: best_effort
+    max_queue_depth: 10000
+    max_attempts: 8
+    initial_backoff_ms: 250
+    max_backoff_ms: 30000
+    request_timeout_seconds: 10
+    max_request_bytes: 1048576
+    drain_timeout_seconds: 10
+    publish_checkpoints: true
+    checkpoint_interval: 1000
+    sinks:
+      - name: primary
+        type: https
+        url: https://evidence.example.invalid/v1/records
+        token_file: /run/secrets/watchman_remote_token
+        require_ack: true
+
+# Metrics are disabled unless a listener is set. When bound off loopback the
+# endpoint requires bearer authentication (metrics_token_file) and explicit
+# opt-in (metrics_allow_remote). Never expose this port without protection.
+metrics_listen: 0.0.0.0:9090
+metrics_token_file: /run/secrets/watchman_metrics_token
+metrics_allow_remote: true
+
+# Optional SIEM exporters. Leave disabled until an endpoint exists.
+emit:
+  queue_size: 1024
+  max_retries: 3
+  min_level: info
+  webhook:
+    enabled: false
+    url: https://siem.example.invalid/ingest/watchman
+    token_file: /run/secrets/watchman_siem_token
+  syslog:
+    enabled: false
+    network: tls
+    address: syslog.example.invalid:6514
+    tag: watchman
+  splunk:
+    enabled: false
+    url: https://splunk.example.invalid:8088/services/collector/event
+    token_file: /run/secrets/watchman_hec_token
+    index: watchman
+  elastic:
+    enabled: false
+    url: https://elastic.example.invalid:9200/_bulk
+    token_file: /run/secrets/watchman_elastic_token
+    index: watchman-telemetry

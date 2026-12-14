@@ -1,0 +1,421 @@
+// Copyright 2026 Sourojit Banerjee
+// SPDX-License-Identifier: Apache-2.0
+
+package telemetry
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+)
+
+// Options configures a Telemetry instance.
+type Options struct {
+	Registry      *Registry
+	MetricsListen string
+	MetricsToken  string
+	AllowRemote   bool
+	Exporters     []ExporterConfig
+	QueueSize     int
+	MaxRetries    int
+	MinLevel      string
+	Now           func() time.Time
+}
+
+// Telemetry owns the metrics registry, exporter runners, and metrics listener.
+type Telemetry struct {
+	Registry *Registry
+	runners  []*Runner
+
+	listen   string
+	token    string
+	server   *http.Server
+	listener net.Listener
+
+	mu      sync.Mutex
+	started bool
+	closed  bool
+	now     func() time.Time
+}
+
+// New builds a telemetry instance and registers the metric families.
+func New(opts Options) (*Telemetry, error) {
+	reg := opts.Registry
+	if reg == nil {
+		reg = NewRegistry()
+	}
+	if err := registerStandardMetrics(reg); err != nil {
+		return nil, err
+	}
+	t := &Telemetry{
+		Registry: reg,
+		listen:   strings.TrimSpace(opts.MetricsListen),
+		token:    strings.TrimSpace(opts.MetricsToken),
+		now:      opts.Now,
+	}
+	if t.now == nil {
+		t.now = time.Now
+	}
+	if t.listen != "" {
+		if err := validateMetricsBind(t.listen, t.token, opts.AllowRemote); err != nil {
+			return nil, err
+		}
+	}
+	for _, cfg := range opts.Exporters {
+		exp, err := NewExporter(cfg)
+		if err != nil {
+			return nil, err
+		}
+		runner, err := NewRunner(RunnerOptions{
+			Exporter:       exp,
+			Type:           cfg.Type,
+			QueueSize:      opts.QueueSize,
+			MaxRetries:     opts.MaxRetries,
+			InitialBackoff: defaultExporterBackoff,
+			MinLevel:       opts.MinLevel,
+			Registry:       reg,
+		})
+		if err != nil {
+			return nil, err
+		}
+		t.runners = append(t.runners, runner)
+	}
+	return t, nil
+}
+
+func validateMetricsBind(listen, token string, allowRemote bool) error {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return fmt.Errorf("telemetry: invalid metrics listen address %q: %v", listen, err)
+	}
+	if err := validateTokenOrRemote(host, token, allowRemote); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateTokenOrRemote(host, token string, allowRemote bool) error {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+	if loopback {
+		return nil
+	}
+	if token == "" {
+		return fmt.Errorf("telemetry: metrics_listen %q is not loopback and requires metrics_token_file", host)
+	}
+	if !allowRemote {
+		return fmt.Errorf("telemetry: metrics_listen %q requires metrics_allow_remote: true for non-loopback binding", host)
+	}
+	return nil
+}
+
+func registerStandardMetrics(reg *Registry) error {
+	defs := []struct {
+		name   string
+		help   string
+		kind   string
+		labels []string
+	}{
+		{"watchman_decisions_total", "Enforced decisions by verdict and transport.", "counter", []string{"verdict", "transport"}},
+		{"watchman_blocks_total", "Blocked actions by transport.", "counter", []string{"transport"}},
+		{"watchman_warnings_total", "Warned actions by transport.", "counter", []string{"transport"}},
+		{"watchman_approvals_total", "Approval-related outcomes.", "counter", []string{"decision"}},
+		{"watchman_containments_total", "Containment verdicts.", "counter", []string{"tier"}},
+		{"watchman_kill_switch_activations_total", "Kill switch evaluations that denied an action.", "counter", []string{"scope"}},
+		{"watchman_inspection_duration_seconds", "Enforcement evaluation latency in seconds.", "histogram", []string{"transport"}},
+		{"watchman_evidence_records_total", "Evidence receipts recorded by verdict.", "counter", []string{"verdict"}},
+		{"watchman_evidence_delivered_total", "Remote evidence deliveries by acknowledgement state.", "counter", []string{"sink", "ack"}},
+		{"watchman_evidence_delivery_failures_total", "Remote evidence delivery failures by sink.", "counter", []string{"sink"}},
+		{"watchman_evidence_queue_dropped_total", "Evidence records dropped because the queue was full.", "counter", []string{"sink"}},
+		{"watchman_evidence_queue_depth", "Pending remote evidence records by sink.", "gauge", []string{"sink"}},
+		{"watchman_active_sessions", "Active tracked sessions.", "gauge", nil},
+		{"watchman_remote_sink_latency_seconds", "Remote evidence sink latency in seconds.", "histogram", []string{"sink"}},
+		{"watchman_telemetry_exported_total", "Telemetry events exported.", "counter", []string{"exporter"}},
+		{"watchman_telemetry_export_failures_total", "Telemetry export failures after retries.", "counter", []string{"exporter"}},
+		{"watchman_telemetry_dropped_total", "Telemetry events dropped because the queue was full.", "counter", []string{"exporter"}},
+		{"watchman_telemetry_queue_depth", "Queued telemetry events by exporter.", "gauge", []string{"exporter"}},
+	}
+	for _, d := range defs {
+		var err error
+		switch d.kind {
+		case "counter":
+			err = reg.Counter(d.name, d.help, d.labels...)
+		case "gauge":
+			err = reg.Gauge(d.name, d.help, d.labels...)
+		case "histogram":
+			err = reg.Histogram(d.name, d.help, d.labels...)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Start launches exporter workers and the metrics listener.
+func (t *Telemetry) Start() error {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.started || t.closed {
+		return nil
+	}
+	for _, r := range t.runners {
+		r.Start()
+	}
+	if t.listen != "" {
+		ln, err := net.Listen("tcp", t.listen)
+		if err != nil {
+			return fmt.Errorf("telemetry: listen %q: %w", t.listen, err)
+		}
+		t.listener = ln
+		mux := http.NewServeMux()
+		mux.HandleFunc("/metrics", t.handleMetrics)
+		t.server = &http.Server{
+			Handler:           mux,
+			ReadHeaderTimeout: 5 * time.Second,
+			WriteTimeout:      10 * time.Second,
+			IdleTimeout:       30 * time.Second,
+		}
+		go func() {
+			_ = t.server.Serve(ln)
+		}()
+	}
+	t.started = true
+	return nil
+}
+
+// MetricsURL returns the bound metrics URL when a listener is active.
+func (t *Telemetry) MetricsURL() string {
+	if t == nil || t.listener == nil {
+		return ""
+	}
+	return "http://" + t.listener.Addr().String() + "/metrics"
+}
+
+func (t *Telemetry) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if t.token != "" {
+		header := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if !strings.HasPrefix(header, prefix) ||
+			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(header, prefix)), []byte(t.token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-metrics"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	_, _ = w.Write([]byte(t.Registry.Render()))
+}
+
+// Emit sanitizes and fans out one event to every exporter runner.
+func (t *Telemetry) Emit(ev Event) {
+	if t == nil {
+		return
+	}
+	if ev.Timestamp == "" {
+		ev.Timestamp = t.now().UTC().Format(time.RFC3339Nano)
+	}
+	ev = ev.Sanitize()
+	for _, r := range t.runners {
+		r.Emit(ev)
+	}
+}
+
+// ObserveDecision records bounded metrics for one enforced decision.
+func (t *Telemetry) ObserveDecision(d decision.Decision, elapsed time.Duration) {
+	if t == nil {
+		return
+	}
+	verdict := boundedVerdict(string(d.Verdict))
+	transport := boundedTransport(d.Transport)
+	t.Registry.Inc("watchman_decisions_total", verdict, transport)
+	t.Registry.Observe("watchman_inspection_duration_seconds", elapsed.Seconds(), transport)
+	switch d.Verdict {
+	case decision.VerdictBlock:
+		t.Registry.Inc("watchman_blocks_total", transport)
+	case decision.VerdictWarn:
+		t.Registry.Inc("watchman_warnings_total", transport)
+	case decision.VerdictRequireApproval:
+		t.Registry.Inc("watchman_approvals_total", "required")
+	case decision.VerdictContain:
+		t.Registry.Inc("watchman_containments_total", boundedTier(d.Metadata))
+	case decision.VerdictKillSwitch:
+		t.Registry.Inc("watchman_kill_switch_activations_total", boundedScope(d.Metadata))
+	}
+}
+
+// RecordEvidence increments the evidence recording counter.
+func (t *Telemetry) RecordEvidence(verdict string) {
+	if t == nil {
+		return
+	}
+	t.Registry.Inc("watchman_evidence_records_total", boundedVerdict(verdict))
+}
+
+// SetActiveSessions updates the active session gauge.
+func (t *Telemetry) SetActiveSessions(n int) {
+	if t == nil {
+		return
+	}
+	t.Registry.Set("watchman_active_sessions", float64(n))
+}
+
+// IncEvidenceDelivered implements remote.Metrics.
+func (t *Telemetry) IncEvidenceDelivered(sinkName string, verified bool) {
+	ack := "unverified"
+	if verified {
+		ack = "verified"
+	}
+	t.Registry.Inc("watchman_evidence_delivered_total", boundedSink(sinkName), ack)
+}
+
+// IncEvidenceDeliveryFailure implements remote.Metrics.
+func (t *Telemetry) IncEvidenceDeliveryFailure(sinkName string) {
+	t.Registry.Inc("watchman_evidence_delivery_failures_total", boundedSink(sinkName))
+}
+
+// IncEvidenceQueueDrop implements remote.Metrics.
+func (t *Telemetry) IncEvidenceQueueDrop(sinkName string) {
+	t.Registry.Inc("watchman_evidence_queue_dropped_total", boundedSink(sinkName))
+}
+
+// SetEvidenceQueueDepth implements remote.Metrics.
+func (t *Telemetry) SetEvidenceQueueDepth(sinkName string, depth int) {
+	t.Registry.Set("watchman_evidence_queue_depth", float64(depth), boundedSink(sinkName))
+}
+
+// ObserveRemoteSinkLatency implements remote.Metrics.
+func (t *Telemetry) ObserveRemoteSinkLatency(sinkName string, seconds float64) {
+	t.Registry.Observe("watchman_remote_sink_latency_seconds", seconds, boundedSink(sinkName))
+}
+
+// Stats summarizes telemetry state for `watchman telemetry status`.
+func (t *Telemetry) Stats() Stats {
+	if t == nil {
+		return Stats{}
+	}
+	t.mu.Lock()
+	running := t.started && !t.closed
+	t.mu.Unlock()
+	out := Stats{MetricsListen: t.listen, MetricsRunning: running, ExporterCount: len(t.runners), SeriesCount: t.Registry.SeriesCount()}
+	for _, r := range t.runners {
+		out.Exporters = append(out.Exporters, r.Stats())
+	}
+	return out
+}
+
+// Stats is a telemetry status snapshot.
+type Stats struct {
+	MetricsListen  string          `json:"metrics_listen,omitempty"`
+	MetricsRunning bool            `json:"metrics_running"`
+	ExporterCount  int             `json:"exporter_count"`
+	SeriesCount    int             `json:"series_count"`
+	Exporters      []ExporterStats `json:"exporters,omitempty"`
+}
+
+// Close stops the metrics listener and drains exporters within ctx.
+func (t *Telemetry) Close(ctx context.Context) error {
+	if t == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return nil
+	}
+	t.closed = true
+	srv := t.server
+	t.mu.Unlock()
+
+	var errs []error
+	if srv != nil {
+		if err := srv.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("telemetry: metrics shutdown: %w", err))
+		}
+	}
+	for _, r := range t.runners {
+		if err := r.Close(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+var knownTransports = map[string]struct{}{
+	"fetch": {}, "forward": {}, "connect": {}, "ws": {}, "websocket": {},
+	"mcp_stdio": {}, "mcp_http": {}, "mcp_sse": {}, "mcp_ws": {}, "a2a": {},
+	"subprocess": {}, "cli": {}, "api": {}, "internal": {},
+}
+
+func boundedTransport(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if _, ok := knownTransports[v]; ok {
+		return v
+	}
+	return "other"
+}
+
+func boundedVerdict(v string) string {
+	switch strings.ToUpper(strings.TrimSpace(v)) {
+	case "ALLOW", "WARN", "BLOCK", "REQUIRE_APPROVAL", "CONTAIN", "KILL_SWITCH":
+		return strings.ToUpper(strings.TrimSpace(v))
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func boundedTier(meta map[string]string) string {
+	t := strings.ToLower(strings.TrimSpace(meta[decision.MetaContainment]))
+	switch t {
+	case "soft", "hard":
+		return t
+	default:
+		return "runtime"
+	}
+}
+
+func boundedScope(meta map[string]string) string {
+	s := strings.ToLower(strings.TrimSpace(meta[decision.MetaKillSource]))
+	switch s {
+	case "config", "api", "signal", "sentinel", "global", "agent", "session":
+		return s
+	default:
+		return "other"
+	}
+}
+
+// boundedSink limits sink labels to the configured names (already bounded), and
+// falls back to "other" for anything unexpected.
+func boundedSink(name string) string {
+	n := strings.TrimSpace(name)
+	if n == "" || len(n) > 64 {
+		return "other"
+	}
+	for _, r := range n {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.'
+		if !ok {
+			return "other"
+		}
+	}
+	return n
+}
+
+var _ = fmt.Sprintf

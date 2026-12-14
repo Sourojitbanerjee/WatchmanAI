@@ -1,0 +1,219 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: no job in this workflow can write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with Dockerfile GO_IMAGE. Verified by scripts/check-toolchain-consistency.sh.
+  GO_VERSION: "1.26.12"
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Toolchain consistency
+        run: ./scripts/check-toolchain-consistency.sh
+      - name: Module tidiness
+        run: make tidy-check
+      - name: Source headers
+        run: make source-header-check
+      - name: Formatting
+        run: make fmt-check
+      - name: Go vet
+        run: make vet
+      - name: Workflow syntax (actionlint)
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Unit and integration tests
+        run: go test -count=1 ./...
+      - name: Race detector
+        run: go test -race -count=1 ./...
+
+  fuzz-smoke:
+    name: Fuzz smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Bounded fuzz smoke (10s per target)
+        run: |
+          set -euo pipefail
+          targets=(
+            "./internal/receipt FuzzReceiptDecodeAndVerify"
+            "./internal/evidence FuzzVerifyBytes"
+            "./internal/evidence/remote FuzzParseRecordsAndCompare"
+            "./internal/config FuzzConfigLoad"
+            "./internal/enforce FuzzAdminAPIDecoding"
+            "./internal/destination FuzzDestinationParsingAndDomain"
+            "./internal/normalize FuzzNormalizeForDLPAndMatching"
+            "./internal/scanner FuzzScanURLAndResponse"
+            "./internal/scanner FuzzDecodeEncodings"
+            "./internal/mcp FuzzInspectMCPAndA2A"
+            "./internal/wsutil FuzzFragmentProcess"
+            "./internal/seedprotect FuzzDetectSeedPhrase"
+            "./internal/media FuzzStripMetadata"
+            "./internal/session FuzzSessionStore"
+          )
+          for entry in "${targets[@]}"; do
+            read -r pkg target <<<"$entry"
+            echo "::group::${target}"
+            go test "$pkg" -run '^$' -fuzz "^${target}$" -fuzztime=10s
+            echo "::endgroup::"
+          done
+      - name: Upload fuzz corpus on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # actions/upload-artifact v7.0.2
+        with:
+          name: fuzz-failure-corpus
+          path: internal/**/testdata/fuzz/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  cross-build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Compile all packages
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go build ./...
+      - name: Compile CLI binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o /tmp/watchman ./cmd/watchman
+      - name: JS/WASM compilation (linux/amd64 only)
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        env:
+          GOOS: js
+          GOARCH: wasm
+          CGO_ENABLED: "0"
+        run: go build ./...
+
+  deployment:
+    name: Deployment configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Static deployment security checks
+        run: ./scripts/check-deployment-security.sh
+      - name: Compose configuration
+        run: docker compose config -q
+      - name: Kustomize render
+        run: kubectl kustomize deploy/kubernetes > /tmp/watchman-render.yaml
+      - name: Strict Kubernetes schema validation
+        run: |
+          go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 \
+            -strict -summary -kubernetes-version 1.31.0 /tmp/watchman-render.yaml
+      - name: Runtime configuration validates
+        run: |
+          awk '/watchman.yaml: \|/{f=1;next} f{sub(/^    /,"");print}' \
+            deploy/kubernetes/configmap.yaml > /tmp/watchman-runtime.yaml
+          go run ./cmd/watchman check -c /tmp/watchman-runtime.yaml
+
+  security:
+    name: Dependency and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Go vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # gitleaks/gitleaks-action v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  container:
+    name: Container build and smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Do not execute Dockerfile RUN steps from fork PRs on repository runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Build image
+        run: docker build --build-arg VERSION=ci --build-arg GIT_COMMIT="${GITHUB_SHA}" -t watchman:ci .
+      - name: Runtime smoke test
+        run: ./scripts/container-smoke.sh

@@ -34,7 +34,8 @@ Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*
 | Network & MCP Mediation | `internal/proxy`, `internal/mcp` (`a2amethods`, `chains`, `jsonrpc`, `policy`, `tools`, `transport`), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/decision`, `internal/blockreason`, `internal/redact`, `internal/audit`, `internal/session`, `internal/cli/runtime` | Phase 3 (Complete) |
 | Enforcement & Isolation | `internal/enforce`, `internal/killswitch`, `internal/containment`, `internal/approval`, `internal/process` | Phase 4 (Complete) |
 | Evidence & Flight Recorder | `internal/receipt`, `internal/flightrecorder`, `internal/evidence`, `internal/cli/evidence` | Phase 5 (Complete) |
-| Operations, Release & Hardening | `Dockerfile`, `charts/`, `deploy/`, `.github/workflows/`, external telemetry sinks | Phase 6 (Pending) |
+| Remote Evidence | `internal/evidence/sink`, `internal/evidence/remote`, `internal/cli/evidence` (`sinks`, `delivery-status`) | Phase 6A (Complete) |
+| Operations, Release & Hardening | `Dockerfile`, `deploy/`, `.github/workflows/`, telemetry exporters | Phase 6B–6E (Pending) |
 
 ---
 
@@ -65,4 +66,4 @@ For Phase 3–4 runtime dialing, `Scanner.ValidateDialTarget` validates every co
 
 ## 5. Toolchain Requirement (`go 1.26` & `gobwas/ws v1.5.0`)
 
-`go.mod` specifies `go 1.26` because `github.com/gobwas/ws v1.5.0` declares `go 1.26` in its upstream `go.mod`. Watchman retains `v1.5.0` intentionally over `v1.4.0` to preserve WebSocket handshake timeout binding (`Dialer.Timeout` across TLS/HTTP upgrade via `dialctx`), bounded pre-allocation (`internal/saferio`), `wsutil.MaxMessageSize`, stdlib `http.NewResponseController.Hijack()`, and elimination of `gobwas/pool`. Hosts running Go 1.25.4 with default `GOTOOLCHAIN=auto` resolve Go 1.26.0 automatically, whereas strictly offline `GOTOOLCHAIN=local` builds require Go `>= 1.26`.
+`go.mod` specifies `go 1.26.0` because `github.com/gobwas/ws v1.5.0` declares `go 1.26` in its upstream `go.mod`. Watchman retains `v1.5.0` intentionally over `v1.4.0` to preserve WebSocket handshake timeout binding (`Dialer.Timeout` across TLS/HTTP upgrade via `dialctx`), bounded pre-allocation (`internal/saferio`), `wsutil.MaxMessageSize`, stdlib `http.NewResponseController.Hijack()`, and elimination of `gobwas/pool`. Hosts running Go 1.25.4 with default `GOTOOLCHAIN=auto` resolve Go 1.26.0 automatically, whereas strictly offline `GOTOOLCHAIN=local` builds require Go `>= 1.26`.

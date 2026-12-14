@@ -1,0 +1,83 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Single-host production deployment for Watchman.
+#
+#   cp deploy/docker/watchman.yaml.example watchman.yaml
+#   mkdir -p secrets && chmod 700 secrets
+#   # place admin_token, signing_key, remote_token, metrics_token, siem_token
+#   # files in ./secrets with mode 0400/0600 (see docs/deployment-docker.md)
+#   docker compose config
+#   docker compose up -d
+#
+# The root filesystem is read-only. Only two persistent volumes are writable:
+# evidence and the remote-delivery queue. One Watchman instance must own each
+# evidence volume; do not scale this service.
+
+name: watchman
+
+services:
+  watchman:
+    image: ${WATCHMAN_IMAGE:-watchman:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${WATCHMAN_VERSION:-0.0.0-dev}
+        GIT_COMMIT: ${WATCHMAN_GIT_COMMIT:-unknown}
+        BUILD_DATE: ${WATCHMAN_BUILD_DATE:-unknown}
+    user: "65532:65532"
+    read_only: true
+    init: true
+    command: ["run", "--config", "/etc/watchman/watchman.yaml"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: unless-stopped
+    environment:
+      WATCHMAN_HOME: /var/lib/watchman
+    volumes:
+      - type: bind
+        source: ./watchman.yaml
+        target: /etc/watchman/watchman.yaml
+        read_only: true
+      # Host files must be readable by uid 65532: chown -R 65532:65532 secrets
+      - type: bind
+        source: ./secrets
+        target: /run/secrets
+        read_only: true
+      - type: volume
+        source: watchman-evidence
+        target: /var/lib/watchman/evidence
+      - type: volume
+        source: watchman-queue
+        target: /var/lib/watchman/queue
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 16777216
+    ports:
+      # Proxy port: publish only on hosts/interfaces where agents connect.
+      - "127.0.0.1:${WATCHMAN_PROXY_PORT:-8888}:8888"
+      # Admin API: keep it on loopback. Use an authenticated tunnel for
+      # remote operators; never publish it on 0.0.0.0.
+      - "127.0.0.1:${WATCHMAN_ADMIN_PORT:-8081}:8081"
+      # Metrics: the endpoint requires the bearer token from
+      # /run/secrets/metrics_token. Scrape locally or through a proxy.
+      - "127.0.0.1:${WATCHMAN_METRICS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/watchman", "health", "--liveness", "--config", "/etc/watchman/watchman.yaml"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  watchman-evidence:
+  watchman-queue:

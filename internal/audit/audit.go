@@ -62,6 +62,7 @@ type Logger struct {
 	format         string // "json" | "text"
 	includeAllowed bool
 	includeBlocked bool
+	minLevel       int
 	now            func() time.Time
 }
 
@@ -72,7 +73,35 @@ type Options struct {
 	FilePath       string
 	IncludeAllowed bool
 	IncludeBlocked bool
-	Stream         io.Writer // optional explicit writer for tests/custom streams
+	// Level filters events below the configured severity (debug, info, warn, error).
+	Level  string
+	Stream io.Writer // optional explicit writer for tests/custom streams
+}
+
+func auditLevelRank(level string) int {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug":
+		return 10
+	case "warn", "warning":
+		return 30
+	case "error":
+		return 40
+	default:
+		return 20
+	}
+}
+
+func eventLevelRank(ev Event) int {
+	switch ev.Verdict {
+	case decision.VerdictKillSwitch:
+		return 40
+	case decision.VerdictBlock, decision.VerdictContain, decision.VerdictRequireApproval:
+		return 30
+	}
+	if strings.Contains(ev.Type, "error") || strings.Contains(ev.Type, "failure") {
+		return 30
+	}
+	return 20
 }
 
 // New constructs an audit Logger from Options.
@@ -129,6 +158,7 @@ func New(opts Options) (*Logger, error) {
 		format:         format,
 		includeAllowed: opts.IncludeAllowed,
 		includeBlocked: opts.IncludeBlocked,
+		minLevel:       auditLevelRank(opts.Level),
 		now:            time.Now,
 	}, nil
 }
@@ -154,6 +184,9 @@ func (l *Logger) Log(ev Event) {
 		return
 	}
 	isControlLifecycle := strings.HasPrefix(ev.Type, "killswitch_") || strings.HasPrefix(ev.Type, "containment_") || strings.HasPrefix(ev.Type, "approval_")
+	if l.minLevel > 0 && eventLevelRank(ev) < l.minLevel {
+		return
+	}
 	if ev.Verdict == decision.VerdictAllow && !l.includeAllowed && !isControlLifecycle {
 		return
 	}

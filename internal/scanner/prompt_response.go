@@ -75,14 +75,14 @@ func (r ResponseScanResult) Findings(location string) []finding.Finding {
 	}
 	if r.StegoDetected {
 		out = append(out, finding.Finding{
-			ID:        finding.DeterministicID("response", location, "zalgo_stego", fmt.Sprint(r.StegoDensity)),
-			Scanner:   "response_scan",
-			RuleID:    "Text Steganography (Zalgo)",
-			Category:  finding.CategoryUnicode,
-			Severity:  config.SeverityMedium,
-			Action:    config.ActionWarn,
-			Location:  location,
-			Reason:    fmt.Sprintf("excessive Unicode combining marks (density=%d >= %d)", r.StegoDensity, normalize.ZalgoSuspiciousThreshold),
+			ID:       finding.DeterministicID("response", location, "zalgo_stego", fmt.Sprint(r.StegoDensity)),
+			Scanner:  "response_scan",
+			RuleID:   "Text Steganography (Zalgo)",
+			Category: finding.CategoryUnicode,
+			Severity: config.SeverityMedium,
+			Action:   config.ActionWarn,
+			Location: location,
+			Reason:   fmt.Sprintf("excessive Unicode combining marks (density=%d >= %d)", r.StegoDensity, normalize.ZalgoSuspiciousThreshold),
 		})
 	}
 	return out
@@ -122,8 +122,8 @@ func (s *Scanner) scanResponseInternal(ctx context.Context, content, host string
 	stegoDetected := density >= normalize.ZalgoSuspiciousThreshold
 
 	type viewEntry struct {
-		text      string
-		label     string
+		text       string
+		label      string
 		rewritable bool
 	}
 

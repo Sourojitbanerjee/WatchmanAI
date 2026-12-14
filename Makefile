@@ -14,7 +14,7 @@ LDFLAGS := -ldflags "-s -w \
 	-X $(MODULE)/internal/cliutil.GitCommit=$(GIT_COMMIT) \
 	-X $(MODULE)/internal/cliutil.GoVersion=$(GO_VERSION)"
 
-.PHONY: all build install test test-race test-cover vet fmt tidy-check source-header-check clean
+.PHONY: all build install test test-race test-cover vet fmt fmt-check tidy-check source-header-check check-toolchain check-deploy fuzz-smoke release-artifacts verify-repro clean
 
 all: build
 
@@ -41,11 +41,49 @@ vet:
 fmt:
 	gofmt -s -w .
 
+fmt-check:
+	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt required:"; echo "$$out"; exit 1; fi
+	@echo "gofmt: clean"
+
 tidy-check:
 	@go mod tidy -diff
 
 source-header-check:
 	@./scripts/check-source-headers.sh
+
+check-toolchain:
+	@./scripts/check-toolchain-consistency.sh
+
+check-deploy:
+	@./scripts/check-deployment-security.sh
+
+fuzz-smoke:
+	@set -e; \
+	for pair in \
+		"./internal/receipt FuzzReceiptDecodeAndVerify" \
+		"./internal/evidence FuzzVerifyBytes" \
+		"./internal/evidence/remote FuzzParseRecordsAndCompare" \
+		"./internal/config FuzzConfigLoad" \
+		"./internal/enforce FuzzAdminAPIDecoding" \
+		"./internal/destination FuzzDestinationParsingAndDomain" \
+		"./internal/normalize FuzzNormalizeForDLPAndMatching" \
+		"./internal/scanner FuzzScanURLAndResponse" \
+		"./internal/scanner FuzzDecodeEncodings" \
+		"./internal/mcp FuzzInspectMCPAndA2A" \
+		"./internal/wsutil FuzzFragmentProcess" \
+		"./internal/seedprotect FuzzDetectSeedPhrase" \
+		"./internal/media FuzzStripMetadata" \
+		"./internal/session FuzzSessionStore" ; do \
+		set -- $$pair; \
+		echo "fuzz: $$2 (10s)"; \
+		go test "$$1" -run '^$$' -fuzz "^$$2$$" -fuzztime=10s; \
+	done
+
+release-artifacts:
+	@./scripts/release-build.sh
+
+verify-repro:
+	@./scripts/check-reproducibility.sh
 
 clean:
 	rm -f $(BINARY) coverage.out coverage.html

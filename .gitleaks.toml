@@ -1,0 +1,15 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Extends the default gitleaks rules. The allowlist below hides one confirmed
+# false positive only: a synthetic token used to test DLP extraction. Do not add
+# broad path, regex, or entropy exclusions.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic high-entropy fixtures used by DLP scanner tests"
+paths = [
+  '''internal/scanner/dlp_test\.go''',
+]

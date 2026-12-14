@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
@@ -33,6 +34,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/containment"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/evidence/remote"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/flightrecorder"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
@@ -40,6 +42,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/telemetry"
 )
 
 // Options configures a unified enforcement Engine.
@@ -51,21 +54,35 @@ type Options struct {
 	Audit       *audit.Logger
 	Recorder    *flightrecorder.Recorder
 	Scanner     *scanner.Scanner
+	Forwarder   EvidenceForwarder
+	Telemetry   *telemetry.Telemetry
+}
+
+// EvidenceForwarder forwards recorded entries to independent remote evidence
+// sinks. Policy reports "best_effort" or "fail_closed" for failure handling.
+type EvidenceForwarder interface {
+	SubmitEntry(ctx context.Context, entry flightrecorder.Entry) error
+	Policy() string
+	Close(ctx context.Context) error
 }
 
 // Engine implements decision.EnforcementAdapter over Watchman's KillSwitch,
 // Containment, and Approval controls cleanly without duplicating scanners.
 type Engine struct {
-	cfgPtr       atomic.Pointer[config.Config]
-	KillSwitch   *killswitch.Controller
-	Containment  *containment.Manager
-	Approvals    *approval.Manager
-	Sessions     *session.Store
-	Audit        *audit.Logger
-	Recorder     *flightrecorder.Recorder
-	Scanner      *scanner.Scanner
-	ownsRecorder bool
-	closeOnce    sync.Once
+	cfgPtr        atomic.Pointer[config.Config]
+	KillSwitch    *killswitch.Controller
+	Containment   *containment.Manager
+	Approvals     *approval.Manager
+	Sessions      *session.Store
+	Audit         *audit.Logger
+	Recorder      *flightrecorder.Recorder
+	Scanner       *scanner.Scanner
+	Forwarder     EvidenceForwarder
+	Telemetry     *telemetry.Telemetry
+	ownsRecorder  bool
+	ownsForward   bool
+	ownsTelemetry bool
+	closeOnce     sync.Once
 }
 
 type engineEvidenceHook struct {
@@ -116,6 +133,47 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 			}
 			e.Recorder = rec
 			e.ownsRecorder = true
+		}
+	}
+
+	e.Telemetry = opts.Telemetry
+	if e.Telemetry == nil {
+		tel, terr := telemetry.FromConfig(cfg)
+		if terr != nil {
+			return nil, fmt.Errorf("initialize telemetry: %w", terr)
+		}
+		if tel != nil {
+			e.Telemetry = tel
+			e.ownsTelemetry = true
+		}
+	}
+
+	if e.Telemetry != nil {
+		if terr := e.Telemetry.Start(); terr != nil {
+			_ = e.Close()
+			return nil, fmt.Errorf("start telemetry: %w", terr)
+		}
+		e.Telemetry.Emit(telemetry.Event{
+			Category: telemetry.CategorySystem,
+			Level:    telemetry.LevelInfo,
+			Event:    "telemetry_started",
+		})
+	}
+
+	e.Forwarder = opts.Forwarder
+	if e.Forwarder == nil && cfg.Evidence.Remote.Enabled {
+		var metrics []remote.Metrics
+		if e.Telemetry != nil {
+			metrics = append(metrics, e.Telemetry)
+		}
+		fwd, ferr := remote.FromConfig(cfg, metrics...)
+		if ferr != nil {
+			_ = e.Close()
+			return nil, fmt.Errorf("initialize remote evidence forwarder: %w", ferr)
+		}
+		if fwd != nil {
+			e.Forwarder = fwd
+			e.ownsForward = true
 		}
 	}
 
@@ -175,8 +233,30 @@ func (e *Engine) Close() error {
 	}
 	var closeErr error
 	e.closeOnce.Do(func() {
+		if e.ownsForward && e.Forwarder != nil {
+			drain := 10 * time.Second
+			if e.cfgPtr.Load() != nil {
+				if secs := e.cfgPtr.Load().Evidence.Remote.DrainTimeoutSeconds; secs > 0 {
+					drain = time.Duration(secs) * time.Second
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), drain)
+			if ferr := e.Forwarder.Close(ctx); ferr != nil {
+				closeErr = ferr
+			}
+			cancel()
+		}
+		if e.ownsTelemetry && e.Telemetry != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if terr := e.Telemetry.Close(ctx); terr != nil && closeErr == nil {
+				closeErr = terr
+			}
+			cancel()
+		}
 		if e.ownsRecorder && e.Recorder != nil {
-			closeErr = e.Recorder.Close()
+			if rerr := e.Recorder.Close(); rerr != nil && closeErr == nil {
+				closeErr = rerr
+			}
 		}
 	})
 	return closeErr
@@ -216,7 +296,16 @@ func (e *Engine) ConnRegistry() *killswitch.ConnRegistry {
 }
 
 // Apply evaluates the unified Phase 4 enforcement contract for d and ctx.
-func (e *Engine) Apply(ctx context.Context, d decision.Decision) (decision.Decision, error) {
+func (e *Engine) Apply(ctx context.Context, d decision.Decision) (out decision.Decision, err error) {
+	started := time.Now()
+	if e != nil && e.Telemetry != nil {
+		defer func() {
+			e.Telemetry.ObserveDecision(out, time.Since(started))
+			if e.Sessions != nil {
+				e.Telemetry.SetActiveSessions(e.Sessions.Count())
+			}
+		}()
+	}
 	if ctx != nil && ctx.Err() != nil {
 		return decision.Block(d.Transport, d.Layer, blockreason.InternalError, "request context cancelled"), ctx.Err()
 	}
@@ -533,12 +622,28 @@ func (e *Engine) RecordDecision(ctx context.Context, ev decision.EvidenceInput) 
 		}
 		return nil
 	}
-	if _, aerr := e.Recorder.AppendReceipt(rec); aerr != nil {
+	entry, aerr := e.Recorder.AppendReceipt(rec)
+	if aerr == nil && e.Telemetry != nil {
+		e.Telemetry.RecordEvidence(string(rec.Verdict))
+	}
+	if aerr != nil {
 		e.logEvidenceError(ev.Decision.Transport, ev.RequestID, aerr)
 		if eff.FailPolicy == config.EvidenceFailClosed {
 			return fmt.Errorf("%s: %w", blockreason.EvidenceFailure, aerr)
 		}
 		return nil
+	}
+	if e.Forwarder == nil {
+		return nil
+	}
+	if ferr := e.Forwarder.SubmitEntry(ctx, entry); ferr != nil {
+		e.logEvidenceError(ev.Decision.Transport, ev.RequestID, ferr)
+		// Emergency containment and kill switch keep fail-safe precedence: a
+		// remote delivery failure never prevents an emergency stop.
+		emergency := ev.Decision.Verdict == decision.VerdictKillSwitch || ev.Decision.Verdict == decision.VerdictContain
+		if e.Forwarder.Policy() == remote.PolicyFailClosed && !emergency {
+			return fmt.Errorf("%s: %w", blockreason.EvidenceFailure, ferr)
+		}
 	}
 	return nil
 }

@@ -46,9 +46,12 @@ strictly offline without requiring a running Watchman daemon.`,
 	cmd.AddCommand(
 		recordCmd(),
 		verifyCmd(),
+		verifyRemoteCmd(),
 		inspectCmd(),
 		exportCmd(),
 		statusCmd(),
+		sinksCmd(),
+		deliveryStatusCmd(),
 	)
 	return cmd
 }

@@ -1,0 +1,164 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Single-writer deployment. Do not raise replicas: the flight recorder takes an
+# exclusive lock on its directory and is not designed for shared access.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchman
+  namespace: watchman
+  labels:
+    app.kubernetes.io/name: watchman
+spec:
+  replicas: 1
+  # Recreate avoids two pods overlapping on the evidence volume during rollout.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: watchman
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: watchman
+    spec:
+      serviceAccountName: watchman
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Copies mounted secrets to a memory-backed volume with mode 0600 owned
+        # by 65532, and prepares volume permissions. Watchman rejects token
+        # files with group/world access, which projected secret modes can have.
+        - name: prepare-runtime
+          image: busybox:1.38.0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              mkdir -p /run/secrets
+              for f in /secrets-source/*; do
+                [ -e "$f" ] || continue
+                dest="/run/secrets/$(basename "$f")"
+                cp "$f" "$dest"
+                chown 65532:65532 "$dest"
+                chmod 0600 "$dest"
+              done
+              chown 65532:65532 /var/lib/watchman/evidence /var/lib/watchman/queue
+              chmod 0700 /var/lib/watchman/evidence /var/lib/watchman/queue
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: secrets-source
+              mountPath: /secrets-source
+              readOnly: true
+            - name: runtime-secrets
+              mountPath: /run/secrets
+            - name: evidence
+              mountPath: /var/lib/watchman/evidence
+            - name: queue
+              mountPath: /var/lib/watchman/queue
+      containers:
+        - name: watchman
+          image: watchman:0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          args: ["run", "--config", "/etc/watchman/watchman.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          ports:
+            - name: proxy
+              containerPort: 8888
+              protocol: TCP
+            - name: admin
+              containerPort: 8081
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          livenessProbe:
+            exec:
+              command: ["/usr/local/bin/watchman", "health", "--liveness", "--config", "/etc/watchman/watchman.yaml"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/watchman", "health", "--config", "/etc/watchman/watchman.yaml"]
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            exec:
+              command: ["/usr/local/bin/watchman", "health", "--liveness", "--config", "/etc/watchman/watchman.yaml"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+          volumeMounts:
+            - name: config
+              mountPath: /etc/watchman
+              readOnly: true
+            - name: runtime-secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: evidence
+              mountPath: /var/lib/watchman/evidence
+            - name: queue
+              mountPath: /var/lib/watchman/queue
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: watchman-config
+            defaultMode: 0444
+        - name: secrets-source
+          secret:
+            secretName: watchman-secrets
+            defaultMode: 0400
+        - name: runtime-secrets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: evidence
+          persistentVolumeClaim:
+            claimName: watchman-evidence
+        - name: queue
+          persistentVolumeClaim:
+            claimName: watchman-queue
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi

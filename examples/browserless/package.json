@@ -1,0 +1,15 @@
+{
+  "name": "watchman-browserless-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Minimal Playwright example that connects to a Browserless managed browser.",
+  "license": "Apache-2.0",
+  "author": "Sourojit Banerjee",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

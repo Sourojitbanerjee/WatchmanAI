@@ -1,0 +1,24 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+.git
+.gitignore
+.github
+.DS_Store
+.freebuff
+*.log
+*.out
+coverage.out
+coverage.html
+watchman
+watchman.yaml
+watchman.local.yaml
+*.local.yaml
+secrets
+deploy/**/secrets
+deploy/kubernetes/*.local.yaml
+compose.override.yaml
+docker-compose.override.yaml
+evidence
+queue
+*.pem
+*.key

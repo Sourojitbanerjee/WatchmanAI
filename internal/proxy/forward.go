@@ -407,6 +407,12 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 	defer resp.Body.Close()
 
+	cfgStream := p.effectiveConfig().StreamingInspection
+	if isSSEContentType(resp.Header.Get("Content-Type")) && p.Scanner != nil && cfgStream.Enabled != nil && *cfgStream.Enabled {
+		p.streamHTTPResponseSSE(w, r, resp, host, targetURL.String(), reqID, transportName, maxRespBytes)
+		return
+	}
+
 	respDec, outBody, outCT, rerr := p.InspectHTTPResponse(r.Context(), resp, host, maxRespBytes, transportName)
 	if eErr := p.emitDecision(r.Context(), "http_response", r.Method, targetURL.String(), reqID, respDec, evidenceOutcomeFor(respDec, true)); eErr != nil && respDec.Allowed {
 		evBlock := decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())

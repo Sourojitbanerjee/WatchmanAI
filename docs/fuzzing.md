@@ -18,6 +18,9 @@ media metadata, and sessions.
 | `internal/normalize` | `FuzzNormalizeForDLPAndMatching` | Normalization before DLP matching |
 | `internal/scanner` | `FuzzScanURLAndResponse` | URL and response scanning |
 | `internal/scanner` | `FuzzDecodeEncodings` | Encoded payload decoding |
+| `internal/scanner` | `FuzzContentEntropy` | Content entropy tokenization bounds |
+| `internal/scanner` | `FuzzKeccak256` | Local legacy Keccak-256 hashing (arbitrary lengths, no panic) |
+| `internal/httpstream` | `FuzzSSEReader` | Bounded SSE parsing |
 | `internal/mcp` | `FuzzInspectMCPAndA2A` | MCP/A2A message inspection |
 | `internal/wsutil` | `FuzzFragmentProcess` | WebSocket fragment reassembly |
 | `internal/seedprotect` | `FuzzDetectSeedPhrase` | Seed-phrase detection |

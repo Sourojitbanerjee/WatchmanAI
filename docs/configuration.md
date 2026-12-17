@@ -32,7 +32,7 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`ssrf.ip_allowlist`**: CIDRs allowed inside internal ranges. Invalid CIDRs, `/0`, host bits set, and any CIDR overlapping immutable metadata ranges (`169.254.0.0/16`, `168.63.129.16/32`, `100.100.100.200/32`, `fd00:ec2::254/128`, `::ffff:169.254.0.0/112`) are rejected at validation time.
 - **`dns.host_overrides`**: Static hostname-to-IP overrides for internal integration or deterministic tests (rejects empty names, IP literals, wildcards, and empty labels).
 - **`fetch_proxy.monitoring`**: `max_data_per_minute`, `max_requests_per_minute`, `entropy_threshold`, `subdomain_entropy_threshold`, `query_entropy_exclusions`, `path_entropy_exclusions`, `blocklist`.
-- **`dlp`**: `min_env_secret_length` (default `16`), `secrets_file`, `card_bare_action`, `github_enterprise_hosts`, `gitlab_hosts`, and custom `patterns` with `keywords`, `keyword_window`, `validator` (`luhn`, `mod97`, `aba`, `wif`, `dea`, `npi`), and local-only `exempt_domains`.
+- **`dlp`**: `min_env_secret_length` (default `16`), `secrets_file`, `card_bare_action`, `github_enterprise_hosts`, `gitlab_hosts`, and custom `patterns` with `keywords`, `keyword_window`, `validator` (`luhn`, `mod97`, `aba`, `wif`, `dea`, `npi`, `bech32`, `base58check`, `eip55`, `solana`), and local-only `exempt_domains`.
 - **`canary_tokens`**: Synthetic tripwire decoys (`tokens[].name`, `value`, `env_var`); token secret values are excluded (`json:"-"`) from status/diagnostic exports.
 - **`response_scanning`**: Prompt-injection regexes, `include_defaults`, `max_scan_bytes`, `action` (`block`, `warn`, `strip`), and local `exempt_domains`.
 - **`rules`**: `rules_dir`, `min_confidence`, `include_experimental`, `allow_degraded`, `trust_embedded_keys`, `allow_unversioned_bundle_load`, `disabled`, and `trusted_keys` (64-char lowercase hex Ed25519 keys with optional `tier` binding).
@@ -62,6 +62,36 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 
 - **`evidence.remote`**: Authenticated forwarding of recorded entries to independent destinations. Fields: `enabled` (default `false`), `delivery_policy` (`best_effort` | `fail_closed`, default `best_effort`), `queue_dir` (required when enabled), `max_queue_depth` (default `10000`), `max_attempts` (default `8`), `initial_backoff_ms` (default `250`), `max_backoff_ms` (default `30000`), `request_timeout_seconds` (default `10`), `max_request_bytes` (default `1048576`), `drain_timeout_seconds` (default `10`), `publish_checkpoints` (default `true`), `checkpoint_interval` (default `1000`), `allow_private_networks` (default `false`), `allow_insecure_http` (default `false`), `ca_file`, and `sinks[]`.
 - **`evidence.remote.sinks[]`**: `name`, `type` (`https` | `webhook` | `object_store`), `url`, `token_file`, `aws_credentials_file`, `require_ack`. Every sink must use `token_file` or `aws_credentials_file`; plain HTTP and embedded URL credentials are rejected unless `allow_insecure_http` is explicitly enabled. See [remote-evidence.md](remote-evidence.md).
+
+## Phase 7 Content, Streaming & MCP Intelligence Fields
+
+- **`streaming_inspection`**: `enabled` (default `true`), `action` (`block`, `warn`, `strip`, `allow`; empty inherits `response_scanning.action`), `max_event_bytes` (default `1048576`), `max_total_bytes` (default `10485760`, must be >= `max_event_bytes`), `window_bytes` (default `512`, range `[32, 65536]`), `max_events` (default `100000`), `idle_timeout_seconds` (default `60`). Streaming `strip` fails closed as block. See `docs/response-streaming-security.md`.
+- **`mcp_tool_scanning.persist_baseline`**: Persist the canonical tool baseline under `mcp_tool_policy.quarantine_dir` keyed by server target (`false` by default). Approve with `watchman mcp baseline approve` and inspect with `watchman mcp baseline status`.
+- **`tool_chain_detection.taint_ttl_seconds`**: Lifetime of hash-only tool-output taint entries per session (default `900`).
+- **`request_body_scanning.content_entropy_*`**: Existing content entropy settings now use structured tokenization (JSON separators and assignments) and also apply to MCP argument/result text when enabled.
+
+Example configuration (passes `watchman` configuration validation):
+
+```yaml
+version: 1
+streaming_inspection:
+  enabled: true
+  action: block
+  max_event_bytes: 1048576
+  max_total_bytes: 10485760
+  window_bytes: 512
+  max_events: 100000
+  idle_timeout_seconds: 60
+mcp_tool_scanning:
+  detect_drift: true
+  persist_baseline: true
+  new_tool_admission: withhold
+tool_chain_detection:
+  enabled: true
+  action: warn
+  max_gap: 3
+  taint_ttl_seconds: 900
+```
 
 ## Path Resolution, Runtime Credentials & Policy Hashing
 

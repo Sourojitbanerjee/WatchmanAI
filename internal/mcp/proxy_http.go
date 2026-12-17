@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,11 +23,13 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/httpstream"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/jsonrpc"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
 
@@ -529,15 +532,66 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		defer h.conns.Unregister(regID)
 	}
 
-	sse := transport.NewSSEReaderWithLimit(resp.Body, int(h.maxBodyBytes))
+	streamCfg := config.Defaults().StreamingInspection
+	if h.inspector != nil && h.inspector.Config != nil {
+		streamCfg = h.inspector.Config.StreamingInspection
+	}
+	maxEventBytes := streamCfg.MaxEventBytes
+	if maxEventBytes <= 0 || (h.maxBodyBytes > 0 && h.maxBodyBytes < maxEventBytes) {
+		maxEventBytes = h.maxBodyBytes
+	}
+	if maxEventBytes <= 0 {
+		maxEventBytes = 1 << 20
+	}
+	sse := transport.NewSSEReaderWithLimit(resp.Body, int(maxEventBytes))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
 
 	bw := bufio.NewWriter(w)
-	for {
+	windowBytes := streamCfg.WindowBytes
+	if windowBytes <= 0 {
+		windowBytes = 512
+	}
+	rolling := httpstream.NewRollingWindow(windowBytes)
+	maxEvents := streamCfg.MaxEvents
+	if maxEvents <= 0 {
+		maxEvents = 100000
+	}
+	maxTotal := streamCfg.MaxTotalBytes
+	if h.maxBodyBytes > 0 && (maxTotal <= 0 || h.maxBodyBytes < maxTotal) {
+		maxTotal = h.maxBodyBytes
+	}
+	streamAction := config.ActionWarn
+	if h.inspector != nil && h.inspector.Config != nil {
+		streamAction = h.inspector.Config.ResponseScanning.Action
+	}
+	if streamAction == "" {
+		streamAction = config.ActionWarn
+	}
+	if streamAction == config.ActionStrip {
+		streamAction = config.ActionBlock
+	}
+	var totalBytes int64
+	eventsForwarded := 0
+	limitBlock := func(summary string) {
+		d := decision.Block("mcp_http_sse", "response", blockreason.ResponseSize, summary)
+		d.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
+		_ = h.emitDecision(sseCtx, "mcp_sse_limit", "SSE", "", "", d, "blocked")
+		errMsg := jsonrpc.BuildErrorResponse(nil, jsonrpc.CodePolicyBlocked, "watchman blocked MCP SSE stream: inspection limit exceeded")
+		_, _ = fmt.Fprintf(bw, "data: %s\n\n", errMsg)
+		_ = bw.Flush()
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	for evCount := 0; ; evCount++ {
 		if sseCtx.Err() != nil {
+			return
+		}
+		if evCount >= maxEvents || (maxTotal > 0 && totalBytes >= maxTotal) {
+			limitBlock(fmt.Sprintf("MCP SSE stream inspection limit exceeded (events=%d bytes=%d)", evCount, totalBytes))
 			return
 		}
 		evData, err := sse.ReadMessage()
@@ -552,8 +606,45 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 			}
 			return
 		}
+		totalBytes += int64(len(evData))
+		if maxTotal > 0 && totalBytes > maxTotal {
+			limitBlock(fmt.Sprintf("MCP SSE stream exceeds %d byte inspection cap", maxTotal))
+			return
+		}
+		if h.inspector != nil && h.inspector.Scanner != nil {
+			combined := string(rolling.Add(sseInspectionText(evData)))
+			host := ""
+			if h.inspector.Target != "" {
+				host = h.inspector.Target
+			}
+			var stages []decision.Decision
+			respRes := h.inspector.Scanner.ScanResponseWithSuppress(sseCtx, combined, host, nil)
+			if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
+				stages = append(stages, decision.FromResponseScan(respRes, streamAction, "mcp:"+h.upstreamRaw, "mcp_http_sse"))
+			}
+			dlpRes := h.inspector.Scanner.ScanTextForDLP(sseCtx, combined, scanner.WithInbound(), scanner.WithHost(host))
+			if !dlpRes.Clean || dlpRes.InspectionIncomplete {
+				stages = append(stages, decision.FromTextDLP(dlpRes, "mcp_sse_dlp", "mcp:"+h.upstreamRaw, "mcp_http_sse", streamAction))
+			}
+			if len(stages) > 0 {
+				crossDec := decision.Combine(stages...)
+				if !crossDec.Allowed {
+					crossDec.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
+					id := recoverTopID(evData)
+					errMsg := jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP SSE event across stream boundary: "+string(crossDec.ReasonCode))
+					_, _ = fmt.Fprintf(bw, "data: %s\n\n", errMsg)
+					_ = bw.Flush()
+					if flusher != nil {
+						flusher.Flush()
+					}
+					_ = h.emitDecision(sseCtx, "mcp_sse_cross_event", "SSE", "", "", crossDec, "blocked")
+					continue
+				}
+			}
+		}
 		evDec, cleanEv := h.inspector.InspectResponse(sseCtx, sess, evData, tracker, "mcp_http_sse")
 		if !evDec.Allowed {
+			evDec.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
 			id := recoverTopID(evData)
 			errMsg := jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP SSE event: "+string(evDec.ReasonCode))
 			_, _ = fmt.Fprintf(bw, "data: %s\n\n", errMsg)
@@ -574,7 +665,28 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		if flusher != nil {
 			flusher.Flush()
 		}
+		eventsForwarded++
 	}
+}
+
+// sseInspectionText extracts JSON-RPC string leaf values so cross-event
+// detection sees adjacent text without JSON framing delimiters between them.
+func sseInspectionText(evData []byte) []byte {
+	ext, err := jsonrpc.ExtractFields(evData, jsonrpc.DefaultMaxDepth, jsonrpc.DefaultMaxNodes)
+	if err != nil || ext.BudgetExceeded || len(ext.Texts) == 0 {
+		return evData
+	}
+	parts := make([]string, 0, len(ext.Texts))
+	for _, tv := range ext.Texts {
+		if tv.Value == "" || tv.Path == "jsonrpc" || tv.Path == "method" || tv.Path == "id" {
+			continue
+		}
+		parts = append(parts, tv.Value)
+	}
+	if len(parts) == 0 {
+		return evData
+	}
+	return []byte(strings.Join(parts, "\n"))
 }
 
 func (h *HTTPHandler) handleGetSSE(w http.ResponseWriter, r *http.Request, reqID string) {
@@ -635,7 +747,19 @@ func (h *HTTPHandler) emitDecision(ctx context.Context, evType, method, toolName
 	if h.inspector == nil {
 		return nil
 	}
-	return h.inspector.recordDecisionEvidence(ctx, evType, method, redact.URL(h.upstreamRaw), toolName, reqID, d, outcome)
+	err := h.inspector.recordDecisionEvidence(ctx, evType, method, redact.URL(h.upstreamRaw), toolName, reqID, d, outcome)
+	if err != nil && h.inspector.Audit != nil {
+		h.inspector.Audit.Log(audit.Event{
+			Type:       "evidence_persist_error",
+			Transport:  d.Transport,
+			Verdict:    decision.VerdictBlock,
+			Layer:      "evidence",
+			ReasonCode: blockreason.EvidenceFailure,
+			RequestID:  reqID,
+			Message:    redact.SanitizeLogString(err.Error()),
+		})
+	}
+	return err
 }
 
 func copySafeUpstreamHeaders(dst, src, extras http.Header) {

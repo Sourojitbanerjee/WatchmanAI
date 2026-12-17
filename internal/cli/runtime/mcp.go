@@ -23,11 +23,13 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/tools"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/proxy"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
 
@@ -58,7 +60,7 @@ func MCPCmd() *cobra.Command {
 		Use:   "mcp",
 		Short: "MCP & A2A runtime mediation and inspection commands",
 	}
-	cmd.AddCommand(mcpScanCmd(), mcpProxyCmd())
+	cmd.AddCommand(mcpScanCmd(), mcpProxyCmd(), mcpBaselineCmd())
 	return cmd
 }
 
@@ -146,6 +148,76 @@ func mcpScanCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&configFile, "config", "c", "", "Watchman config file path")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit one JSON decision object per message")
+	return cmd
+}
+
+func mcpBaselineCmd() *cobra.Command {
+	var (
+		configFile string
+		target     string
+		inputFile  string
+		jsonOut    bool
+	)
+	cmd := &cobra.Command{
+		Use:   "baseline <status|approve>",
+		Short: "Show or explicitly approve the persistent MCP tools/list baseline",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] != "status" && args[0] != "approve" {
+				return fmt.Errorf("unknown baseline action %q (use status or approve)", args[0])
+			}
+			cfg, _, err := loadRuntimeConfig(configFile, false, "")
+			if err != nil {
+				return err
+			}
+			dir := cfg.MCPToolPolicy.QuarantineDir
+			if dir == "" {
+				dir = config.Defaults().MCPToolPolicy.QuarantineDir
+			}
+			if strings.TrimSpace(target) == "" {
+				target = "default"
+			}
+			path := tools.BaselinePath(dir, target)
+			out := cmd.OutOrStdout()
+			if args[0] == "status" {
+				b, err := tools.NewPersistentToolBaseline(path)
+				if err != nil {
+					return err
+				}
+				seeded, hashes := b.Snapshot()
+				if jsonOut {
+					return json.NewEncoder(out).Encode(struct {
+						Path   string            `json:"path"`
+						Seeded bool              `json:"seeded"`
+						Tools  map[string]string `json:"tools"`
+					}{Path: path, Seeded: seeded, Tools: hashes})
+				}
+				_, _ = fmt.Fprintf(out, "baseline=%s seeded=%t tools=%d\n", path, seeded, len(hashes))
+				return nil
+			}
+			if strings.TrimSpace(inputFile) == "" {
+				return fmt.Errorf("--input tools-list.json is required for approve")
+			}
+			raw, err := securefile.Read(inputFile, securefile.Options{MaxBytes: 4 * 1024 * 1024, RejectSymlink: true})
+			if err != nil {
+				return fmt.Errorf("read tools/list input: %w", err)
+			}
+			b, err := tools.NewPersistentToolBaseline(path)
+			if err != nil {
+				return err
+			}
+			n, err := b.ApproveResponse(raw)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(out, "approved %d tool definitions into %s\n", n, path)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&configFile, "config", "c", "", "Watchman config file path")
+	cmd.Flags().StringVar(&target, "target", "default", "MCP server target identity used to key the baseline")
+	cmd.Flags().StringVar(&inputFile, "input", "", "Path to a tools/list JSON-RPC response file for approve")
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit JSON output")
 	return cmd
 }
 
@@ -258,6 +330,13 @@ func mcpProxyCmd() *cobra.Command {
 			ins.Evidence = eng
 			ins.AgentID = agentID
 			ins.RequireInitialized = requireInit
+			baselineTarget := upstreamURL
+			if baselineTarget == "" && len(subArgs) > 0 {
+				baselineTarget = strings.Join(subArgs, " ")
+			}
+			if err := ins.EnablePersistentBaseline(baselineTarget); err != nil {
+				return fmt.Errorf("load persistent MCP tool baseline: %w", err)
+			}
 			sessStore := eng.Sessions
 			timeout := time.Duration(cfg.MCPInputScanning.ResponseTimeoutSeconds) * time.Second
 

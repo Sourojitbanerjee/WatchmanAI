@@ -24,7 +24,7 @@ Every receipt encodes fixed, deterministic UTF-8 JSON via `CanonicalCoreBytes()`
 | Policy ID | `policy_id` | `string` | Canonical policy SHA-256 hash when bound |
 | Rule ID | `rule_id` | `string` | Triggered rule identifier |
 | Reason code | `reason_code` | `string` | Watchman `blockreason.Reason` |
-| Reason | `reason` | `string` | Redacted human summary |
+| Reason | `reason` | `string` | Redacted human summary; streaming decisions append a signed marker such as `[watchman_stream: partial_forwarded=true]` or `[watchman_stream: stream_cancelled=true partial_forwarded=true]` because the receipt schema has no metadata map |
 | Redacted findings | `redacted_findings` | `[]RedactedFinding` | `id`, `scanner`, `rule_id`, `category`, `severity`, `action`, `location`, `reason`, `redacted_evidence`, `immutable` |
 | Previous receipt hash | `prev_receipt_hash` | `string` | `sha256:<64-hex>`; genesis is 64 zeros (`sha256:0000...`) |
 | Receipt hash | `receipt_hash` | `string` | `sha256( "watchman-receipt-core-v1\x00" \|\| CanonicalCoreBytes )` |

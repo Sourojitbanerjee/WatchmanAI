@@ -117,6 +117,14 @@ func Defaults() *Config {
 			TrustEmbeddedKeys:          true,
 			AllowUnversionedBundleLoad: true,
 		},
+		StreamingInspection: StreamingInspection{
+			Enabled:            ptrBool(true),
+			MaxEventBytes:      1024 * 1024,
+			MaxTotalBytes:      10 * 1024 * 1024,
+			WindowBytes:        512,
+			MaxEvents:          100000,
+			IdleTimeoutSeconds: 60,
+		},
 		MCPInputScanning: MCPInputScanning{
 			Enabled:      false,
 			Action:       ActionWarn,
@@ -137,9 +145,10 @@ func Defaults() *Config {
 			MaxSessions: 256,
 		},
 		ToolChainDetection: ToolChainDetection{
-			Enabled: false,
-			Action:  ActionWarn,
-			MaxGap:  DefaultMaxGap,
+			Enabled:         false,
+			Action:          ActionWarn,
+			MaxGap:          DefaultMaxGap,
+			TaintTTLSeconds: 900,
 		},
 		A2AScanning: A2AScanning{
 			Enabled:         false,
@@ -557,6 +566,27 @@ func (c *Config) ApplyDefaults() {
 	if c.Rules.MinConfidence == "" {
 		c.Rules.MinConfidence = def.Rules.MinConfidence
 	}
+	if c.StreamingInspection.Enabled == nil {
+		c.StreamingInspection.Enabled = ptrBool(true)
+	}
+	if c.StreamingInspection.Action == "" {
+		c.StreamingInspection.Action = c.ResponseScanning.Action
+	}
+	if c.StreamingInspection.MaxEventBytes == 0 {
+		c.StreamingInspection.MaxEventBytes = def.StreamingInspection.MaxEventBytes
+	}
+	if c.StreamingInspection.MaxTotalBytes == 0 {
+		c.StreamingInspection.MaxTotalBytes = def.StreamingInspection.MaxTotalBytes
+	}
+	if c.StreamingInspection.WindowBytes == 0 {
+		c.StreamingInspection.WindowBytes = def.StreamingInspection.WindowBytes
+	}
+	if c.StreamingInspection.MaxEvents == 0 {
+		c.StreamingInspection.MaxEvents = def.StreamingInspection.MaxEvents
+	}
+	if c.StreamingInspection.IdleTimeoutSeconds == 0 {
+		c.StreamingInspection.IdleTimeoutSeconds = def.StreamingInspection.IdleTimeoutSeconds
+	}
 	if c.MCPInputScanning.Action == "" {
 		c.MCPInputScanning.Action = def.MCPInputScanning.Action
 	}
@@ -583,6 +613,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.ToolChainDetection.MaxGap == 0 {
 		c.ToolChainDetection.MaxGap = def.ToolChainDetection.MaxGap
+	}
+	if c.ToolChainDetection.TaintTTLSeconds == 0 {
+		c.ToolChainDetection.TaintTTLSeconds = def.ToolChainDetection.TaintTTLSeconds
 	}
 	if c.A2AScanning.Action == "" {
 		c.A2AScanning.Action = def.A2AScanning.Action

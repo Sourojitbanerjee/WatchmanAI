@@ -373,6 +373,9 @@ func buildMCPHTTPListener(
 		ins.Adapter = eng
 		ins.Evidence = eng
 	}
+	if err := ins.EnablePersistentBaseline(opts.MCPUpstream); err != nil {
+		return nil, fmt.Errorf("load persistent MCP tool baseline: %w", err)
+	}
 	sessStore := eng.Sessions
 	if sessStore == nil {
 		sessStore = session.NewStore(session.StoreOptions{MaxSessions: max(256, cfg.MCPSessionBinding.MaxSessions)})

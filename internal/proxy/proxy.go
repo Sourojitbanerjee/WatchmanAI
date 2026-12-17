@@ -484,7 +484,33 @@ func (p *Proxy) logDecision(evType, method, target, reqID string, d decision.Dec
 
 func (p *Proxy) emitDecision(ctx context.Context, evType, method, target, reqID string, d decision.Decision, outcome string) error {
 	p.logDecision(evType, method, target, reqID, d)
-	return p.recordEvidenceOnly(ctx, evType, method, target, reqID, d, outcome)
+	err := p.recordEvidenceOnly(ctx, evType, method, target, reqID, d, outcome)
+	p.logEvidenceFailure(d.Transport, reqID, err)
+	return err
+}
+
+// logEvidenceFailure records evidence-persistence errors that would otherwise
+// be discarded at call sites that cannot change the response anymore. The
+// enforce.Engine logs its own persistence errors, so skip duplicate logging.
+func (p *Proxy) logEvidenceFailure(transport, reqID string, err error) {
+	if p == nil || err == nil || p.Logger == nil {
+		return
+	}
+	if eng, ok := p.Evidence.(*enforce.Engine); ok && eng != nil && eng == p.Engine {
+		return
+	}
+	if transport == "" {
+		transport = "proxy"
+	}
+	p.Logger.Log(audit.Event{
+		Type:       "evidence_persist_error",
+		Transport:  transport,
+		Verdict:    decision.VerdictBlock,
+		Layer:      "evidence",
+		ReasonCode: blockreason.EvidenceFailure,
+		RequestID:  reqID,
+		Message:    redact.SanitizeLogString(err.Error()),
+	})
 }
 
 func (p *Proxy) recordEvidenceOnly(ctx context.Context, evType, method, target, reqID string, d decision.Decision, outcome string) error {
@@ -499,6 +525,15 @@ func (p *Proxy) recordEvidenceOnly(ctx context.Context, evType, method, target, 
 	}
 	if rec == nil {
 		return nil
+	}
+	if ctx == nil || ctx.Err() != nil {
+		base := context.Background()
+		if ctx != nil {
+			base = context.WithoutCancel(ctx)
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(base, 2*time.Second)
+		defer cancel()
 	}
 	return rec.RecordDecision(ctx, decision.EvidenceInput{
 		EventType: evType,

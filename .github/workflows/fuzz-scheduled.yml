@@ -34,6 +34,9 @@ jobs:
           - { pkg: ./internal/normalize, target: FuzzNormalizeForDLPAndMatching }
           - { pkg: ./internal/scanner, target: FuzzScanURLAndResponse }
           - { pkg: ./internal/scanner, target: FuzzDecodeEncodings }
+          - { pkg: ./internal/scanner, target: FuzzContentEntropy }
+          - { pkg: ./internal/scanner, target: FuzzKeccak256 }
+          - { pkg: ./internal/httpstream, target: FuzzSSEReader }
           - { pkg: ./internal/mcp, target: FuzzInspectMCPAndA2A }
           - { pkg: ./internal/wsutil, target: FuzzFragmentProcess }
           - { pkg: ./internal/seedprotect, target: FuzzDetectSeedPhrase }

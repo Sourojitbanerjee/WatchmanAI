@@ -17,12 +17,16 @@ import (
 // DLPValidators maps validator names from config.DLPPattern.Validator to
 // post-match structure and checksum checks.
 var DLPValidators = map[string]func(string) bool{
-	config.ValidatorLuhn:  validateLuhn,
-	config.ValidatorMod97: validateMod97,
-	config.ValidatorABA:   validateABA,
-	config.ValidatorWIF:   validateWIF,
-	config.ValidatorDEA:   validateDEA,
-	config.ValidatorNPI:   validateNPI,
+	config.ValidatorLuhn:        validateLuhn,
+	config.ValidatorMod97:       validateMod97,
+	config.ValidatorABA:         validateABA,
+	config.ValidatorWIF:         validateWIF,
+	config.ValidatorDEA:         validateDEA,
+	config.ValidatorNPI:         validateNPI,
+	config.ValidatorBech32:      validateBech32Address,
+	config.ValidatorBase58Check: validateBase58Address,
+	config.ValidatorEIP55:       validateEthereumAddress,
+	config.ValidatorSolana:      validateSolanaAddress,
 }
 
 var (

@@ -866,6 +866,43 @@ func noteTextSegmentDecodeBudget(views []string, memo *decodingMemo) {
 	}
 }
 
+const (
+	maxJSONFragmentCandidates = 256
+	maxJSONFragmentWindow     = 1024
+)
+
+// reassembleAdjacentJSONStrings creates bounded rolling joins of adjacent JSON
+// string values so a credential split across array elements or sibling fields
+// is visible as one token window. Memory is O(window); output is capped.
+func reassembleAdjacentJSONStrings(values []string) []string {
+	if len(values) < 2 {
+		return nil
+	}
+	windowSize := 256
+	if len(values) > maxJSONFragmentCandidates {
+		windowSize = 8
+	}
+	var out []string
+	for end := 1; end < len(values) && len(out) < maxJSONFragmentCandidates; end++ {
+		start := max(0, end-windowSize+1)
+		var b strings.Builder
+		for i := start; i <= end; i++ {
+			v := values[i]
+			if len(v) > maxJSONFragmentWindow {
+				v = v[:maxJSONFragmentWindow]
+			}
+			if b.Len()+len(v) > maxJSONFragmentWindow {
+				break
+			}
+			b.WriteString(v)
+		}
+		if b.Len() >= minSegmentDecodeLen {
+			out = append(out, b.String())
+		}
+	}
+	return out
+}
+
 // extractJSONStringValues extracts scalar strings from valid JSON payloads for
 // bounded reassembly and segment scanning without mutating malformed inputs.
 func extractJSONStringValues(raw string, maxStrings int) (values []string, truncated bool) {

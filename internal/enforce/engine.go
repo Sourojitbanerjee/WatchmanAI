@@ -614,6 +614,7 @@ func (e *Engine) RecordDecision(ctx context.Context, ev decision.EvidenceInput) 
 	if d.PolicyHash == "" {
 		d.PolicyHash = cfg.CanonicalPolicyHash()
 	}
+	d.Summary = evidenceSummaryWithStreamMeta(d.Summary, d.Metadata)
 	rec, err := receipt.FromDecision(ctx, d, receipt.ActionCategory(ev.Category), ev.Operation, ev.Target, receipt.Outcome(ev.Outcome), "", e.Scanner)
 	if err != nil {
 		e.logEvidenceError(ev.Decision.Transport, ev.RequestID, err)
@@ -661,6 +662,30 @@ func (e *Engine) logEvidenceError(transport, reqID string, err error) {
 		RequestID:  reqID,
 		Message:    redact.SanitizeLogString(err.Error()),
 	})
+}
+
+// evidenceSummaryWithStreamMeta encodes streaming partial-forwarding and
+// cancellation markers into the signed receipt Reason field. The receipt schema
+// has no metadata map, so this preserves those markers across restart and
+// offline verification without changing the signed schema or outcome vocabulary.
+func evidenceSummaryWithStreamMeta(summary string, meta map[string]string) string {
+	if len(meta) == 0 {
+		return summary
+	}
+	var parts []string
+	for _, key := range []string{"partial_forwarded", "stream_cancelled", "stream_timeout"} {
+		if v, ok := meta[key]; ok && v != "" {
+			parts = append(parts, key+"="+v)
+		}
+	}
+	if len(parts) == 0 {
+		return summary
+	}
+	suffix := "[watchman_stream: " + strings.Join(parts, " ") + "]"
+	if strings.TrimSpace(summary) == "" {
+		return suffix
+	}
+	return summary + " " + suffix
 }
 
 func shouldRecordEvidence(eff config.EffectiveEvidencePolicy, ev decision.EvidenceInput) bool {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/httpstream"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 	wswrap "github.com/Sourojitbanerjee/WatchmanAI/internal/wsutil"
@@ -269,6 +271,13 @@ func (p *Proxy) relayWebSocket(
 
 	var clientWriteMu, upWriteMu sync.Mutex
 	var wg sync.WaitGroup
+	var clientForwarded, serverForwarded atomic.Int64
+	var cleanClose, policyTerminated, idleTimedOut atomic.Bool
+	rollingEnabled := cfg.StreamingInspection.Enabled == nil || *cfg.StreamingInspection.Enabled
+	rollingWindow := cfg.StreamingInspection.WindowBytes
+	if rollingWindow <= 0 {
+		rollingWindow = 512
+	}
 
 	// Client -> Upstream pump.
 	wg.Add(1)
@@ -276,6 +285,11 @@ func (p *Proxy) relayWebSocket(
 		defer wg.Done()
 		defer cancel()
 		frag := wswrap.FragmentState{MaxBytes: maxMsg}
+		var clientWindow *httpstream.RollingWindow
+		if rollingEnabled {
+			clientWindow = httpstream.NewRollingWindow(rollingWindow)
+		}
+		clientWarned := false
 		for {
 			if ctx.Err() != nil {
 				return
@@ -288,6 +302,9 @@ func (p *Proxy) relayWebSocket(
 				var ne net.Error
 				if errors.As(err, &ne) && ne.Timeout() && !idleExpired() {
 					continue
+				}
+				if errors.As(err, &ne) && ne.Timeout() && idleExpired() {
+					idleTimedOut.Store(true)
 				}
 				return
 			}
@@ -317,6 +334,7 @@ func (p *Proxy) relayWebSocket(
 			if hdr.OpCode.IsControl() {
 				switch hdr.OpCode {
 				case ws.OpClose:
+					cleanClose.Store(true)
 					code, reason := ws.ParseCloseFrameData(payload)
 					upWriteMu.Lock()
 					wswrap.WriteClientCloseFrame(upConn, code, reason)
@@ -335,6 +353,7 @@ func (p *Proxy) relayWebSocket(
 			}
 
 			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
+				policyTerminated.Store(true)
 				_ = p.emitDecision(ctx, "ws_binary_client", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary WebSocket frame rejected"), "blocked")
 				clientWriteMu.Lock()
 				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
@@ -360,6 +379,7 @@ func (p *Proxy) relayWebSocket(
 			if p.Engine != nil {
 				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_CLIENT_FRAME", targetURL)
 				if !wsFrameDec.Allowed {
+					policyTerminated.Store(true)
 					_ = p.emitDecision(ctx, "ws_client_enforced", "WS", targetURL, reqID, wsFrameDec, evidenceOutcomeFor(wsFrameDec, false))
 					clientWriteMu.Lock()
 					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
@@ -378,11 +398,31 @@ func (p *Proxy) relayWebSocket(
 					return
 				}
 				if scanText && p.Scanner != nil {
-					dlp := p.Scanner.ScanTextForDLP(ctx, string(msg), scanner.WithHost(hostname))
+					inspectText := string(msg)
+					if clientWindow != nil {
+						inspectText = string(clientWindow.Add(msg))
+					}
+					dlp := p.Scanner.ScanTextForDLP(ctx, inspectText, scanner.WithHost(hostname))
+					respRes := p.Scanner.ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
+					var stages []decision.Decision
 					if !dlp.Clean || dlp.InspectionIncomplete {
-						dec := p.applyAdapter(ctx, decision.FromTextDLP(dlp, "websocket_dlp", hostname, TransportWebSocket, cfg.RequestBodyScanning.Action))
+						stages = append(stages, decision.FromTextDLP(dlp, "websocket_dlp", hostname, TransportWebSocket, cfg.RequestBodyScanning.Action))
+					}
+					if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
+						stages = append(stages, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))
+					}
+					if len(stages) > 0 {
+						dec := p.applyAdapter(ctx, decision.Combine(stages...))
+						if dec.Allowed && clientWarned {
+							dec = decision.Allow(TransportWebSocket, "websocket")
+						}
+						if dec.Allowed && dec.Verdict == decision.VerdictWarn {
+							clientWarned = true
+						}
+						dec.SetMeta("partial_forwarded", strconv.FormatBool(clientForwarded.Load() > 0))
 						_ = audit.DirectionClientToServer
-						if eErr := p.emitDecision(ctx, "ws_client_frame", "WS", targetURL, reqID, dec, evidenceOutcomeFor(dec, false)); (eErr != nil && dec.Allowed) || !dec.Allowed {
+						if eErr := p.emitDecision(ctx, "ws_client_frame", "WS", targetURL, reqID, dec, evidenceOutcomeFor(dec, true)); (eErr != nil && dec.Allowed) || !dec.Allowed {
+							policyTerminated.Store(true)
 							if dec.Allowed {
 								dec = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
 							}
@@ -395,6 +435,8 @@ func (p *Proxy) relayWebSocket(
 							return
 						}
 					} else if eErr := p.recordEvidenceOnly(ctx, "ws_client_frame", "WS", targetURL, reqID, decision.Allow(TransportWebSocket, "websocket"), "allowed"); eErr != nil {
+						p.logEvidenceFailure(TransportWebSocket, reqID, eErr)
+						policyTerminated.Store(true)
 						evBlock := decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
 						clientWriteMu.Lock()
 						wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, evBlock.BlockInfo(reqID).WSCloseReason())
@@ -412,6 +454,7 @@ func (p *Proxy) relayWebSocket(
 			if werr != nil {
 				return
 			}
+			clientForwarded.Add(1)
 		}
 	}()
 
@@ -421,6 +464,11 @@ func (p *Proxy) relayWebSocket(
 		defer wg.Done()
 		defer cancel()
 		frag := wswrap.FragmentState{MaxBytes: maxMsg}
+		var serverWindow *httpstream.RollingWindow
+		if rollingEnabled {
+			serverWindow = httpstream.NewRollingWindow(rollingWindow)
+		}
+		serverWarned := false
 		for {
 			if ctx.Err() != nil {
 				return
@@ -433,6 +481,9 @@ func (p *Proxy) relayWebSocket(
 				var ne net.Error
 				if errors.As(err, &ne) && ne.Timeout() && !idleExpired() {
 					continue
+				}
+				if errors.As(err, &ne) && ne.Timeout() && idleExpired() {
+					idleTimedOut.Store(true)
 				}
 				return
 			}
@@ -459,6 +510,7 @@ func (p *Proxy) relayWebSocket(
 			if hdr.OpCode.IsControl() {
 				switch hdr.OpCode {
 				case ws.OpClose:
+					cleanClose.Store(true)
 					code, reason := ws.ParseCloseFrameData(payload)
 					clientWriteMu.Lock()
 					wswrap.WriteCloseFrame(clientConn, code, reason)
@@ -477,6 +529,7 @@ func (p *Proxy) relayWebSocket(
 			}
 
 			if (hdr.OpCode == ws.OpBinary || (hdr.OpCode == ws.OpContinuation && frag.Active && frag.Opcode == ws.OpBinary)) && !allowBinary {
+				policyTerminated.Store(true)
 				_ = p.emitDecision(ctx, "ws_binary_server", "WS", targetURL, reqID, decision.Block(TransportWebSocket, "websocket", blockreason.WSBinaryBlocked, "binary server WebSocket frame rejected"), "blocked")
 				clientWriteMu.Lock()
 				wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, blockreason.New(blockreason.WSBinaryBlocked, blockreason.SeverityHigh, blockreason.RetryNever).WSCloseReason())
@@ -502,6 +555,7 @@ func (p *Proxy) relayWebSocket(
 			if p.Engine != nil {
 				wsFrameDec := p.Engine.AuthorizeTunnel(clientIP, sessID, agentID, TransportWebSocket, "WS_SERVER_FRAME", targetURL)
 				if !wsFrameDec.Allowed {
+					policyTerminated.Store(true)
 					_ = p.emitDecision(ctx, "ws_server_enforced", "WS", targetURL, reqID, wsFrameDec, evidenceOutcomeFor(wsFrameDec, false))
 					clientWriteMu.Lock()
 					wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, wsFrameDec.BlockInfo(reqID).WSCloseReason())
@@ -517,23 +571,49 @@ func (p *Proxy) relayWebSocket(
 					return
 				}
 				if scanText && p.Scanner != nil {
-					respRes := p.Scanner.ScanResponseWithSuppress(ctx, string(msg), hostname, cfg.Suppress)
-					dResp := p.applyAdapter(ctx, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))
-					if !dResp.Allowed || dResp.Verdict == decision.VerdictWarn {
-						if eErr := p.emitDecision(ctx, "ws_server_frame", "WS", targetURL, reqID, dResp, evidenceOutcomeFor(dResp, false)); eErr != nil && dResp.Allowed {
+					inspectText := string(msg)
+					if serverWindow != nil {
+						inspectText = string(serverWindow.Add(msg))
+					}
+					respRes := p.Scanner.ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
+					dlpRes := p.Scanner.ScanTextForDLP(ctx, inspectText, scanner.WithInbound(), scanner.WithHost(hostname))
+					var stages []decision.Decision
+					if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
+						stages = append(stages, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))
+					}
+					if !dlpRes.Clean || dlpRes.InspectionIncomplete {
+						stages = append(stages, decision.FromTextDLP(dlpRes, "websocket_response_dlp", hostname, TransportWebSocket, cfg.ResponseScanning.Action))
+					}
+					if len(stages) > 0 {
+						dResp := p.applyAdapter(ctx, decision.Combine(stages...))
+						if dResp.Allowed && dResp.Verdict == decision.VerdictWarn && serverWarned {
+							dResp = decision.Allow(TransportWebSocket, "response")
+						}
+						if dResp.Allowed && dResp.Verdict == decision.VerdictWarn {
+							serverWarned = true
+						}
+						dResp.SetMeta("partial_forwarded", strconv.FormatBool(serverForwarded.Load() > 0))
+						if eErr := p.emitDecision(ctx, "ws_server_frame", "WS", targetURL, reqID, dResp, evidenceOutcomeFor(dResp, true)); eErr != nil && dResp.Allowed {
 							dResp = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
 						}
-					} else if eErr := p.recordEvidenceOnly(ctx, "ws_server_frame", "WS", targetURL, reqID, dResp, "allowed"); eErr != nil {
-						dResp = decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
-					}
-					if !dResp.Allowed {
+						if !dResp.Allowed {
+							policyTerminated.Store(true)
+							clientWriteMu.Lock()
+							wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, dResp.BlockInfo(reqID).WSCloseReason())
+							clientWriteMu.Unlock()
+							return
+						}
+						if len(dResp.ModifiedPayload) > 0 {
+							msg = dResp.ModifiedPayload
+						}
+					} else if eErr := p.recordEvidenceOnly(ctx, "ws_server_frame", "WS", targetURL, reqID, decision.Allow(TransportWebSocket, "response"), "allowed"); eErr != nil {
+						p.logEvidenceFailure(TransportWebSocket, reqID, eErr)
+						policyTerminated.Store(true)
+						evBlock := decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
 						clientWriteMu.Lock()
-						wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, dResp.BlockInfo(reqID).WSCloseReason())
+						wswrap.WriteCloseFrame(clientConn, ws.StatusPolicyViolation, evBlock.BlockInfo(reqID).WSCloseReason())
 						clientWriteMu.Unlock()
 						return
-					}
-					if len(dResp.ModifiedPayload) > 0 {
-						msg = dResp.ModifiedPayload
 					}
 				}
 			}
@@ -544,8 +624,30 @@ func (p *Proxy) relayWebSocket(
 			if werr != nil {
 				return
 			}
+			serverForwarded.Add(1)
 		}
 	}()
 
 	wg.Wait()
+	if cleanClose.Load() || policyTerminated.Load() {
+		return
+	}
+	// Connection ended without a close handshake or a policy decision (client
+	// cancellation, idle/max-connection timeout, or abrupt peer disconnect).
+	// Record one terminal receipt with accurate partial-forwarding state.
+	d := decision.Allow(TransportWebSocket, "websocket_stream")
+	d.SetMeta("stream_cancelled", "true")
+	d.SetMeta("partial_forwarded", strconv.FormatBool(clientForwarded.Load() > 0 || serverForwarded.Load() > 0))
+	if idleTimedOut.Load() || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		d.SetMeta("stream_timeout", "true")
+	}
+	recCtx := parentCtx
+	if recCtx == nil {
+		recCtx = context.Background()
+	} else {
+		recCtx = context.WithoutCancel(recCtx)
+	}
+	if err := p.recordEvidenceOnly(recCtx, "websocket_stream", "WS", targetURL, reqID, d, "execution_failed"); err != nil {
+		p.logEvidenceFailure(TransportWebSocket, reqID, err)
+	}
 }

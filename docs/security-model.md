@@ -54,6 +54,12 @@ Watchman is built across six phases. **Phases 1–5 implement Watchman's strict 
    - **Deployment**: Distroless non-root image (uid 65532, read-only rootfs, dropped capabilities), Compose limits, Kubernetes single-replica Deployment, default-deny NetworkPolicy, ClusterIP-only service, and secret copies at `0600`.
    - **CI and release**: SHA-pinned Actions, least-privilege permissions, scheduled fuzzing, govulncheck, gitleaks, reproducible builds, CycloneDX SBOMs, GitHub artifact attestations, keyless cosign bundles, and `scripts/verify-release.sh` with fail-closed strict mode.
 
+8. **Phase 7A–7C Content, Streaming & MCP Intelligence Controls**:
+   - **Content inspection (7A)**: Bounded multi-pass decoding is retained; content entropy now tokenizes JSON/assignments and guards UUIDs, digest context and prose (`internal/scanner/content_entropy.go`); adjacent JSON string reassembly is bounded; Bitcoin Bech32 and Base58Check, Ethereum EIP-55 and Solana (format-only, keyword-scoped) address patterns use validators; MCP arguments/results run the same entropy and DLP scanner.
+   - **Streaming (7B)**: `internal/httpstream/sse.go` adds a bounded SSE parser and rolling overlap window. Forward-proxy SSE, MCP SSE and WebSocket messages use rolling cross-boundary inspection with event/total/byte/window/time limits. Blocks stop forwarding and record the valid outcome `blocked` with `partial_forwarded` evidence when earlier content was sent. Truncation, oversize, idle timeout and evidence failures fail closed. WARN stays WARN and is not reported as BLOCK.
+   - **MCP (7C)**: Tool schema checks (`$ref`/`$schema` external URLs, sensitive property names, malformed/oversized schemas), secret-in-definition detection, persistent canonical-hash baselines with explicit CLI approval, and salted hash-only taint tracking with TTL and session isolation extend existing poisoning, drift, policy and chain checks. No cryptographic server identity is claimed.
+   - **Bounds**: entropy input 8 MiB, JSON fragment window 1024 bytes, SSE window `[32,65536]` bytes, event/total/event-count/idle limits in `streaming_inspection`, taint TTL and session/token caps.
+
 ### Honest limits
 
 Signing and provenance prove which workflow built which commit and artifact; they

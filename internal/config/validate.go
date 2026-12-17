@@ -455,6 +455,24 @@ func (c *Config) validateMCP() error {
 	if c.MCPInputScanning.ResponseTimeoutSeconds < 0 {
 		return fmt.Errorf("mcp_input_scanning.response_timeout_seconds must not be negative")
 	}
+	if c.StreamingInspection.Action != "" && !isAllowedAction(c.StreamingInspection.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
+		return fmt.Errorf("streaming_inspection.action %q is invalid", c.StreamingInspection.Action)
+	}
+	if c.StreamingInspection.MaxEventBytes <= 0 {
+		return fmt.Errorf("streaming_inspection.max_event_bytes must be positive")
+	}
+	if c.StreamingInspection.MaxTotalBytes < c.StreamingInspection.MaxEventBytes {
+		return fmt.Errorf("streaming_inspection.max_total_bytes must be >= max_event_bytes")
+	}
+	if c.StreamingInspection.WindowBytes < 32 || c.StreamingInspection.WindowBytes > 64*1024 {
+		return fmt.Errorf("streaming_inspection.window_bytes must be in [32, 65536]")
+	}
+	if c.StreamingInspection.MaxEvents <= 0 {
+		return fmt.Errorf("streaming_inspection.max_events must be positive")
+	}
+	if c.StreamingInspection.IdleTimeoutSeconds <= 0 {
+		return fmt.Errorf("streaming_inspection.idle_timeout_seconds must be positive")
+	}
 	if !isAllowedAction(c.MCPToolScanning.Action, ActionBlock, ActionWarn, ActionStrip, ActionAllow) {
 		return fmt.Errorf("mcp_tool_scanning.action %q is invalid", c.MCPToolScanning.Action)
 	}
@@ -509,6 +527,9 @@ func (c *Config) validateMCP() error {
 	}
 	if c.ToolChainDetection.MaxGap < 0 {
 		return fmt.Errorf("tool_chain_detection.max_gap must not be negative")
+	}
+	if c.ToolChainDetection.TaintTTLSeconds < 0 {
+		return fmt.Errorf("tool_chain_detection.taint_ttl_seconds must not be negative")
 	}
 	for i, p := range c.ToolChainDetection.Patterns {
 		if strings.TrimSpace(p.Name) == "" || len(p.Sequence) < 2 {
@@ -785,7 +806,7 @@ func isAllowedSeverity(sev string) bool {
 
 func isAllowedValidator(v string) bool {
 	switch v {
-	case ValidatorLuhn, ValidatorMod97, ValidatorABA, ValidatorWIF, ValidatorDEA, ValidatorNPI:
+	case ValidatorLuhn, ValidatorMod97, ValidatorABA, ValidatorWIF, ValidatorDEA, ValidatorNPI, ValidatorBech32, ValidatorBase58Check, ValidatorEIP55, ValidatorSolana:
 		return true
 	default:
 		return false

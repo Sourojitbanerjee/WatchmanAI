@@ -13,3 +13,10 @@ description = "Synthetic high-entropy fixtures used by DLP scanner tests"
 paths = [
   '''internal/scanner/dlp_test\.go''',
 ]
+
+[[allowlists]]
+description = "Exact synthetic content-entropy fixture values used in tests"
+regexes = [
+  '''Zq7Lm2Xp9Rt4Vw8Yb1Nc6Hk3Df5Gs0Jd''',
+  '''AbCdEfGh1234567890IjKlMnOpQrStUv''',
+]

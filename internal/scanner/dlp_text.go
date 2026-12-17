@@ -120,6 +120,22 @@ func (s *Scanner) scanPatternSetText(ctx context.Context, text string, memo *dec
 		}
 	}
 
+	// Bounded cross-fragment reassembly of adjacent JSON string values.
+	if jsonStrings, _ := extractJSONStringValues(text, maxDecodeCandidates); len(jsonStrings) > 1 {
+		for _, joined := range reassembleAdjacentJSONStrings(jsonStrings) {
+			if ctx != nil && ctx.Err() != nil {
+				break
+			}
+			normJoined := memo.normalize(joined)
+			matches = append(matches, matchPatternsInView(normJoined, encodingPlain, "json_fragment_join", opts.host, patterns, "", nil)...)
+			if len(normJoined) >= minSegmentDecodeLen {
+				for _, d := range memo.decode(normJoined, true) {
+					matches = append(matches, matchPatternsInView(memo.normalize(d.text), d.encoding, d.encoding+"_decoded:json_fragment_join", opts.host, patterns, "", nil)...)
+				}
+			}
+		}
+	}
+
 	// Bounded recursive fixpoint decoding over whole text.
 	for _, d := range memo.decode(cleaned, true) {
 		if ctx != nil && ctx.Err() != nil {

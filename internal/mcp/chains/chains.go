@@ -7,9 +7,15 @@
 package chains
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
@@ -21,6 +27,9 @@ import (
 const (
 	maxTrackedSessions = 4096
 	maxHistoryPerSess  = 128
+	maxTaintPerSess    = 256
+	maxTaintTokensScan = 512
+	defaultTaintTTL    = 900 * time.Second
 
 	// Sensitivity labels for toxic-flow / lethal-trifecta chain matching.
 	SensitivityUntrustedSource = "untrusted_source"
@@ -53,6 +62,7 @@ type callRecord struct {
 type sessionHistory struct {
 	mu      sync.Mutex
 	records []callRecord
+	taint   map[string]time.Time
 }
 
 // Verdict summarizes a tool-chain evaluation result.
@@ -70,6 +80,8 @@ type Matcher struct {
 	action   string
 	maxGap   int
 	patterns []pattern
+	taintTTL time.Duration
+	salt     [32]byte
 
 	mu       sync.Mutex
 	sessions map[string]*sessionHistory
@@ -108,13 +120,194 @@ func New(cfg config.ToolChainDetection) *Matcher {
 			action:   act,
 		})
 	}
-	return &Matcher{
+	ttl := defaultTaintTTL
+	if cfg.TaintTTLSeconds > 0 {
+		ttl = time.Duration(cfg.TaintTTLSeconds) * time.Second
+	}
+	m := &Matcher{
 		enabled:  true,
 		action:   action,
 		maxGap:   cfg.MaxGap,
 		patterns: pats,
+		taintTTL: ttl,
 		sessions: make(map[string]*sessionHistory),
 	}
+	_, _ = rand.Read(m.salt[:])
+	return m
+}
+
+// RecordOutput records salted SHA-256 hashes of secret-like tokens returned by
+// a tool or resource. Only hashes are retained, never plaintext secrets.
+func (m *Matcher) RecordOutput(sessionKey, outputText string) {
+	if m == nil || !m.enabled || sessionKey == "" || outputText == "" {
+		return
+	}
+	h := m.getOrCreateSession(sessionKey)
+	if h == nil {
+		return
+	}
+	now := time.Now()
+	tokens := taintCandidateTokens(outputText)
+	if len(tokens) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.taint == nil {
+		h.taint = make(map[string]time.Time)
+	}
+	for hash, exp := range h.taint {
+		if now.After(exp) {
+			delete(h.taint, hash)
+		}
+	}
+	for _, tok := range tokens {
+		if len(h.taint) >= maxTaintPerSess {
+			break
+		}
+		h.taint[m.hashToken(tok)] = now.Add(m.taintTTL)
+	}
+}
+
+// CheckTaint reports whether arguments to a network/execution/write tool
+// contain a value previously returned in this session (hash match only).
+func (m *Matcher) CheckTaint(sessionKey, toolName, argsText string) Verdict {
+	if m == nil || !m.enabled || sessionKey == "" || argsText == "" {
+		return Verdict{Action: config.ActionAllow}
+	}
+	cat, _ := classifyTool(toolName, argsText)
+	switch cat {
+	case "network", "exec", "persist", "write":
+	default:
+		return Verdict{Action: config.ActionAllow}
+	}
+	m.mu.Lock()
+	h := m.sessions[sessionKey]
+	m.mu.Unlock()
+	if h == nil {
+		return Verdict{Action: config.ActionAllow}
+	}
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.taint) == 0 {
+		return Verdict{Action: config.ActionAllow}
+	}
+	for _, tok := range taintCandidateTokens(argsText) {
+		exp, ok := h.taint[m.hashToken(tok)]
+		if !ok {
+			continue
+		}
+		if now.After(exp) {
+			delete(h.taint, m.hashToken(tok))
+			continue
+		}
+		return Verdict{
+			Matched:     true,
+			PatternName: "tainted-output-exfiltration",
+			Severity:    config.SeverityCritical,
+			Action:      m.action,
+			Reason:      fmt.Sprintf("argument to %q contains a value previously returned by a tool in this session", toolName),
+		}
+	}
+	return Verdict{Action: config.ActionAllow}
+}
+
+func (m *Matcher) hashToken(tok string) string {
+	h := sha256.New()
+	h.Write(m.salt[:])
+	h.Write([]byte(tok))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+const (
+	minTaintTokenLen = 16
+	maxTaintTokenLen = 512
+)
+
+// isTaintDelimiter reports ASCII token separators and Unicode whitespace or
+// control runes. Malformed UTF-8 bytes decode to RuneError and stay inside the
+// token, which isTaintCandidate then rejects as non-ASCII.
+func isTaintDelimiter(r rune) bool {
+	if r < utf8.RuneSelf {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+		switch r {
+		case ' ', '=', ',', ':', ';', '"', '\'', '`', '{', '}', '[', ']', '(', ')', '<', '>', '|', '\\', '/', '&', '?', '#':
+			return true
+		default:
+			return false
+		}
+	}
+	return unicode.IsSpace(r) || unicode.IsControl(r)
+}
+
+func taintCandidateTokens(text string) []string {
+	var seen map[string]struct{}
+	var out []string
+	start := -1
+	flush := func(end int) bool {
+		if start < 0 {
+			return true
+		}
+		tok := text[start:end]
+		start = -1
+		if !isTaintCandidate(tok) {
+			return true
+		}
+		if seen == nil {
+			seen = make(map[string]struct{}, 8)
+		}
+		if _, ok := seen[tok]; ok {
+			return true
+		}
+		seen[tok] = struct{}{}
+		out = append(out, tok)
+		return len(out) < maxTaintTokensScan
+	}
+	for i := 0; i < len(text); {
+		r, size := rune(text[i]), 1
+		if r >= utf8.RuneSelf {
+			r, size = utf8.DecodeRuneInString(text[i:])
+		}
+		if isTaintDelimiter(r) {
+			if !flush(i) {
+				return out
+			}
+			start = -1
+			i += size
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+		i += size
+	}
+	flush(len(text))
+	return out
+}
+
+func isTaintCandidate(tok string) bool {
+	if len(tok) < minTaintTokenLen || len(tok) > maxTaintTokenLen {
+		return false
+	}
+	var hasLetter, hasDigit, hasUpper, hasLower bool
+	for i := range len(tok) {
+		c := tok[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			hasLetter, hasUpper = true, true
+		case c >= 'a' && c <= 'z':
+			hasLetter, hasLower = true, true
+		case c >= '0' && c <= '9':
+			hasDigit = true
+		case c == '-' || c == '_' || c == '.' || c == '+' || c == '=':
+		default:
+			return false
+		}
+	}
+	return hasLetter && hasDigit && (hasUpper || hasLower)
 }
 
 // CheckAndRecord appends the current tool invocation to sessionKey's isolated
@@ -187,7 +380,7 @@ func (m *Matcher) getOrCreateSession(sessionKey string) *sessionHistory {
 	if len(m.sessions) >= maxTrackedSessions {
 		return nil
 	}
-	h := &sessionHistory{}
+	h := &sessionHistory{taint: make(map[string]time.Time)}
 	m.sessions[sessionKey] = h
 	return h
 }

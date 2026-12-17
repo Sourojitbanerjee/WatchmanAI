@@ -73,12 +73,16 @@ const (
 
 // DLP checksum validator identifiers.
 const (
-	ValidatorLuhn  = "luhn"
-	ValidatorMod97 = "mod97"
-	ValidatorABA   = "aba"
-	ValidatorWIF   = "wif"
-	ValidatorDEA   = "dea"
-	ValidatorNPI   = "npi"
+	ValidatorLuhn        = "luhn"
+	ValidatorMod97       = "mod97"
+	ValidatorABA         = "aba"
+	ValidatorWIF         = "wif"
+	ValidatorDEA         = "dea"
+	ValidatorNPI         = "npi"
+	ValidatorBech32      = "bech32"
+	ValidatorBase58Check = "base58check"
+	ValidatorEIP55       = "eip55"
+	ValidatorSolana      = "solana"
 )
 
 // Browser shield constants.
@@ -159,6 +163,7 @@ type Config struct {
 	RequestBodyScanning RequestBodyScanning `yaml:"request_body_scanning" json:"request_body_scanning"`
 	ResponseScanning    ResponseScanning    `yaml:"response_scanning" json:"response_scanning"`
 	Rules               Rules               `yaml:"rules" json:"rules"`
+	StreamingInspection StreamingInspection `yaml:"streaming_inspection" json:"streaming_inspection"`
 	MCPInputScanning    MCPInputScanning    `yaml:"mcp_input_scanning" json:"mcp_input_scanning"`
 	MCPToolScanning     MCPToolScanning     `yaml:"mcp_tool_scanning" json:"mcp_tool_scanning"`
 	MCPToolPolicy       MCPToolPolicy       `yaml:"mcp_tool_policy" json:"mcp_tool_policy"`
@@ -389,6 +394,19 @@ type TrustedKey struct {
 	Tier      string `yaml:"tier,omitempty" json:"tier,omitempty"`
 }
 
+// StreamingInspection configures bounded rolling inspection of streaming HTTP
+// SSE responses, MCP SSE and WebSocket messages. Action defaults to the
+// response_scanning.action when empty.
+type StreamingInspection struct {
+	Enabled            *bool  `yaml:"enabled" json:"enabled"`
+	Action             string `yaml:"action,omitempty" json:"action,omitempty"`
+	MaxEventBytes      int64  `yaml:"max_event_bytes" json:"max_event_bytes"`
+	MaxTotalBytes      int64  `yaml:"max_total_bytes" json:"max_total_bytes"`
+	WindowBytes        int    `yaml:"window_bytes" json:"window_bytes"`
+	MaxEvents          int    `yaml:"max_events" json:"max_events"`
+	IdleTimeoutSeconds int    `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
+}
+
 // MCPInputScanning configures outbound MCP request argument scanning.
 type MCPInputScanning struct {
 	Enabled                bool   `yaml:"enabled" json:"enabled"`
@@ -403,6 +421,7 @@ type MCPToolScanning struct {
 	Action           string `yaml:"action" json:"action"`
 	NewToolAdmission string `yaml:"new_tool_admission" json:"new_tool_admission"`
 	DetectDrift      bool   `yaml:"detect_drift" json:"detect_drift"`
+	PersistBaseline  bool   `yaml:"persist_baseline,omitempty" json:"persist_baseline,omitempty"`
 }
 
 // MCPToolPolicy configures allow/deny/ask rules per MCP tool.
@@ -434,10 +453,11 @@ type MCPSessionBinding struct {
 
 // ToolChainDetection configures multi-step tool sequence anomaly detection.
 type ToolChainDetection struct {
-	Enabled  bool           `yaml:"enabled" json:"enabled"`
-	Action   string         `yaml:"action" json:"action"`
-	MaxGap   int            `yaml:"max_gap" json:"max_gap"`
-	Patterns []ChainPattern `yaml:"patterns" json:"patterns"`
+	Enabled         bool           `yaml:"enabled" json:"enabled"`
+	Action          string         `yaml:"action" json:"action"`
+	MaxGap          int            `yaml:"max_gap" json:"max_gap"`
+	TaintTTLSeconds int            `yaml:"taint_ttl_seconds,omitempty" json:"taint_ttl_seconds,omitempty"`
+	Patterns        []ChainPattern `yaml:"patterns" json:"patterns"`
 }
 
 // ChainPattern defines a forbidden or high-risk sequence of tool invocations.

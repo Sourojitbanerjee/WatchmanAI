@@ -88,6 +88,41 @@ implemented.
   Sigstore trust root and GitHub. Air-gapped verification needs a mirrored trust
   root, which is not documented here.
 
+## Phase 7A–7C limits
+
+- Streaming inspection cannot retract content that was already forwarded. A block
+  after the first clean event is a partial-forward block, reported with the valid
+  receipt outcome `blocked`, decision metadata `partial_forwarded`, and a signed
+  receipt `reason` marker `[watchman_stream: partial_forwarded=true]`. The signed
+  receipt schema has no metadata map and no dedicated partial-block outcome.
+- Cancellation and WebSocket termination receipts use the valid outcome
+  `execution_failed` with `stream_cancelled` (and `stream_timeout` where
+  applicable) plus `partial_forwarded`, persisted in decision metadata and in the
+  signed receipt `reason` marker.
+- Cross-event and cross-message detection has a fixed horizon of
+  `streaming_inspection.window_bytes` (default 512 bytes). A payload split over a
+  longer distance is not reassembled. Memory per stream is O(window) plus one
+  event.
+- HTTP SSE streaming applies to forward-proxy responses (including decrypted TLS
+  interception). The `/fetch` JSON endpoint still buffers the whole response and
+  remains bounded by `fetch_proxy.max_response_mb` and
+  `response_scanning.max_scan_bytes`.
+- `streaming_inspection.action: strip` is treated as block for streams because
+  boundary-spanning matches cannot be safely spliced.
+- Content entropy and taint analysis can produce false positives. UUIDs, hash
+  digests near digest keywords, and prose are filtered, but operators should use
+  `warn` action or exclusions for known benign high-entropy tokens.
+- Ethereum EIP-55 and Solana public address checksum validation are not
+  implemented. BTC Bech32 and Base58Check addresses are validated.
+- Persistent tool baselines identify tools by operator-supplied target string and
+  canonical SHA-256 hashes. This is not cryptographic server identity and does not
+  verify a remote server certificate or binary provenance automatically.
+- Taint flow matches exact secret-like tokens by salted hash. Re-encoded secrets
+  rely on the scanner's decode pass, not on taint matching. Taint coverage is
+  bounded by history size, token length and TTL.
+- MCP tool-call inspection still uses complete JSON-RPC frames except SSE rolling
+  inspection; partial JSON before frame completion is rejected as malformed.
+
 ## Testing
 
 - CI workflows were validated with `actionlint`; they were not executed on
@@ -96,3 +131,12 @@ implemented.
   was available for runtime tests.
 - Performance numbers from local microbenchmarks are indicative only. They are
   not production capacity guarantees.
+- Stage 7A–7C validation is local only (unit, race, fuzz smoke, benchmarks and
+  cross-builds). GitHub Actions and live deployment environments were not run
+  for this stage in this workspace.
+
+## Cryptocurrency address detection (Stage 7A follow-up)
+
+- Solana addresses have no checksum. Validation checks Base58 decoding to exactly 32 bytes, and the default pattern requires nearby keywords to limit false positives; remove `keywords` in a custom rule to match context-free.
+- EIP-55 mixed-case Ethereum addresses require an exact Keccak-256 checksum; uniform-case addresses are accepted without checksum verification per EIP-55 convention.
+- Address detection does not provide address-substitution comparison or allowlisting; matches are redacted and reported through the standard DLP finding path.

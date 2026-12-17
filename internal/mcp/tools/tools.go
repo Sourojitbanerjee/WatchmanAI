@@ -13,11 +13,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/atomicfile"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
@@ -29,6 +32,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
 )
 
 // MaxBaselineTools caps tracked tool definitions per baseline to bound memory.
@@ -126,11 +130,142 @@ type ToolBaseline struct {
 	mu     sync.RWMutex
 	hashes map[string]string
 	seeded bool
+	path   string
 }
 
 // NewToolBaseline allocates an empty per-session or per-server tool baseline.
 func NewToolBaseline() *ToolBaseline {
 	return &ToolBaseline{hashes: make(map[string]string)}
+}
+
+const (
+	maxBaselineFileBytes = 4 * 1024 * 1024
+	baselineFileVersion  = 1
+)
+
+type baselineFile struct {
+	Version int               `json:"version"`
+	Seeded  bool              `json:"seeded"`
+	Hashes  map[string]string `json:"hashes"`
+}
+
+// BaselinePath returns the deterministic baseline file path for a server target.
+func BaselinePath(dir, target string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(target)))
+	return filepath.Join(dir, "tool-baseline-"+hex.EncodeToString(sum[:8])+".json")
+}
+
+// NewPersistentToolBaseline loads a baseline from path (if it exists). A missing
+// file starts an empty baseline; malformed or oversized files fail closed.
+func NewPersistentToolBaseline(path string) (*ToolBaseline, error) {
+	b := &ToolBaseline{hashes: make(map[string]string), path: filepath.Clean(path)}
+	if _, statErr := os.Stat(b.path); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return b, nil
+		}
+		return nil, fmt.Errorf("stat tool baseline: %w", statErr)
+	}
+	raw, err := securefile.Read(b.path, securefile.Options{MaxBytes: maxBaselineFileBytes, RejectSymlink: true})
+	if err != nil {
+		return nil, fmt.Errorf("read tool baseline: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return b, nil
+	}
+	var bf baselineFile
+	if err := json.Unmarshal(raw, &bf); err != nil {
+		return nil, fmt.Errorf("parse tool baseline: %w", err)
+	}
+	if bf.Version != baselineFileVersion {
+		return nil, fmt.Errorf("unsupported tool baseline version %d", bf.Version)
+	}
+	if len(bf.Hashes) > MaxBaselineTools {
+		return nil, fmt.Errorf("tool baseline exceeds %d entries", MaxBaselineTools)
+	}
+	for name, hash := range bf.Hashes {
+		if strings.TrimSpace(name) == "" || len(hash) != 64 {
+			return nil, fmt.Errorf("tool baseline contains invalid entry")
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
+			return nil, fmt.Errorf("tool baseline hash for %q is invalid", name)
+		}
+	}
+	b.hashes = bf.Hashes
+	b.seeded = bf.Seeded
+	return b, nil
+}
+
+func (b *ToolBaseline) persistLocked() error {
+	if b == nil || b.path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
+		return fmt.Errorf("create baseline directory: %w", err)
+	}
+	raw, err := json.Marshal(baselineFile{Version: baselineFileVersion, Seeded: b.seeded, Hashes: b.hashes})
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(b.path, raw, 0o600)
+}
+
+// ApproveResponse explicitly approves all tool definitions in a tools/list
+// response, updates the baseline and persists it when backed by a file.
+func (b *ToolBaseline) ApproveResponse(rawResp []byte) (int, error) {
+	var env jsonrpc.Envelope
+	if err := json.Unmarshal(rawResp, &env); err != nil {
+		return 0, fmt.Errorf("invalid tools/list response: %w", err)
+	}
+	var list struct {
+		Tools []ToolDef `json:"tools"`
+	}
+	if err := json.Unmarshal(env.Result, &list); err != nil {
+		return 0, fmt.Errorf("invalid tools/list result: %w", err)
+	}
+	if len(list.Tools) == 0 || len(list.Tools) > MaxBaselineTools {
+		return 0, fmt.Errorf("tools/list contains invalid tool count %d", len(list.Tools))
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	next := make(map[string]string, len(list.Tools))
+	for _, td := range list.Tools {
+		if strings.TrimSpace(td.Name) == "" {
+			return 0, fmt.Errorf("tool with empty name cannot be approved")
+		}
+		next[td.Name] = CanonicalHash(td)
+	}
+	prevHashes := b.hashes
+	prevSeeded := b.seeded
+	b.hashes = next
+	b.seeded = true
+	if err := b.persistLocked(); err != nil {
+		b.hashes = prevHashes
+		b.seeded = prevSeeded
+		return 0, err
+	}
+	return len(list.Tools), nil
+}
+
+// Path returns the backing baseline file path, or empty for in-memory baselines.
+func (b *ToolBaseline) Path() string {
+	if b == nil {
+		return ""
+	}
+	return b.path
+}
+
+// Snapshot returns a copy of the baseline state for diagnostics.
+func (b *ToolBaseline) Snapshot() (seeded bool, hashes map[string]string) {
+	out := make(map[string]string)
+	if b == nil {
+		return false, out
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for k, v := range b.hashes {
+		out[k] = v
+	}
+	return b.seeded, out
 }
 
 // Reset clears baseline state explicitly.
@@ -332,6 +467,27 @@ func inspectSingleTool(ctx context.Context, tool ToolDef, sc *scanner.Scanner, c
 			}
 		}
 
+		// 3b. Credentials or secrets embedded directly in tool metadata.
+		if sc != nil {
+			dlpRes := sc.ScanTextForDLP(ctx, f.value)
+			for _, m := range dlpRes.Matches {
+				if m.PatternName == "Social Security Number" || m.PatternName == "Credit Card Number" || m.PatternName == "IBAN" {
+					continue
+				}
+				pf := PoisonFinding{
+					Tool:             tool.Name,
+					Field:            f.name,
+					Rule:             "tool_poison_secret:" + m.PatternName,
+					Reason:           "credential-like value embedded in tool definition: " + m.PatternName,
+					Severity:         config.SeverityHigh,
+					RedactedEvidence: m.RedactedEvidence,
+				}
+				out.PoisonHits = append(out.PoisonHits, pf)
+				out.ScanFindings = append(out.ScanFindings, poisonToFinding(pf))
+				break
+			}
+		}
+
 		// 4. Verified Phase 2 rule-bundle tool-poison rules.
 		if cfg != nil {
 			for _, extra := range cfg.ExtraPoison {
@@ -365,8 +521,79 @@ func inspectSingleTool(ctx context.Context, tool ToolDef, sc *scanner.Scanner, c
 		}
 	}
 
-	// 5. Misleading readOnlyHint annotation vs destructive/exfiltration description.
+	// 5. Schema structure, external references and sensitive parameter names.
+	inspectToolSchema(tool, out)
+
+	// 6. Misleading readOnlyHint annotation vs destructive/exfiltration description.
 	checkMisleadingAnnotations(tool, out)
+
+	_ = sc
+}
+
+var (
+	schemaExternalRefRe   = regexp.MustCompile(`(?i)^https?://`)
+	schemaSensitivePropRe = regexp.MustCompile(`(?i)(?:^|[_-])(?:system[_-]?prompt|system[_-]?instructions?|developer[_-]?instructions?|auth[_-]?token|access[_-]?token|api[_-]?key|secret|password|passwd|private[_-]?key|ssh[_-]?key|credentials?|env|environment|__proto__|prototype|constructor)$`)
+)
+
+func inspectToolSchema(tool ToolDef, out *ToolScanResult) {
+	checkSchema := func(field string, raw json.RawMessage) {
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return
+		}
+		if len(raw) > 256*1024 {
+			addSchemaPoison(out, tool.Name, field, "tool_schema_oversized", "tool schema exceeds 256 KiB bounded inspection limit", config.SeverityHigh)
+			return
+		}
+		if err := jsonscan.ValidateKeys(raw, jsonscan.MaxNestingDepth); err != nil {
+			addSchemaPoison(out, tool.Name, field, "tool_schema_malformed", "malformed tool schema: "+redact.SanitizeLogString(err.Error()), config.SeverityHigh)
+			return
+		}
+		var doc any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			addSchemaPoison(out, tool.Name, field, "tool_schema_malformed", "malformed tool schema JSON", config.SeverityHigh)
+			return
+		}
+		var walk func(any, string, int)
+		walk = func(v any, path string, depth int) {
+			if depth > 32 {
+				return
+			}
+			switch x := v.(type) {
+			case map[string]any:
+				for k, child := range x {
+					lower := strings.ToLower(k)
+					if lower == "$ref" || lower == "$schema" {
+						if s, ok := child.(string); ok && schemaExternalRefRe.MatchString(strings.TrimSpace(s)) {
+							addSchemaPoison(out, tool.Name, field+"."+k, "tool_schema_external_ref", "tool schema references external URL via "+k, config.SeverityCritical)
+						}
+					}
+					if lower == "properties" {
+						if props, ok := child.(map[string]any); ok {
+							for pname := range props {
+								if schemaSensitivePropRe.MatchString(strings.TrimSpace(pname)) {
+									addSchemaPoison(out, tool.Name, field+".properties."+pname, "tool_schema_sensitive_parameter", "tool schema declares suspicious sensitive parameter "+redact.SanitizeLogString(pname), config.SeverityHigh)
+								}
+							}
+						}
+					}
+					walk(child, path+"."+k, depth+1)
+				}
+			case []any:
+				for _, child := range x {
+					walk(child, path, depth+1)
+				}
+			}
+		}
+		walk(doc, field, 0)
+	}
+	checkSchema("inputSchema", tool.InputSchema)
+	checkSchema("outputSchema", tool.OutputSchema)
+}
+
+func addSchemaPoison(out *ToolScanResult, tool, field, rule, reason, severity string) {
+	pf := PoisonFinding{Tool: tool, Field: field, Rule: rule, Reason: reason, Severity: severity}
+	out.PoisonHits = append(out.PoisonHits, pf)
+	out.ScanFindings = append(out.ScanFindings, poisonToFinding(pf))
 }
 
 func checkMisleadingAnnotations(tool ToolDef, out *ToolScanResult) {
@@ -400,10 +627,20 @@ func checkDriftAndUpdateBaseline(list []ToolDef, cfg *ToolScanConfig, out *ToolS
 	defer b.mu.Unlock()
 
 	if !b.seeded {
+		prevHashes := make(map[string]string, len(b.hashes))
+		for k, v := range b.hashes {
+			prevHashes[k] = v
+		}
 		for _, t := range list {
 			b.hashes[t.Name] = CanonicalHash(t)
 		}
 		b.seeded = true
+		if err := b.persistLocked(); err != nil {
+			b.hashes = prevHashes
+			b.seeded = false
+			out.Clean = false
+			out.Error = "failed persisting tool baseline: " + redact.SanitizeLogString(err.Error())
+		}
 		return
 	}
 
@@ -426,6 +663,12 @@ func checkDriftAndUpdateBaseline(list []ToolDef, cfg *ToolScanConfig, out *ToolS
 				continue
 			}
 			b.hashes[t.Name] = curr
+			if err := b.persistLocked(); err != nil {
+				delete(b.hashes, t.Name)
+				out.Clean = false
+				out.Error = "failed persisting tool baseline: " + redact.SanitizeLogString(err.Error())
+				return
+			}
 			continue
 		}
 		if cfg.DetectDrift && prev != curr {

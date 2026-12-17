@@ -50,6 +50,7 @@ tidy-check:
 
 source-header-check:
 	@./scripts/check-source-headers.sh
+	@./scripts/test-source-headers.sh
 
 check-toolchain:
 	@./scripts/check-toolchain-consistency.sh
@@ -69,6 +70,9 @@ fuzz-smoke:
 		"./internal/normalize FuzzNormalizeForDLPAndMatching" \
 		"./internal/scanner FuzzScanURLAndResponse" \
 		"./internal/scanner FuzzDecodeEncodings" \
+		"./internal/scanner FuzzContentEntropy" \
+		"./internal/scanner FuzzKeccak256" \
+		"./internal/httpstream FuzzSSEReader" \
 		"./internal/mcp FuzzInspectMCPAndA2A" \
 		"./internal/wsutil FuzzFragmentProcess" \
 		"./internal/seedprotect FuzzDetectSeedPhrase" \

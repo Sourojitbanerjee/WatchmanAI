@@ -218,24 +218,23 @@ func inspectDecodedBody(ctx context.Context, sc *scanner.Scanner, cfg *config.Co
 		if minLen <= 0 {
 			minLen = 32
 		}
-		for _, tok := range strings.Fields(joined) {
-			if len(tok) >= minLen && scanner.ShannonEntropy(tok) >= cfg.RequestBodyScanning.ContentEntropyThreshold {
-				f := finding.Finding{
-					ID:       finding.DeterministicID("body_entropy", host, redact.Placeholder("entropy", 1)),
-					Scanner:  "body_entropy",
-					RuleID:   "high_entropy_body_token",
-					Category: finding.CategoryEntropy,
-					Severity: config.SeverityMedium,
-					Action:   cfg.RequestBodyScanning.ContentEntropyAction,
-					Location: host,
-					Reason:   fmt.Sprintf("high-entropy token (len=%d) in outbound body", len(tok)),
-				}
-				if cfg.RequestBodyScanning.ContentEntropyAction == config.ActionBlock {
-					return decision.Combine(dlpDec, decision.Block(transport, "body_entropy", blockreason.ContentEntropy, f.Reason, f)), nil
-				}
-				dlpDec = decision.Combine(dlpDec, decision.Warn(transport, "body_entropy", blockreason.ContentEntropy, f.Reason, f))
-				break
+		if hits := scanner.ScanContentEntropy(joined, minLen, cfg.RequestBodyScanning.ContentEntropyThreshold); len(hits) > 0 {
+			hit := hits[0]
+			f := finding.Finding{
+				ID:               finding.DeterministicID("body_entropy", host, redact.Placeholder("entropy", 1)),
+				Scanner:          "body_entropy",
+				RuleID:           "high_entropy_body_token",
+				Category:         finding.CategoryEntropy,
+				Severity:         config.SeverityMedium,
+				Action:           cfg.RequestBodyScanning.ContentEntropyAction,
+				Location:         host,
+				Reason:           fmt.Sprintf("high-entropy token (len=%d) in outbound body", hit.Length),
+				RedactedEvidence: finding.RedactValue(joined[hit.Position : hit.Position+hit.Length]),
 			}
+			if cfg.RequestBodyScanning.ContentEntropyAction == config.ActionBlock {
+				return decision.Combine(dlpDec, decision.Block(transport, "body_entropy", blockreason.ContentEntropy, f.Reason, f)), nil
+			}
+			dlpDec = decision.Combine(dlpDec, decision.Warn(transport, "body_entropy", blockreason.ContentEntropy, f.Reason, f))
 		}
 	}
 

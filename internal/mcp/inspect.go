@@ -85,6 +85,30 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 	}, nil
 }
 
+// EnablePersistentBaseline switches tool drift tracking to a persistent file
+// baseline under mcp_tool_policy.quarantine_dir keyed by server target.
+func (ins *Inspector) EnablePersistentBaseline(target string) error {
+	if ins == nil || ins.Config == nil || !ins.Config.MCPToolScanning.PersistBaseline {
+		return nil
+	}
+	dir := ins.Config.MCPToolPolicy.QuarantineDir
+	if dir == "" {
+		dir = config.Defaults().MCPToolPolicy.QuarantineDir
+	}
+	if strings.TrimSpace(target) == "" {
+		target = "default"
+	}
+	b, err := tools.NewPersistentToolBaseline(tools.BaselinePath(dir, target))
+	if err != nil {
+		return err
+	}
+	ins.ToolBaseline = b
+	if ins.Target == "" {
+		ins.Target = target
+	}
+	return nil
+}
+
 // InspectRequest parses, validates, normalizes, and scans an outbound agent -> server
 // MCP or A2A message (object or JSON-RPC batch). It returns the unified Decision,
 // optional rewritten bytes (when redaction modifies arguments), and per-message RequestMeta
@@ -321,8 +345,12 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 		stages = append(stages, pv.Decision(transport))
 	}
 
-	// 3. Multi-step session tool-chain anomaly detection.
+	// 3. Multi-step session tool-chain and hashed taint-flow detection.
 	if ins.Chains != nil && sess != nil {
+		tv := ins.Chains.CheckTaint(sess.ID(), params.Name, string(params.Arguments))
+		if tv.Matched {
+			stages = append(stages, tv.Decision(transport, sess.ID()))
+		}
 		cv := ins.Chains.CheckAndRecord(sess.ID(), params.Name, string(params.Arguments))
 		stages = append(stages, cv.Decision(transport, sess.ID()))
 	}
@@ -489,6 +517,9 @@ func (ins *Inspector) inspectSingleResponse(ctx context.Context, sess *session.S
 	// 3. Scan result, error, or server notification params recursively via Phase 2 scanners.
 	if len(bytes.TrimSpace(env.Result)) > 0 {
 		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Result, "mcp_response", transport, true))
+		if ins.Chains != nil && sess != nil && (meta.Method == "tools/call" || meta.Method == "resources/read" || meta.Method == "prompts/get") {
+			ins.Chains.RecordOutput(sess.ID(), string(env.Result))
+		}
 	}
 	if len(bytes.TrimSpace(env.Error)) > 0 && string(bytes.TrimSpace(env.Error)) != jsonrpc.Null {
 		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Error, "mcp_response_error", transport, true))
@@ -614,6 +645,36 @@ func (ins *Inspector) scanGenericJSONFields(ctx context.Context, raw json.RawMes
 				dResp := decision.FromResponseScan(respRes, action, "mcp:"+layer, transport)
 				stages = append(stages, dResp)
 			}
+
+			if cfg.RequestBodyScanning.ContentEntropyEnabled {
+				minLen := cfg.RequestBodyScanning.ContentEntropyMinLength
+				if minLen <= 0 {
+					minLen = 32
+				}
+				if hits := scanner.ScanContentEntropy(allText, minLen, cfg.RequestBodyScanning.ContentEntropyThreshold); len(hits) > 0 {
+					hit := hits[0]
+					entAction := cfg.RequestBodyScanning.ContentEntropyAction
+					if entAction == "" {
+						entAction = config.ActionWarn
+					}
+					f := finding.Finding{
+						ID:               finding.DeterministicID(layer, "mcp_content_entropy", redact.Placeholder("entropy", 1)),
+						Scanner:          layer,
+						RuleID:           "high_entropy_mcp_token",
+						Category:         finding.CategoryEntropy,
+						Severity:         config.SeverityMedium,
+						Action:           entAction,
+						Location:         "mcp:" + layer,
+						Reason:           fmt.Sprintf("high-entropy token (len=%d) in MCP content", hit.Length),
+						RedactedEvidence: finding.RedactValue(allText[hit.Position : hit.Position+hit.Length]),
+					}
+					if entAction == config.ActionBlock {
+						stages = append(stages, decision.Block(transport, layer, blockreason.ContentEntropy, f.Reason, f))
+					} else {
+						stages = append(stages, decision.Warn(transport, layer, blockreason.ContentEntropy, f.Reason, f))
+					}
+				}
+			}
 		}
 	}
 
@@ -705,6 +766,15 @@ func (ins *Inspector) recordDecisionEvidence(ctx context.Context, evType, method
 	}
 	if rec == nil {
 		return nil
+	}
+	if ctx == nil || ctx.Err() != nil {
+		base := context.Background()
+		if ctx != nil {
+			base = context.WithoutCancel(ctx)
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(base, 2*time.Second)
+		defer cancel()
 	}
 	op := method
 	if toolName != "" {

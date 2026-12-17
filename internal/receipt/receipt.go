@@ -196,12 +196,12 @@ func Build(ctx context.Context, in BuildInput) (Receipt, error) {
 		ts = ts.UTC()
 	}
 
-	rid, eid := in.EventID, in.EventID
+	eid := in.EventID
 	genR, err := newID("rcp")
 	if err != nil {
 		return Receipt{}, err
 	}
-	rid = genR
+	rid := genR
 	if strings.TrimSpace(eid) == "" {
 		eid, err = newID("evt")
 		if err != nil {
@@ -745,9 +745,7 @@ func (r Receipt) validateSecretSafety() error {
 		r.Reason,
 		r.PolicyID,
 	}
-	for _, f := range fsStrings(r.RedactedFindings) {
-		fields = append(fields, f)
-	}
+	fields = append(fields, fsStrings(r.RedactedFindings)...)
 	for _, val := range fields {
 		if val != "" && rawSecretPattern.MatchString(val) {
 			return fmt.Errorf("%w: sensitive token shape found in receipt field", ErrSecretLeak)

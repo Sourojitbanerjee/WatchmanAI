@@ -71,9 +71,6 @@ func (c AWSConfig) validate() error {
 	if strings.TrimSpace(c.Region) == "" {
 		return fmt.Errorf("evidence sink: aws credentials require region")
 	}
-	if c.Service == "" {
-		c.Service = "s3"
-	}
 	return nil
 }
 

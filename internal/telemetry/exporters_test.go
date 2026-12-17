@@ -145,9 +145,7 @@ func TestElasticExporterBulkPayload(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		contentType = r.Header.Get("Content-Type")
 		raw, _ := io.ReadAll(r.Body)
-		for _, l := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-			lines = append(lines, l)
-		}
+		lines = append(lines, strings.Split(strings.TrimSpace(string(raw)), "\n")...)
 		_, _ = w.Write([]byte(`{"took":1,"errors":false}`))
 	}))
 	defer srv.Close()

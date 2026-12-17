@@ -41,13 +41,24 @@ and nightly (180 s).
 - Scanners reduce risk; they do not prove security. A clean scan is not evidence
   that the engine is correct.
 
+## Static analysis
+
+- `go vet ./...` and `staticcheck ./...` are mandatory CI checks. A Staticcheck
+  warning fails the workflow.
+- Install Staticcheck with the official Go command using the pinned version:
+  `go install honnef.co/go/tools/cmd/staticcheck@v0.8.2`
+- Make sure `$(go env GOPATH)/bin` is on your `PATH`, then run `make staticcheck`
+  or `staticcheck ./...`.
+
 ## Local commands
 
 ```bash
+go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 make tidy-check
 make source-header-check
 make fmt-check
 make vet
+make staticcheck
 go test -count=1 ./...
 go test -race -count=1 ./...
 make fuzz-smoke

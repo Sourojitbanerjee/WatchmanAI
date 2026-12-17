@@ -45,8 +45,12 @@ match the pinned commits.
 | `gitleaks/gitleaks-action` | `ff98106e4c7b2bc287b24eaf42907196329070c7` | v2.3.9 |
 
 Tool binaries are pinned by module version instead of an action:
-`govulncheck v1.9.0`, `kubeconform v0.8.0`, `actionlint v1.7.12`,
-`cyclonedx-gomod v1.12.0`, `syft v1.57.0`.
+`govulncheck v1.9.0`, `staticcheck v0.8.2`, `kubeconform v0.8.0`,
+`actionlint v1.7.12`, `cyclonedx-gomod v1.12.0`, `syft v1.57.0`. Staticcheck is
+installed once in the CI `validate` job with the official Go command
+(`go install honnef.co/go/tools/cmd/staticcheck@v0.8.2`) and runs with
+`make staticcheck`. The release workflow installs it once in its source
+validation job.
 
 The release workflow grants `id-token: write` and `attestations: write` only to
 the build jobs, and `contents: write` only to the manual draft-release job. A
@@ -87,6 +91,8 @@ a patch-level directive, not a language change.
 
 ## Scanners
 
+- **staticcheck** (`v0.8.2`): Go static analysis alongside `go vet`. Any
+  warning fails CI. Warnings are fixed, not suppressed.
 - **govulncheck** (`v1.9.0`): reachable-vulnerability scan of the module graph
   and standard library. A failure blocks CI. Findings are real call paths, but
   reachability analysis can still miss risky code that is only called through

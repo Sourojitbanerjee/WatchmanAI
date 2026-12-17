@@ -41,6 +41,12 @@ jobs:
         run: make fmt-check
       - name: Go vet
         run: make vet
+      - name: Install Staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Staticcheck
+        run: make staticcheck
       - name: Workflow syntax (actionlint)
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 

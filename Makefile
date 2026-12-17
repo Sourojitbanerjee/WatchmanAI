@@ -14,7 +14,7 @@ LDFLAGS := -ldflags "-s -w \
 	-X $(MODULE)/internal/cliutil.GitCommit=$(GIT_COMMIT) \
 	-X $(MODULE)/internal/cliutil.GoVersion=$(GO_VERSION)"
 
-.PHONY: all build install test test-race test-cover vet fmt fmt-check tidy-check source-header-check check-toolchain check-deploy fuzz-smoke release-artifacts verify-repro clean
+.PHONY: all build install test test-race test-cover vet staticcheck fmt fmt-check tidy-check source-header-check check-toolchain check-deploy fuzz-smoke release-artifacts verify-repro clean
 
 all: build
 
@@ -37,6 +37,10 @@ test-cover:
 
 vet:
 	go vet ./...
+
+staticcheck:
+	@command -v staticcheck >/dev/null 2>&1 || { echo "staticcheck not found; install with: go install honnef.co/go/tools/cmd/staticcheck@v0.8.2"; exit 1; }
+	staticcheck ./...
 
 fmt:
 	gofmt -s -w .

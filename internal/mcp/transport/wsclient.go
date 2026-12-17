@@ -35,6 +35,9 @@ type WSClient struct {
 
 // DialWS connects to ws:// or wss:// upstream URL using an optional custom dialer.
 func DialWS(ctx context.Context, rawURL string, dialContext func(ctx context.Context, network, addr string) (net.Conn, error)) (*WSClient, error) {
+	if dialContext == nil {
+		dialContext = safeDefaultDialContext()
+	}
 	dialer := ws.Dialer{NetDial: dialContext}
 	conn, br, _, err := dialer.Dial(ctx, rawURL)
 	if err != nil {

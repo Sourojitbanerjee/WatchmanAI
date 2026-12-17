@@ -81,7 +81,12 @@ fuzz-smoke:
 		"./internal/wsutil FuzzFragmentProcess" \
 		"./internal/seedprotect FuzzDetectSeedPhrase" \
 		"./internal/media FuzzStripMetadata" \
-		"./internal/session FuzzSessionStore" ; do \
+		"./internal/session FuzzSessionStore" \
+		"./internal/network FuzzHostnameValidation" \
+		"./internal/network FuzzIPClassification" \
+		"./internal/network FuzzDNSAnswerProcessing" \
+		"./internal/network FuzzPolicyEvaluation" \
+		"./internal/proxy FuzzRedirectDestinationValidation" ; do \
 		set -- $$pair; \
 		echo "fuzz: $$2 (10s)"; \
 		go test "$$1" -run '^$$' -fuzz "^$$2$$" -fuzztime=10s; \

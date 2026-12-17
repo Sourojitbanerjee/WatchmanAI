@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/evidence/sink"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 )
 
 const (
@@ -45,6 +45,7 @@ type Endpoint struct {
 	client               *http.Client
 	maxResponseBytes     int64
 	allowPrivateNetworks bool
+	resolver             *network.SecureResolver
 }
 
 // NewEndpoint validates cfg and builds a client that never disables TLS
@@ -94,6 +95,12 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 		maxResponseBytes:     maxResp,
 		allowPrivateNetworks: cfg.AllowPrivateNetworks,
 	}
+	ep.resolver = network.NewResolver(network.ResolverConfig{
+		Resolver: net.DefaultResolver,
+		Timeout:  timeout,
+		MaxAddrs: 16,
+		Policy:   &network.AddressPolicy{AllowPrivate: cfg.AllowPrivateNetworks},
+	})
 
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
@@ -153,28 +160,28 @@ func (e *Endpoint) MaxResponseBytes() int64 {
 	return e.maxResponseBytes
 }
 
-// dialContext resolves the destination host once, validates every candidate
-// address against the immutable SSRF floor, and dials the concrete IP.
-func (e *Endpoint) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+// dialContext resolves the destination host once through the controlled,
+// bounded resolver, validates every candidate address before dialing any, and
+// dials the concrete validated IP so no second resolution occurs.
+func (e *Endpoint) dialContext(ctx context.Context, networkName, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return nil, fmt.Errorf("resolve evidence endpoint %q: %w", host, err)
+	res, rerr := e.resolver.Resolve(ctx, host)
+	if rerr != nil {
+		return nil, fmt.Errorf("%w: resolve evidence endpoint %q: %v", sink.ErrUnsafeEndpoint, host, rerr)
 	}
-	if len(addrs) == 0 {
-		return nil, fmt.Errorf("resolve evidence endpoint %q: no addresses", host)
+	if len(res.Addrs) == 0 {
+		return nil, fmt.Errorf("%w: no permitted address for %q", sink.ErrUnsafeEndpoint, host)
 	}
 	var lastErr error
-	for _, candidate := range addrs {
-		if err := e.checkAddress(candidate.IP); err != nil {
-			lastErr = err
-			continue
+	for _, candidate := range res.Addrs {
+		if err := e.checkAddress(net.IP(candidate.AsSlice())); err != nil {
+			return nil, err
 		}
 		dialer := &net.Dialer{Timeout: defaultRequestTimeout}
-		conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
+		conn, derr := dialer.DialContext(ctx, networkName, net.JoinHostPort(candidate.String(), port))
 		if derr == nil {
 			return conn, nil
 		}
@@ -190,17 +197,13 @@ func (e *Endpoint) checkAddress(ip net.IP) error {
 	if ip == nil {
 		return fmt.Errorf("%w: empty address", sink.ErrUnsafeEndpoint)
 	}
-	if destination.IsNonOverridableSSRFTarget(ip) {
-		return fmt.Errorf("%w: %s is a metadata, link-local, multicast, or unspecified address", sink.ErrUnsafeEndpoint, ip)
+	addr, ok := network.FromNetIP(ip)
+	if !ok {
+		return fmt.Errorf("%w: invalid address", sink.ErrUnsafeEndpoint)
 	}
-	if e.allowPrivateNetworks {
-		return nil
-	}
-	if ip.IsLoopback() {
-		return fmt.Errorf("%w: %s is a loopback address", sink.ErrUnsafeEndpoint, ip)
-	}
-	if ip.IsPrivate() {
-		return fmt.Errorf("%w: %s is a private address", sink.ErrUnsafeEndpoint, ip)
+	policy := &network.AddressPolicy{AllowPrivate: e.allowPrivateNetworks}
+	if err := policy.Check(addr); err != nil {
+		return fmt.Errorf("%w: %v", sink.ErrUnsafeEndpoint, err)
 	}
 	return nil
 }

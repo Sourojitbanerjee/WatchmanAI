@@ -89,6 +89,9 @@ func RunHTTPBridge(
 		if proxyOpts.Sessions != nil && sess != nil {
 			proxyOpts.Sessions.Delete(sess.ID())
 		}
+		if proxyOpts.Inspector != nil && proxyOpts.Inspector.Chains != nil && sess != nil {
+			proxyOpts.Inspector.Chains.DeleteSession(sess.ID())
+		}
 	}()
 
 	maxBytes := proxyOpts.MaxMessageBytes
@@ -218,6 +221,8 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 	tr.Proxy = nil
 	if httpOpts.DialContext != nil {
 		tr.DialContext = httpOpts.DialContext
+	} else {
+		tr.DialContext = transport.DefaultSafeDialContext()
 	}
 	timeout := httpOpts.RequestTimeout
 	if timeout <= 0 {
@@ -732,6 +737,9 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		h.upstreamMu.Lock()
 		delete(h.upstreamSessMap, sessID)
 		h.upstreamMu.Unlock()
+		if h.inspector != nil && h.inspector.Chains != nil {
+			h.inspector.Chains.DeleteSession(sessID)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -3,7 +3,11 @@
 
 package destination
 
-import "net"
+import (
+	"net"
+
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
+)
 
 var metadataIPv4s = map[string]struct{}{
 	"169.254.169.254": {}, // AWS / GCP / Azure / DigitalOcean IMDS
@@ -47,6 +51,9 @@ func cloudMetadataEndpoint(ip net.IP) bool {
 func IsNonOverridableSSRFTarget(ip net.IP) bool {
 	if ip == nil {
 		return false
+	}
+	if network.IsNonOverridableIP(ip) {
+		return true
 	}
 	for _, form := range SSRFForms(ip) {
 		if cloudMetadataEndpoint(form) ||

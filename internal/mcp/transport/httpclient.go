@@ -17,6 +17,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
 )
 
@@ -66,13 +67,29 @@ func NewHTTPClient(rawURL string, headers http.Header) *HTTPClient {
 }
 
 // NewHTTPClientWithDialer creates an HTTPClient backed by dialContext (used for pinned SSRF dialing).
+// safeDefaultDialContext validates resolved addresses and pins the dial while
+// allowing operator-configured private MCP servers (non-overridable metadata,
+// link-local, multicast, unspecified, and zone destinations stay blocked).
+func safeDefaultDialContext() func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return DefaultSafeDialContext()
+}
+
+// DefaultSafeDialContext returns a pinned, validated dial function used when a
+// caller does not supply one explicitly.
+func DefaultSafeDialContext() func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return network.NewPinnedDialer(network.NewResolver(network.ResolverConfig{
+		Policy: &network.AddressPolicy{AllowPrivate: true},
+	})).DialContext
+}
+
 func NewHTTPClientWithDialer(rawURL string, headers http.Header, dialContext func(ctx context.Context, network, addr string) (net.Conn, error)) *HTTPClient {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableCompression = true
 	tr.Proxy = nil
-	if dialContext != nil {
-		tr.DialContext = dialContext
+	if dialContext == nil {
+		dialContext = safeDefaultDialContext()
 	}
+	tr.DialContext = dialContext
 	return &HTTPClient{
 		url:          rawURL,
 		headers:      headers.Clone(),

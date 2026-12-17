@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/evidence/remote"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 )
 
@@ -207,22 +208,42 @@ func (e *syslogExporter) Name() string { return e.name }
 
 func (e *syslogExporter) Export(ctx context.Context, ev Event) error {
 	line := e.format(ev)
-	dialer := &net.Dialer{Timeout: e.timeout}
 	addr := e.address
 	if !strings.Contains(addr, ":") {
 		addr += ":514"
 	}
+	// Syslog destinations are operator-configured control-plane endpoints, so
+	// private networks are permitted; non-overridable metadata/link-local/
+	// multicast/unspecified/zone addresses remain blocked and every dial is
+	// pinned to a validated address.
+	pinned := network.NewPinnedDialer(network.NewResolver(network.ResolverConfig{
+		Resolver: net.DefaultResolver,
+		Timeout:  e.timeout,
+		Policy:   &network.AddressPolicy{AllowPrivate: true},
+	}))
+	pinned.Timeout = e.timeout
 	var conn net.Conn
 	var err error
+	dialNet := e.network
+	if e.useTLS {
+		dialNet = "tcp"
+	}
+	conn, err = pinned.DialContext(ctx, dialNet, addr)
+	if err != nil {
+		return fmt.Errorf("telemetry exporter %q: dial syslog: %w", e.name, sanitizeErr(err))
+	}
 	if e.useTLS {
 		host, _, _ := net.SplitHostPort(addr)
 		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host, RootCAs: e.ca}
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
-	} else {
-		conn, err = dialer.DialContext(ctx, e.network, addr)
-	}
-	if err != nil {
-		return fmt.Errorf("telemetry exporter %q: dial syslog: %w", e.name, sanitizeErr(err))
+		tlsConn := tls.Client(conn, tlsCfg)
+		handshakeCtx, cancel := context.WithTimeout(ctx, e.timeout)
+		err = tlsConn.HandshakeContext(handshakeCtx)
+		cancel()
+		if err != nil {
+			_ = conn.Close()
+			return fmt.Errorf("telemetry exporter %q: tls syslog handshake: %w", e.name, sanitizeErr(err))
+		}
+		conn = tlsConn
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetWriteDeadline(time.Now().Add(e.timeout))

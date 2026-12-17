@@ -15,6 +15,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 )
 
 // TextDLPMatch records a redacted credential, canary, env-secret, or seed hit.
@@ -542,10 +543,14 @@ func (s *Scanner) IsIPAllowlisted(ip net.IP) bool {
 	return false
 }
 
-// IsInternalIP reports whether ip falls within merged internal SSRF CIDRs.
+// IsInternalIP reports whether ip falls within merged internal SSRF CIDRs,
+// extended by the authoritative special-purpose address registry.
 func (s *Scanner) IsInternalIP(ip net.IP) bool {
 	if ip == nil || s == nil {
 		return false
+	}
+	if network.IsInternalIP(ip) {
+		return true
 	}
 	for _, cidr := range s.internalCIDRs {
 		if cidr != nil && destination.ContainsAnySSRFForm(cidr, ip) {

@@ -387,7 +387,8 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableCompression = true
 	tr.Proxy = nil
-	tr.DialContext = SafeDialContext(p.Scanner, 10*time.Second, snapPtr)
+	dialSnapshot := NewDialSnapshotHolder(snapPtr)
+	tr.DialContext = SafeDialContextWithHolder(p.Scanner, 10*time.Second, snapPtr, dialSnapshot)
 
 	client := &http.Client{
 		Timeout:   timeout,
@@ -396,13 +397,22 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 			if len(via) >= maxRedirects {
 				return errors.New("stopped after too many redirects")
 			}
+			if err := validateRedirectDestination(nextReq, via); err != nil {
+				return err
+			}
 			rRes := p.Scanner.Scan(nextReq.Context(), nextReq.URL.String())
 			rd := p.applyAdapter(nextReq.Context(), decision.FromScannerResult(rRes, nextReq.URL.String(), TransportFetch))
 			if !rd.Allowed {
 				return fmt.Errorf("redirect blocked (%s): %s", rd.ReasonCode, rd.Summary)
 			}
 			if rSnap, ok := SnapshotFromResult(nextReq.URL.String(), rRes); ok {
+				dialSnapshot.Set(&rSnap)
 				*nextReq = *nextReq.WithContext(ContextWithDialSnapshot(nextReq.Context(), rSnap))
+			} else {
+				// Clear any stale snapshot so the dialer re-resolves and validates
+				// the new destination fail-closed instead of reusing old pins.
+				dialSnapshot.Set(nil)
+				*nextReq = *nextReq.WithContext(ContextWithDialSnapshot(nextReq.Context(), scanner.DialScanSnapshot{}))
 			}
 			return nil
 		},

@@ -644,7 +644,39 @@ func (s *Scanner) checkSSRF(ctx context.Context, dest destination.Destination) R
 	}
 
 	if s.dnsMaxIPs > 0 && len(ips) > s.dnsMaxIPs {
-		ips = ips[:s.dnsMaxIPs]
+		if !s.ssrfFailClosed {
+			ips = ips[:s.dnsMaxIPs]
+		} else {
+			return Result{
+				Allowed:      false,
+				Reason:       fmt.Sprintf("DNS resolution for %s returned %d addresses, above the limit of %d", hostname, len(ips), s.dnsMaxIPs),
+				Scanner:      ScannerSSRF,
+				Score:        1.0,
+				Class:        ClassInfrastructureError,
+				DNSErrorKind: DNSErrorLookup,
+			}
+		}
+	}
+
+	malformed := 0
+	for _, raw := range ips {
+		literal := raw
+		if idx := strings.Index(literal, "%"); idx != -1 {
+			literal = literal[:idx]
+		}
+		if net.ParseIP(literal) == nil {
+			malformed++
+		}
+	}
+	if malformed > 0 && s.ssrfFailClosed {
+		return Result{
+			Allowed:      false,
+			Reason:       fmt.Sprintf("DNS resolution for %s returned a malformed address", hostname),
+			Scanner:      ScannerSSRF,
+			Score:        1.0,
+			Class:        ClassInfrastructureError,
+			DNSErrorKind: DNSErrorLookup,
+		}
 	}
 
 	parsed := destination.ParseResolved(ips)

@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -57,6 +60,38 @@ func SnapshotFromResult(rawURL string, res scanner.Result) (scanner.DialScanSnap
 	return scanner.NewDialScanSnapshot(host, port, res.SSRFResolvedIPs)
 }
 
+// validateRedirectDestination enforces redirect scheme, userinfo, and
+// cross-origin credential rules before any redirect hop is scanned or dialed.
+func validateRedirectDestination(nextReq *http.Request, via []*http.Request) error {
+	if nextReq == nil || nextReq.URL == nil {
+		return errors.New("redirect blocked: missing destination URL")
+	}
+	scheme := strings.ToLower(nextReq.URL.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("redirect blocked: scheme %q is not allowed", nextReq.URL.Scheme)
+	}
+	if nextReq.URL.User != nil {
+		return errors.New("redirect blocked: userinfo in redirect destination is not allowed")
+	}
+	// Never forward credentials across origins; also drop proxy credentials
+	// and cookies on redirect to a different host/port/scheme.
+	if len(via) > 0 && via[0] != nil && via[0].URL != nil && !sameRedirectOrigin(via[0].URL, nextReq.URL) {
+		for _, h := range []string{"Authorization", "Proxy-Authorization", "Cookie"} {
+			nextReq.Header.Del(h)
+		}
+	}
+	return nil
+}
+
+func sameRedirectOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+
 func effectivePort(u *url.URL) string {
 	if u == nil {
 		return ""
@@ -74,6 +109,59 @@ func effectivePort(u *url.URL) string {
 	}
 }
 
+// DialSnapshotHolder safely shares the current hop's validated DNS snapshot
+// between redirect evaluation and the dialer. It is needed because Go's
+// http.Client builds redirect requests from the original request context and
+// does not preserve context mutations made inside CheckRedirect.
+type DialSnapshotHolder struct {
+	mu   sync.RWMutex
+	snap *scanner.DialScanSnapshot
+}
+
+// NewDialSnapshotHolder stores a copy of snap (or nil for no snapshot).
+func NewDialSnapshotHolder(snap *scanner.DialScanSnapshot) *DialSnapshotHolder {
+	h := &DialSnapshotHolder{}
+	h.Set(snap)
+	return h
+}
+
+// Set replaces the current snapshot. The value is copied defensively.
+func (h *DialSnapshotHolder) Set(snap *scanner.DialScanSnapshot) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if snap == nil {
+		h.snap = nil
+		return
+	}
+	cp := *snap
+	cp.IPs = make(map[string]struct{}, len(snap.IPs))
+	for k := range snap.IPs {
+		cp.IPs[k] = struct{}{}
+	}
+	h.snap = &cp
+}
+
+// Get returns a copy of the current snapshot, or nil.
+func (h *DialSnapshotHolder) Get() *scanner.DialScanSnapshot {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.snap == nil {
+		return nil
+	}
+	cp := *h.snap
+	cp.IPs = make(map[string]struct{}, len(h.snap.IPs))
+	for k := range h.snap.IPs {
+		cp.IPs[k] = struct{}{}
+	}
+	return &cp
+}
+
 // SafeDialContext creates a net.Dialer DialContext function backed by Watchman's
 // Phase 2 ValidateDialTarget defense against DNS rebinding TOCTOU attacks.
 //
@@ -87,6 +175,13 @@ func effectivePort(u *url.URL) string {
 //     IP immediately before connect(2) and enforces sc.ValidateDialTarget
 //     against non-overridable metadata, private CIDR, and snapshot IP:port bindings.
 func SafeDialContext(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scanner.DialScanSnapshot) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return SafeDialContextWithHolder(sc, timeout, fixedSnap, nil)
+}
+
+// SafeDialContextWithHolder is SafeDialContext for callers that follow
+// redirects: when holder is non-nil, the holder's current snapshot takes
+// precedence over fixedSnap so each redirected hop uses its own scan-time pins.
+func SafeDialContextWithHolder(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scanner.DialScanSnapshot, holder *DialSnapshotHolder) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
@@ -101,8 +196,14 @@ func SafeDialContext(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scan
 
 		var snap scanner.DialScanSnapshot
 		hasSnap := false
-		if fixedSnap != nil && fixedSnap.Host != "" {
-			snap = *fixedSnap
+		var effectiveFixed *scanner.DialScanSnapshot
+		if holder != nil {
+			effectiveFixed = holder.Get()
+		} else {
+			effectiveFixed = fixedSnap
+		}
+		if effectiveFixed != nil && effectiveFixed.Host != "" {
+			snap = *effectiveFixed
 			hasSnap = true
 		} else if s, ok := ctx.Value(ctxKeyDialSnapshot).(scanner.DialScanSnapshot); ok && s.Host != "" {
 			snap = s
@@ -115,8 +216,13 @@ func SafeDialContext(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scan
 			return nil, derr
 		}
 
+		validatedCandidates := make(map[string]struct{}, len(candidates))
+		for _, c := range candidates {
+			validatedCandidates[c] = struct{}{}
+		}
 		var lastErr error
 		for _, targetAddr := range candidates {
+			expectedAddr := targetAddr
 			dialer := &net.Dialer{
 				Timeout:   timeout,
 				KeepAlive: 30 * time.Second,
@@ -124,6 +230,9 @@ func SafeDialContext(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scan
 					cHost, cPort, splitErr := net.SplitHostPort(controlAddr)
 					if splitErr != nil {
 						return &DialBlockError{Reason: blockreason.BadRequest, Detail: "malformed socket control address"}
+					}
+					if _, ok := validatedCandidates[controlAddr]; !ok || controlAddr != expectedAddr {
+						return &DialBlockError{Reason: blockreason.SSRFDNSRebind, Detail: "dial blocked: socket peer mismatch against validated candidates"}
 					}
 					ip := destination.NormalizeIP(net.ParseIP(cHost))
 					if ip == nil {
@@ -166,13 +275,16 @@ func SafeDialContext(sc *scanner.Scanner, timeout time.Duration, fixedSnap *scan
 }
 
 func resolvePinnedDialAddresses(
-	_ context.Context,
+	ctx context.Context,
 	sc *scanner.Scanner,
 	snap scanner.DialScanSnapshot,
 	hasSnap bool,
 	host string,
 	port string,
 ) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	// If literal IP already, validate directly and pin.
 	if litIP := destination.ParseIPLiteral(host); litIP != nil {
 		if sc != nil {
@@ -196,23 +308,43 @@ func resolvePinnedDialAddresses(
 			return nil, &DialBlockError{Reason: blockreason.SSRFDNSRebind, Detail: fmt.Sprintf("dial port %s mismatches scan snapshot port %s", port, snap.Port)}
 		}
 		addrs := make([]string, 0, len(snap.IPs))
+		seen := make(map[string]struct{}, len(snap.IPs))
 		for ipStr := range snap.IPs {
+			seen[ipStr] = struct{}{}
+		}
+		for ipStr := range seen {
 			addrs = append(addrs, net.JoinHostPort(ipStr, port))
 		}
+		sort.Strings(addrs)
 		return addrs, nil
 	}
 
-	// No snapshot attached -> fail closed if SSRF checks enabled via Scanner;
-	// resolve once and validate every returned IP through ValidateDialTarget.
-	ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
+	// No snapshot attached -> fail closed: resolve through the scanner's
+	// controlled resolver (timeout + answer-count bound) with the request
+	// context, then validate every returned IP before dialing any candidate.
+	var ips []string
+	var err error
+	if sc != nil {
+		ips, err = sc.LookupHost(ctx, host)
+	} else {
+		var cancel context.CancelFunc
+		lookupCtx := ctx
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+			lookupCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		}
+		ips, err = net.DefaultResolver.LookupHost(lookupCtx, host)
+		if cancel != nil {
+			cancel()
+		}
+	}
 	if err != nil || len(ips) == 0 {
 		return nil, &DialBlockError{Reason: blockreason.SSRFPrivateIP, Detail: fmt.Sprintf("DNS lookup failed before dial for %q", host)}
 	}
-	var addrs []string
-	for _, entry := range ips {
-		ip := destination.NormalizeIP(entry.IP)
+	addrs := make([]string, 0, len(ips))
+	for _, raw := range ips {
+		ip := destination.NormalizeIP(net.ParseIP(strings.TrimSpace(raw)))
 		if ip == nil {
-			continue
+			return nil, &DialBlockError{Reason: blockreason.BadRequest, Detail: "malformed resolved address before dial"}
 		}
 		if sc != nil {
 			v := sc.ValidateDialTarget(scanner.DialScanSnapshot{}, host, port, ip)

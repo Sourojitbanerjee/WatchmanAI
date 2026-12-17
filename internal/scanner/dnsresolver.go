@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 
@@ -58,6 +59,34 @@ func (r *StaticOverrideResolver) LookupHost(ctx context.Context, host string) ([
 
 func normalizeHostKey(host string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+}
+
+// LookupHost resolves host through the scanner's controlled resolver with the
+// configured timeout and answer-count bound, failing closed on oversized
+// answers. Dial-time fallback paths use this instead of an uncontrolled
+// system resolver call.
+func (s *Scanner) LookupHost(ctx context.Context, host string) ([]string, error) {
+	if s == nil {
+		return (net.DefaultResolver).LookupHost(ctx, host)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, s.dnsTimeout)
+	defer cancel()
+	ips, err := s.resolver.LookupHost(lookupCtx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("DNS resolution for %q returned no addresses", host)
+	}
+	if s.dnsMaxIPs > 0 && len(ips) > s.dnsMaxIPs {
+		return nil, fmt.Errorf("DNS resolution for %q returned %d addresses, above the limit of %d", host, len(ips), s.dnsMaxIPs)
+	}
+	out := make([]string, len(ips))
+	copy(out, ips)
+	return out, nil
 }
 
 // DialScanSnapshot captures the validated host, port, and IP set resolved during

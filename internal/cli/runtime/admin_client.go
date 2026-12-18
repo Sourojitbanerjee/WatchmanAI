@@ -6,6 +6,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 )
 
@@ -91,10 +93,31 @@ func resolveAdminClient(opts adminClientOpts) (*adminClient, *config.Config, err
 		return nil, cfg, errors.New("admin API bearer token required: pass --token-file, set " + config.EnvKillSwitchAPIToken + ", or configure kill_switch.api_token_file")
 	}
 
+	// Admin clients are operator-configured and usually target loopback or a
+	// private control-plane address, so private networks are allowed. The
+	// pinned dialer still rejects metadata, link-local, multicast, unspecified,
+	// and zone-scoped addresses before connect, and never uses an environment
+	// proxy. Redirects are explicitly refused so the bearer token cannot be
+	// forwarded to another origin.
+	dialer := network.NewPinnedDialer(network.NewResolver(network.ResolverConfig{
+		Policy: &network.AddressPolicy{AllowPrivate: true},
+	}))
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.DialContext = dialer.DialContext
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: tr,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return errors.New("admin API redirects are disabled")
+		},
+	}
+
 	return &adminClient{
 		baseURL: u.String(),
 		token:   token,
-		http:    &http.Client{Timeout: 10 * time.Second},
+		http:    client,
 	}, cfg, nil
 }
 
@@ -123,6 +146,9 @@ func (c *adminClient) doJSON(ctx context.Context, method, path string, reqBody a
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
 	if err != nil {
 		return nil, resp.StatusCode, err
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return data, resp.StatusCode, fmt.Errorf("admin API redirects are disabled (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode >= 400 {
 		return data, resp.StatusCode, fmt.Errorf("admin API HTTP %d: %s", resp.StatusCode, redact.SanitizeLogString(strings.TrimSpace(string(data))))

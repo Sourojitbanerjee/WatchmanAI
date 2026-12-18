@@ -361,6 +361,7 @@ func (p *Proxy) forwardHTTPRequest(
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableCompression = true
 	tr.Proxy = nil
+	defer tr.CloseIdleConnections()
 	tr.DialContext = SafeDialContext(p.Scanner, 10*time.Second, snap)
 	if strings.EqualFold(targetURL.Scheme, "https") {
 		tr.TLSClientConfig = &tls.Config{
@@ -407,6 +408,19 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 	defer resp.Body.Close()
 
+	// Redirects are returned to the client rather than followed, but the
+	// Location target is still authorized before the redirect response is
+	// released. A blocked target must not escape to a client as a usable
+	// redirect, and the hop decision is evidenced.
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		if loc := strings.TrimSpace(resp.Header.Get("Location")); loc != "" {
+			if rd, ok := p.inspectRedirectLocation(r.Context(), r, targetURL, loc, reqID, transportName); !ok {
+				blockreason.WriteJSONError(w, rd.BlockInfo(reqID), http.StatusForbidden, "redirect blocked by Watchman security policy")
+				return
+			}
+		}
+	}
+
 	cfgStream := p.effectiveConfig().StreamingInspection
 	if isSSEContentType(resp.Header.Get("Content-Type")) && p.Scanner != nil && cfgStream.Enabled != nil && *cfgStream.Enabled {
 		p.streamHTTPResponseSSE(w, r, resp, host, targetURL.String(), reqID, transportName, maxRespBytes)
@@ -442,6 +456,44 @@ func (p *Proxy) forwardHTTPRequest(
 	w.Header().Set("Content-Length", strconv.Itoa(len(outBody)))
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(outBody)
+}
+
+// inspectRedirectLocation validates and scans a returned (not followed)
+// redirect Location target against the same destination policy as a normal
+// request. It never dials the target; the next client request must re-enter
+// Watchman for full request/response inspection.
+func (p *Proxy) inspectRedirectLocation(ctx context.Context, r *http.Request, base *url.URL, rawLocation, reqID, transportName string) (decision.Decision, bool) {
+	if base == nil {
+		block := decision.Block(transportName, "redirect", blockreason.BadRequest, "redirect response has no base URL")
+		_ = p.emitDecision(ctx, "http_redirect", r.Method, rawLocation, reqID, block, "blocked")
+		return block, false
+	}
+	ref, err := url.Parse(rawLocation)
+	if err != nil {
+		block := decision.Block(transportName, "redirect", blockreason.BadRequest, "invalid redirect Location target")
+		_ = p.emitDecision(ctx, "http_redirect", r.Method, redact.URL(rawLocation), reqID, block, "blocked")
+		return block, false
+	}
+	resolved := base.ResolveReference(ref)
+	if err := validateRedirectURL(resolved, base); err != nil {
+		block := decision.Block(transportName, "redirect", blockreason.BadRequest, err.Error())
+		_ = p.emitDecision(ctx, "http_redirect", r.Method, redact.URL(resolved.String()), reqID, block, "blocked")
+		return block, false
+	}
+	nextURL := resolved.String()
+	if p.Scanner == nil {
+		block := decision.Block(transportName, "redirect", blockreason.InternalError, "redirect scanner unavailable")
+		_ = p.emitDecision(ctx, "http_redirect", r.Method, nextURL, reqID, block, "blocked")
+		return block, false
+	}
+	scanCtx := withProxyActionContext(ctx, r, transportName, nextURL, nil)
+	res := p.Scanner.Scan(scanCtx, nextURL)
+	rd := p.applyAdapter(scanCtx, decision.FromScannerResult(res, nextURL, transportName))
+	if eErr := p.emitDecision(scanCtx, "http_redirect", r.Method, nextURL, reqID, rd, evidenceOutcomeFor(rd, false)); eErr != nil && rd.Allowed {
+		evBlock := decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())
+		return evBlock, false
+	}
+	return rd, rd.Allowed
 }
 
 func copyProxyHeaders(dst, src http.Header) {

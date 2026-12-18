@@ -42,6 +42,20 @@ const (
 	maxRedirects       = 10
 )
 
+// redirectBlockedError carries the enforcement decision for a redirect hop
+// rejected by CheckRedirect so the fetch handler can return a policy block
+// instead of a generic upstream error.
+type redirectBlockedError struct {
+	decision decision.Decision
+}
+
+func (e *redirectBlockedError) Error() string {
+	if e == nil {
+		return "redirect blocked"
+	}
+	return fmt.Sprintf("redirect blocked (%s): %s", e.decision.ReasonCode, e.decision.Summary)
+}
+
 // Proxy implements Watchman's combined Fetch, Forward HTTP, CONNECT Tunnel,
 // optional TLS Interception, and WebSocket proxy HTTP server.
 type Proxy struct {
@@ -387,6 +401,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableCompression = true
 	tr.Proxy = nil
+	defer tr.CloseIdleConnections()
 	dialSnapshot := NewDialSnapshotHolder(snapPtr)
 	tr.DialContext = SafeDialContextWithHolder(p.Scanner, 10*time.Second, snapPtr, dialSnapshot)
 
@@ -394,18 +409,31 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		Timeout:   timeout,
 		Transport: tr,
 		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
+			nextURL := ""
+			if nextReq != nil && nextReq.URL != nil {
+				nextURL = nextReq.URL.String()
+			}
 			if len(via) >= maxRedirects {
-				return errors.New("stopped after too many redirects")
+				block := decision.Block(TransportFetch, "redirect", blockreason.BadRequest, "stopped after too many redirects")
+				_ = p.emitDecision(fetchCtx, "fetch_redirect", r.Method, nextURL, reqID, block, "blocked")
+				return &redirectBlockedError{decision: block}
 			}
 			if err := validateRedirectDestination(nextReq, via); err != nil {
-				return err
+				block := decision.Block(TransportFetch, "redirect", blockreason.BadRequest, err.Error())
+				_ = p.emitDecision(fetchCtx, "fetch_redirect", r.Method, nextURL, reqID, block, "blocked")
+				return &redirectBlockedError{decision: block}
 			}
-			rRes := p.Scanner.Scan(nextReq.Context(), nextReq.URL.String())
-			rd := p.applyAdapter(nextReq.Context(), decision.FromScannerResult(rRes, nextReq.URL.String(), TransportFetch))
+			hopCtx := withProxyActionContext(nextReq.Context(), r, TransportFetch, nextURL, nil)
+			rRes := p.Scanner.Scan(hopCtx, nextURL)
+			rd := p.applyAdapter(hopCtx, decision.FromScannerResult(rRes, nextURL, TransportFetch))
+			if eErr := p.emitDecision(hopCtx, "fetch_redirect", r.Method, nextURL, reqID, rd, evidenceOutcomeFor(rd, false)); eErr != nil && rd.Allowed {
+				evBlock := decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())
+				return &redirectBlockedError{decision: evBlock}
+			}
 			if !rd.Allowed {
-				return fmt.Errorf("redirect blocked (%s): %s", rd.ReasonCode, rd.Summary)
+				return &redirectBlockedError{decision: rd}
 			}
-			if rSnap, ok := SnapshotFromResult(nextReq.URL.String(), rRes); ok {
+			if rSnap, ok := SnapshotFromResult(nextURL, rRes); ok {
 				dialSnapshot.Set(&rSnap)
 				*nextReq = *nextReq.WithContext(ContextWithDialSnapshot(nextReq.Context(), rSnap))
 			} else {
@@ -430,9 +458,19 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := client.Do(upReq)
 	if err != nil {
+		var redirectBlock *redirectBlockedError
+		if errors.As(err, &redirectBlock) {
+			blockreason.WriteJSONError(w, redirectBlock.decision.BlockInfo(reqID), http.StatusForbidden, "fetch redirect blocked by Watchman security policy")
+			return
+		}
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
-			_ = p.emitDecision(fetchCtx, "fetch_dial_blocked", r.Method, targetURL, reqID, decision.Block(TransportFetch, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
+			failURL := targetURL
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) && urlErr.URL != "" {
+				failURL = urlErr.URL
+			}
+			_ = p.emitDecision(fetchCtx, "fetch_dial_blocked", r.Method, failURL, reqID, decision.Block(TransportFetch, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "fetch dial blocked: "+string(dialBlock.Reason))
 			return
 		}
@@ -441,8 +479,12 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	finalURL := targetURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
 	maxBytes := int64(cfg.FetchProxy.MaxResponseMB) * 1024 * 1024
-	parsedURL, _ := url.Parse(targetURL)
+	parsedURL, _ := url.Parse(finalURL)
 	host := ""
 	if parsedURL != nil {
 		host = parsedURL.Hostname()
@@ -453,11 +495,11 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		if respDec.Allowed {
 			respDec = decision.Block(TransportFetch, "response", blockreason.ResponseIncomplete, "upstream fetch read failed")
 		}
-		_ = p.emitDecision(fetchCtx, "fetch_response", r.Method, targetURL, reqID, respDec, "blocked")
+		_ = p.emitDecision(fetchCtx, "fetch_response", r.Method, finalURL, reqID, respDec, "blocked")
 		blockreason.WriteJSONError(w, respDec.BlockInfo(reqID), http.StatusForbidden, "fetched response blocked by Watchman security policy")
 		return
 	}
-	if eErr := p.recordEvidenceOnly(fetchCtx, "fetch_response", r.Method, targetURL, reqID, respDec, "executed"); eErr != nil {
+	if eErr := p.recordEvidenceOnly(fetchCtx, "fetch_response", r.Method, finalURL, reqID, respDec, "executed"); eErr != nil {
 		evBlock := decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())
 		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "fetched response blocked: durable evidence persistence failed")
 		return

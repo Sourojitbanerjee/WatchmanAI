@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+func TestValidateRedirectDestinationRejectsHTTPSDowngrade(t *testing.T) {
+	t.Parallel()
+	original, _ := url.Parse("https://api.example.com/start")
+	next, _ := url.Parse("http://api.example.com/next")
+	req := &http.Request{URL: next, Header: http.Header{"Authorization": []string{"Bearer secret"}}}
+	via := []*http.Request{{URL: original}}
+	if err := validateRedirectDestination(req, via); err == nil {
+		t.Fatal("expected HTTPS to HTTP redirect downgrade to be rejected")
+	}
+	if req.Header.Get("Authorization") == "" {
+		t.Fatal("rejected downgrade unexpectedly mutated request before validation")
+	}
+}
+
 func TestValidateRedirectDestination(t *testing.T) {
 	t.Parallel()
 	original := &url.URL{Scheme: "https", Host: "api.example.com"}

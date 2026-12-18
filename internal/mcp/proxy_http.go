@@ -150,6 +150,19 @@ func RunHTTPBridge(
 			continue
 		}
 
+		isSSE := transport.IsSSEStreamReader(respReader)
+		var sseWindow *httpstream.RollingWindow
+		if isSSE {
+			windowBytes := config.Defaults().StreamingInspection.WindowBytes
+			if proxyOpts.Inspector.Config != nil && proxyOpts.Inspector.Config.StreamingInspection.WindowBytes > 0 {
+				windowBytes = proxyOpts.Inspector.Config.StreamingInspection.WindowBytes
+			}
+			if windowBytes <= 0 {
+				windowBytes = 512
+			}
+			sseWindow = httpstream.NewRollingWindow(windowBytes)
+		}
+		streamEventsForwarded := 0
 		for {
 			respMsg, rerr := respReader.ReadMessage()
 			if rerr != nil {
@@ -161,6 +174,26 @@ func RunHTTPBridge(
 				}
 				break
 			}
+			// Cross-event SSE inspection must run before per-event inspection or
+			// forwarding. A payload split across adjacent events is blocked
+			// before the tail event reaches the stdio client.
+			if isSSE && sseWindow != nil {
+				combined := string(sseWindow.Add(sseInspectionText(respMsg)))
+				if crossDec, checked := inspectBridgeSSECrossEvent(bridgeCtx, proxyOpts.Inspector, sess, combined); checked {
+					crossDec.SetMeta("partial_forwarded", strconv.FormatBool(streamEventsForwarded > 0))
+					if eErr := proxyOpts.Inspector.recordDecisionEvidence(bridgeCtx, "mcp_bridge_sse_cross_event", "SSE", proxyOpts.Inspector.Target, "", "", crossDec, mcpEvidenceOutcome(crossDec, crossDec.Allowed)); eErr != nil && crossDec.Allowed {
+						crossDec = decision.Block("mcp_http_bridge", "evidence", blockreason.EvidenceFailure, eErr.Error())
+					}
+					if !crossDec.Allowed {
+						id := recoverTopID(respMsg)
+						if len(id) > 0 && string(id) != jsonrpc.Null {
+							_, _, _ = tracker.Consume(id)
+						}
+						_ = out.WriteMessage(jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP bridge SSE event across stream boundary: "+string(crossDec.ReasonCode)))
+						continue
+					}
+				}
+			}
 			rDec, cleanResp := proxyOpts.Inspector.InspectResponse(bridgeCtx, sess, respMsg, tracker, "mcp_http_bridge")
 			if !rDec.Allowed {
 				id := recoverTopID(respMsg)
@@ -169,7 +202,11 @@ func RunHTTPBridge(
 				}
 				continue
 			}
-			_ = out.WriteMessage(cleanResp)
+			if werr := out.WriteMessage(cleanResp); werr != nil {
+				_, _ = fmt.Fprintf(logW, "watchman mcp http output error: %s\n", redact.SanitizeLogString(werr.Error()))
+				break
+			}
+			streamEventsForwarded++
 		}
 		if c, ok := respReader.(io.Closer); ok {
 			_ = c.Close()
@@ -178,6 +215,47 @@ func RunHTTPBridge(
 			reqCancel()
 		}
 	}
+}
+
+// inspectBridgeSSECrossEvent scans the rolling overlap plus the current SSE
+// event using the same response prompt-injection and inbound DLP policy as the
+// HTTP listener and proxy SSE paths. It returns (_, false) when no stage found
+// anything.
+func inspectBridgeSSECrossEvent(ctx context.Context, ins *Inspector, sess *session.State, combined string) (decision.Decision, bool) {
+	if ins == nil || ins.Scanner == nil || strings.TrimSpace(combined) == "" {
+		return decision.Decision{}, false
+	}
+	cfg := ins.effectiveConfig()
+	action := cfg.StreamingInspection.Action
+	if action == "" {
+		action = cfg.ResponseScanning.Action
+	}
+	if action == "" {
+		action = config.ActionWarn
+	}
+	// Streaming strip cannot safely rewrite content that spans events; fail
+	// closed as block, matching proxy.sse.stream and mcp.http.listener.sse.
+	if action == config.ActionStrip {
+		action = config.ActionBlock
+	}
+	host := ins.Target
+	var stages []decision.Decision
+	respRes := ins.Scanner.ScanResponseWithSuppress(ctx, combined, host, cfg.Suppress)
+	if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
+		stages = append(stages, decision.FromResponseScan(respRes, action, "mcp:"+ins.Target, "mcp_http_bridge"))
+	}
+	dlpRes := ins.Scanner.ScanTextForDLP(ctx, combined, scanner.WithInbound(), scanner.WithHost(host))
+	if !dlpRes.Clean || dlpRes.InspectionIncomplete {
+		stages = append(stages, decision.FromTextDLP(dlpRes, "mcp_bridge_sse_dlp", "mcp:"+ins.Target, "mcp_http_bridge", action))
+	}
+	if len(stages) == 0 {
+		return decision.Decision{}, false
+	}
+	dec := ins.applyAdapter(ctx, decision.Combine(stages...))
+	if sess != nil {
+		dec.SessionID = sess.ID()
+	}
+	return dec, true
 }
 
 // HTTPHandler implements Watchman's Streamable HTTP MCP mediation proxy

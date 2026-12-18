@@ -16,6 +16,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/normalize"
 )
 
@@ -732,6 +733,26 @@ func (s *Scanner) checkSSRF(ctx context.Context, dest destination.Destination) R
 		res := Result{
 			Allowed: false,
 			Reason:  fmt.Sprintf("SSRF blocked: %s resolves to internal IP %s", hostname, hit.Display),
+			Scanner: ScannerSSRF,
+			Score:   1.0,
+		}
+		if s.IsInAPIAllowlist(hostname) {
+			res.Class = ClassConfigMismatch
+			res.Hint = HintForScanner(ScannerSSRF)
+		}
+		return res
+	}
+	// Apply the authoritative special-purpose address classification to every
+	// resolved answer as well. This keeps hostname resolution consistent with
+	// literal-IP checks for IPv4 and IPv6 special-purpose ranges that are not
+	// listed in the operator's internal CIDR set.
+	for _, p := range parsed {
+		if p.IP == nil || s.IsIPAllowlisted(p.IP) || !network.IsInternalIP(p.IP) {
+			continue
+		}
+		res := Result{
+			Allowed: false,
+			Reason:  fmt.Sprintf("SSRF blocked: %s resolves to internal IP %s", hostname, p.Display),
 			Scanner: ScannerSSRF,
 			Score:   1.0,
 		}

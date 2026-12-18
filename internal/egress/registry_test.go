@@ -57,10 +57,13 @@ func TestBuiltinRegistryCompleteAndValid(t *testing.T) {
 	if analysis.Metrics.TotalPaths != 27 {
 		t.Fatalf("TotalPaths = %d, want 27", analysis.Metrics.TotalPaths)
 	}
-	if analysis.Metrics.FullyEnforced != 14 || analysis.Metrics.PartiallyEnforced != 7 ||
+	if analysis.Metrics.FullyEnforced != 18 || analysis.Metrics.PartiallyEnforced != 3 ||
 		analysis.Metrics.ObservedOnly != 0 || analysis.Metrics.Unprotected != 3 ||
 		analysis.Metrics.Unsupported != 3 || analysis.Metrics.NotApplicable != 0 {
 		t.Fatalf("unexpected metrics: %+v", analysis.Metrics)
+	}
+	if analysis.Metrics.EnforcementGaps != 62 {
+		t.Fatalf("EnforcementGaps = %d, want 62", analysis.Metrics.EnforcementGaps)
 	}
 	if sum := analysis.Metrics.FullyEnforced + analysis.Metrics.PartiallyEnforced + analysis.Metrics.ObservedOnly +
 		analysis.Metrics.Unprotected + analysis.Metrics.Unsupported + analysis.Metrics.NotApplicable; sum != analysis.Metrics.TotalPaths {

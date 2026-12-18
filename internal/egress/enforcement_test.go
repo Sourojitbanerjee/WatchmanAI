@@ -67,17 +67,20 @@ func TestPartiallyEnforcedPathsExposeMissingControls(t *testing.T) {
 			}
 		}
 	}
-	if !analysis.HasFinding("stream_boundary_bypass", "mcp.http.bridge.sse") {
-		t.Error("expected mcp.http.bridge.sse stream boundary gap")
+	for _, id := range []string{"proxy.fetch.http", "proxy.forward.http", "proxy.connect.mitm", "mcp.http.bridge.sse"} {
+		p, ok := reg.Get(id)
+		if !ok {
+			t.Fatalf("expected path %q in builtin registry", id)
+		}
+		if p.Classification != FullyEnforced {
+			t.Errorf("path %q classification = %s, want FULLY_ENFORCED", id, p.Classification)
+		}
+		if len(p.MissingControls()) != 0 {
+			t.Errorf("path %q still has missing controls %v", id, p.MissingControls())
+		}
 	}
-	if !analysis.HasFinding("redirect_safety_gap", "proxy.forward.http") {
-		t.Error("expected proxy.forward.http redirect safety gap")
-	}
-	if !analysis.HasFinding("incomplete_evidence", "proxy.fetch.http") {
-		t.Error("expected proxy.fetch.http evidence gap")
-	}
-	if !analysis.HasFinding("inconsistent_enforcement_across_transports", "") {
-		t.Error("expected cross-transport inconsistency finding")
+	if analysis.HasFinding("inconsistent_enforcement_across_transports", "") {
+		t.Error("unexpected built-in cross-transport inconsistency after Phase 8.3 fixes")
 	}
 }
 
@@ -163,7 +166,51 @@ func TestUnsupportedPathsAreExplicitAndNotSecure(t *testing.T) {
 
 func TestEnforcementGapCategoriesDetectAllRequiredClasses(t *testing.T) {
 	t.Parallel()
-	analysis, err := Analyze(Builtin())
+	// Built-in gaps remain visible and are derived from metadata.
+	builtinAnalysis, err := Analyze(Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(builtinAnalysis.Findings) != builtinAnalysis.Metrics.EnforcementGaps {
+		t.Errorf("finding count %d != metrics.EnforcementGaps %d", len(builtinAnalysis.Findings), builtinAnalysis.Metrics.EnforcementGaps)
+	}
+	if builtinAnalysis.Metrics.EnforcementGaps == 0 {
+		t.Error("expected visible built-in enforcement gaps")
+	}
+	if builtinAnalysis.MaxSeverity() != "critical" {
+		t.Errorf("expected critical max severity, got %q", builtinAnalysis.MaxSeverity())
+	}
+
+	// The checker must still detect every required gap category. Built-in
+	// redirect/evidence/stream/cross-transport gaps were closed in Phase 8.3, so
+	// exercise those categories with synthetic registries.
+	full := fullTestPath()
+	full.ID = "synthetic.full"
+	full.Group = "synthetic_group"
+
+	partial := fullTestPath()
+	partial.ID = "synthetic.partial"
+	partial.Group = "synthetic_group"
+	partial.Classification = PartiallyEnforced
+	partial.Notes = "synthetic coverage gap"
+	partial.Controls = Controls{Observed: true}
+	partial.NotApplicable = nonApplicableControls(partial)
+
+	unobserved := fullTestPath()
+	unobserved.ID = "synthetic.unobserved"
+	unobserved.Group = ""
+	unobserved.Classification = PartiallyEnforced
+	unobserved.Notes = "synthetic observation gap"
+	unobserved.Controls.Observed = false
+	unobserved.NotApplicable = nonApplicableControls(unobserved)
+
+	reg := New()
+	for _, p := range []Path{full, partial, unobserved} {
+		if err := reg.Register(p); err != nil {
+			t.Fatalf("register synthetic path %q: %v", p.ID, err)
+		}
+	}
+	analysis, err := Analyze(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,15 +240,6 @@ func TestEnforcementGapCategoriesDetectAllRequiredClasses(t *testing.T) {
 		if !seen[cat] {
 			t.Errorf("gap category %q not produced by checker", cat)
 		}
-	}
-	if len(analysis.Findings) != analysis.Metrics.EnforcementGaps {
-		t.Errorf("finding count %d != metrics.EnforcementGaps %d", len(analysis.Findings), analysis.Metrics.EnforcementGaps)
-	}
-	if analysis.Metrics.EnforcementGaps == 0 {
-		t.Error("expected visible enforcement gaps")
-	}
-	if analysis.MaxSeverity() != "critical" {
-		t.Errorf("expected critical max severity, got %q", analysis.MaxSeverity())
 	}
 }
 

@@ -557,7 +557,7 @@ func builtinPaths() []Path {
 			Protocol:       "HTTP/1.1, HTTP/2 over TLS",
 			Direction:      "inbound-outbound",
 			Scope:          ScopeAgentNetwork,
-			Classification: PartiallyEnforced,
+			Classification: FullyEnforced,
 			Components: []string{
 				"internal/proxy.Proxy.handleFetch",
 				"internal/proxy.Proxy.InspectHTTPResponse",
@@ -576,10 +576,10 @@ func builtinPaths() []Path {
 			Capabilities: Capabilities{TLS: true, Redirects: true},
 			Controls: Controls{
 				Observed: true, DestinationPolicy: true, Detection: true, PromptInjection: true,
-				SecretDLP: true, DecisionEnforcement: true, Evidence: false,
+				SecretDLP: true, DecisionEnforcement: true, Evidence: true,
 				SessionIsolation: true, Lifecycle: true, RedirectSafety: true, TLSVerification: true,
 			},
-			Notes: "Full URL/SSRF/DNS pinning, request/response inspection, prompt-injection, DLP, media policy, browser shield, and redirect validation are applied. Redirect-hop scan decisions are applied in CheckRedirect but are not emitted as evidence, and the final response is attributed to the original target host.",
+			Notes: "Full URL/SSRF/DNS pinning, request/response inspection, prompt-injection, DLP, media policy, browser shield, and per-hop redirect validation are applied. Every redirect hop is scanned, authorized, and evidenced before the next hop; the final response inspection and evidence are attributed to the actual final URL. HTTPS-to-HTTP redirect downgrades are blocked, and idle connections are closed after each fetch.",
 		}),
 		na(Path{
 			ID:             "proxy.forward.http",
@@ -588,7 +588,7 @@ func builtinPaths() []Path {
 			Protocol:       "HTTP/1.1, HTTP/2 over TLS",
 			Direction:      "inbound-outbound",
 			Scope:          ScopeAgentNetwork,
-			Classification: PartiallyEnforced,
+			Classification: FullyEnforced,
 			Components: []string{
 				"internal/proxy.Proxy.handleForwardHTTP",
 				"internal/proxy.Proxy.forwardHTTPRequest",
@@ -607,9 +607,9 @@ func builtinPaths() []Path {
 			Controls: Controls{
 				Observed: true, DestinationPolicy: true, Detection: true, PromptInjection: true,
 				SecretDLP: true, DecisionEnforcement: true, Evidence: true,
-				SessionIsolation: true, Lifecycle: true, RedirectSafety: false, TLSVerification: true,
+				SessionIsolation: true, Lifecycle: true, RedirectSafety: true, TLSVerification: true,
 			},
-			Notes: "Full request/response inspection and evidence are applied. Redirects are returned without following, and the Location target is not pre-validated; enforcement of the next hop depends on the client re-entering Watchman's proxy.",
+			Notes: "Full request/response inspection and evidence are applied. Redirects are returned without following, but the Location target is resolved, scheme/userinfo/downgrade checked, scanned through destination policy, adapter-enforced, and evidenced before the response is released. The next hop still depends on the client re-entering Watchman's proxy; idle connections are closed after each request.",
 		}),
 		na(Path{
 			ID:             "proxy.connect.opaque",
@@ -646,7 +646,7 @@ func builtinPaths() []Path {
 			Protocol:       "HTTP/1.1, HTTP/2, TLS 1.2+",
 			Direction:      "inbound-outbound",
 			Scope:          ScopeAgentNetwork,
-			Classification: PartiallyEnforced,
+			Classification: FullyEnforced,
 			Components: []string{
 				"internal/proxy.Proxy.interceptTLSTunnel",
 				"internal/proxy.Proxy.forwardHTTPRequest",
@@ -666,9 +666,9 @@ func builtinPaths() []Path {
 			Controls: Controls{
 				Observed: true, DestinationPolicy: true, Detection: true, PromptInjection: true,
 				SecretDLP: true, DecisionEnforcement: true, Evidence: true,
-				SessionIsolation: true, Lifecycle: true, RedirectSafety: false, TLSVerification: true,
+				SessionIsolation: true, Lifecycle: true, RedirectSafety: true, TLSVerification: true,
 			},
-			Notes: "Decrypted inner HTTP requests run the full URL, request, response, SSE/WebSocket, evidence, and session pipeline; upstream TLS is verified without weakening. Inner redirects are returned unfollowed and their Location targets are not pre-validated, matching the forward proxy limitation.",
+			Notes: "Decrypted inner HTTP requests run the full URL, request, response, SSE/WebSocket, evidence, and session pipeline; upstream TLS is verified without weakening. Inner redirects are returned unfollowed, and their Location targets are validated, scanned, enforced, and evidenced before release.",
 		}),
 		na(Path{
 			ID:             "proxy.sse.stream",
@@ -883,12 +883,13 @@ func builtinPaths() []Path {
 			Protocol:       "HTTP/1.1, HTTP/2, text/event-stream, JSON-RPC 2.0",
 			Direction:      "bidirectional",
 			Scope:          ScopeAgentNetwork,
-			Classification: PartiallyEnforced,
+			Classification: FullyEnforced,
 			Components: []string{
 				"internal/mcp.RunHTTPBridge",
 				"internal/mcp.transport.HTTPClient.SendMessage",
 				"internal/mcp.transport.SSEReader",
 				"internal/mcp.Inspector.InspectResponse",
+				"internal/httpstream.RollingWindow",
 			},
 			CodePaths: []string{
 				"internal/mcp/proxy_http.go",
@@ -901,9 +902,9 @@ func builtinPaths() []Path {
 				Observed: true, DestinationPolicy: true, Detection: true, PromptInjection: true,
 				SecretDLP: true, DecisionEnforcement: true, Evidence: true,
 				SessionIsolation: true, Lifecycle: true, TLSVerification: true,
-				StreamBoundaryInspection: false,
+				StreamBoundaryInspection: true,
 			},
-			Notes: "Each SSE event is inspected as an independent message; unlike proxy.sse.stream and mcp.http.listener.sse, the stdio-to-HTTP bridge does not maintain a rolling inspection window across adjacent SSE event boundaries.",
+			Notes: "Each SSE event is inspected as an independent message, and a rolling overlap window scans adjacent events for split prompt-injection and inbound secret payloads before forwarding. A cross-event block prevents the tail event from reaching the client, records evidence, and applies the same fail-closed policy as proxy.sse.stream and mcp.http.listener.sse.",
 		}),
 		na(Path{
 			ID:             "mcp.ws.bridge",
@@ -1060,16 +1061,17 @@ func builtinPaths() []Path {
 			Components: []string{
 				"internal/cli/runtime.resolveAdminClient",
 				"internal/cli/runtime.adminClient.doJSON",
+				"internal/network.PinnedDialer",
 			},
 			CodePaths: []string{
 				"internal/cli/runtime/admin_client.go",
 			},
 			Capabilities: Capabilities{TLS: true, Redirects: true},
 			Controls: Controls{
-				Observed: false, DestinationPolicy: false, Lifecycle: true,
-				RedirectSafety: false, TLSVerification: true,
+				Observed: false, DestinationPolicy: true, Lifecycle: true,
+				RedirectSafety: true, TLSVerification: true,
 			},
-			Notes: "Operator-invoked CLI requests to the configured Watchman admin API: scheme is restricted to http/https, bearer token is loaded from a protected file/env/config, responses are capped at 1 MiB and closed, and a 10-second timeout applies. TLS verification uses Go defaults. The client has no SSRF/private-address destination guard, no explicit redirect policy, and its calls are not recorded as decision evidence.",
+			Notes: "Operator-invoked CLI requests to the configured Watchman admin API use a pinned validating dialer that permits explicitly private operator destinations while blocking metadata, link-local, multicast, unspecified, and zone-scoped addresses, disables environment proxies and redirects, requires TLS 1.2+, caps responses at 1 MiB, closes bodies, and applies a 10-second timeout. Calls are not recorded as decision evidence, so observation remains a gap.",
 		}),
 		na(Path{
 			ID:             "evidence.remote.delivery.https",

@@ -60,18 +60,37 @@ func SnapshotFromResult(rawURL string, res scanner.Result) (scanner.DialScanSnap
 	return scanner.NewDialScanSnapshot(host, port, res.SSRFResolvedIPs)
 }
 
-// validateRedirectDestination enforces redirect scheme, userinfo, and
-// cross-origin credential rules before any redirect hop is scanned or dialed.
+// validateRedirectURL enforces redirect scheme, userinfo, and HTTPS-to-HTTP
+// downgrade rules before a redirect target is scanned or dialed.
+func validateRedirectURL(next, previous *url.URL) error {
+	if next == nil {
+		return errors.New("redirect blocked: missing destination URL")
+	}
+	scheme := strings.ToLower(next.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("redirect blocked: scheme %q is not allowed", next.Scheme)
+	}
+	if next.User != nil {
+		return errors.New("redirect blocked: userinfo in redirect destination is not allowed")
+	}
+	if previous != nil && strings.EqualFold(previous.Scheme, "https") && scheme == "http" {
+		return errors.New("redirect blocked: HTTPS to HTTP downgrade is not allowed")
+	}
+	return nil
+}
+
+// validateRedirectDestination enforces redirect scheme, userinfo, downgrade,
+// and cross-origin credential rules before any redirect hop is scanned or dialed.
 func validateRedirectDestination(nextReq *http.Request, via []*http.Request) error {
 	if nextReq == nil || nextReq.URL == nil {
 		return errors.New("redirect blocked: missing destination URL")
 	}
-	scheme := strings.ToLower(nextReq.URL.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return fmt.Errorf("redirect blocked: scheme %q is not allowed", nextReq.URL.Scheme)
+	var previous *url.URL
+	if len(via) > 0 && via[len(via)-1] != nil {
+		previous = via[len(via)-1].URL
 	}
-	if nextReq.URL.User != nil {
-		return errors.New("redirect blocked: userinfo in redirect destination is not allowed")
+	if err := validateRedirectURL(nextReq.URL, previous); err != nil {
+		return err
 	}
 	// Never forward credentials across origins; also drop proxy credentials
 	// and cookies on redirect to a different host/port/scheme.

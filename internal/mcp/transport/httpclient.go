@@ -328,6 +328,18 @@ type closingSSEReader struct {
 	body io.ReadCloser
 }
 
+// IsSSEStream reports that this reader yields individual SSE event payloads.
+func (c *closingSSEReader) IsSSEStream() bool { return true }
+
+// IsSSEStreamReader reports whether reader yields individual SSE events.
+func IsSSEStreamReader(reader MessageReader) bool {
+	if reader == nil {
+		return false
+	}
+	marker, ok := reader.(interface{ IsSSEStream() bool })
+	return ok && marker.IsSSEStream()
+}
+
 func (c *closingSSEReader) ReadMessage() ([]byte, error) {
 	return c.sse.ReadMessage()
 }

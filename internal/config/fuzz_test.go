@@ -21,6 +21,9 @@ func FuzzConfigLoad(f *testing.F) {
 	f.Add([]byte("version: 1\nemit:\n  otlp:\n    enabled: true\n"))
 	f.Add([]byte("version: [\n"))
 	f.Add([]byte("---\nversion: 1\n---\nversion: 1\n"))
+	f.Add([]byte("version: 1\nmode: &m strict\n"))
+	f.Add([]byte("version: 1\nmode: strict\nmode: permissive\n"))
+	f.Add([]byte("version: 1\nrequest_policy:\n  enabled: true\n  rules:\n    - name: r\n      action: block\n      route: {hosts: [example.com]}\n    - name: r2\n      action: allow\n      route: {hosts: [example.com]}\n"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		// Bound parser work: configuration files are small by contract.

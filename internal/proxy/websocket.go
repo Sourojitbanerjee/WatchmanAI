@@ -68,7 +68,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 	r = r.WithContext(wsCtx)
 
 	// Validate destination through Phase 2 URL + WebSocket + SSRF pipeline.
-	scanRes := p.Scanner.ScanWebSocket(wsCtx, targetURL)
+	scanRes := p.scanner().ScanWebSocket(wsCtx, targetURL)
 	urlDec := p.applyAdapter(wsCtx, decision.FromScannerResult(scanRes, targetURL, TransportWebSocket))
 	if eErr := p.emitDecision(wsCtx, "websocket_handshake", r.Method, targetURL, reqID, urlDec, evidenceOutcomeFor(urlDec, false)); eErr != nil && urlDec.Allowed {
 		evBlock := decision.Block(TransportWebSocket, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -110,7 +110,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, forcedSc
 	uParsed, _ := url.Parse(targetURL)
 	dialCtx := ws.Dialer{
 		Header:  ws.HandshakeHeaderHTTP(dialHeaders),
-		NetDial: SafeDialContext(p.Scanner, 10*time.Second, snapPtr),
+		NetDial: SafeDialContext(p.scanner(), 10*time.Second, snapPtr),
 	}
 	if strings.EqualFold(uParsed.Scheme, "wss") {
 		dialCtx.TLSConfig = &tls.Config{
@@ -404,13 +404,13 @@ func (p *Proxy) relayWebSocket(
 					clientWriteMu.Unlock()
 					return
 				}
-				if scanText && p.Scanner != nil {
+				if scanText && p.scanner() != nil {
 					inspectText := string(msg)
 					if clientWindow != nil {
 						inspectText = string(clientWindow.Add(msg))
 					}
-					dlp := p.Scanner.ScanTextForDLP(ctx, inspectText, scanner.WithHost(hostname))
-					respRes := p.Scanner.ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
+					dlp := p.scanner().ScanTextForDLP(ctx, inspectText, scanner.WithHost(hostname))
+					respRes := p.scanner().ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
 					var stages []decision.Decision
 					if !dlp.Clean || dlp.InspectionIncomplete {
 						stages = append(stages, decision.FromTextDLP(dlp, "websocket_dlp", hostname, TransportWebSocket, cfg.RequestBodyScanning.Action))
@@ -586,13 +586,13 @@ func (p *Proxy) relayWebSocket(
 					clientWriteMu.Unlock()
 					return
 				}
-				if scanText && p.Scanner != nil {
+				if scanText && p.scanner() != nil {
 					inspectText := string(msg)
 					if serverWindow != nil {
 						inspectText = string(serverWindow.Add(msg))
 					}
-					respRes := p.Scanner.ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
-					dlpRes := p.Scanner.ScanTextForDLP(ctx, inspectText, scanner.WithInbound(), scanner.WithHost(hostname))
+					respRes := p.scanner().ScanResponseWithSuppress(ctx, inspectText, hostname, cfg.Suppress)
+					dlpRes := p.scanner().ScanTextForDLP(ctx, inspectText, scanner.WithInbound(), scanner.WithHost(hostname))
 					var stages []decision.Decision
 					if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
 						stages = append(stages, decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, hostname, TransportWebSocket))

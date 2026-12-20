@@ -64,6 +64,7 @@ type Proxy struct {
 	mu            sync.RWMutex
 	cfg           *config.Config
 	Scanner       *scanner.Scanner
+	scannerPtr    atomic.Pointer[scanner.Scanner]
 	Logger        *audit.Logger
 	Engine        *enforce.Engine
 	Adapter       decision.EnforcementAdapter
@@ -73,7 +74,7 @@ type Proxy struct {
 	CertCache     *certgen.CertCache
 	Sessions      *session.Store
 	UpstreamCAs   *x509.CertPool // optional custom trust store for MITM testing/enterprise CAs
-	reqPolicyPtr  atomic.Pointer[reqpolicy.Matcher]
+	policyPtr     atomic.Pointer[proxyPolicySnapshot]
 	shieldEngine  *shield.Engine
 	cardBaseline  *mcp.CardBaseline
 	wsSem         chan struct{}
@@ -178,6 +179,7 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 			p.Evidence = eng
 		}
 	}
+	p.scannerPtr.Store(sc)
 	if err := p.setupRequestPolicy(cfg); err != nil {
 		return nil, err
 	}
@@ -196,30 +198,59 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 	return p, nil
 }
 
-// UpdateConfig atomically swaps config and compiled request_policy on hot-reload.
+// proxyPolicySnapshot binds one immutable config with its compiled request
+// policy matcher so concurrent reloads never mix old and new policy state.
+type proxyPolicySnapshot struct {
+	cfg     *config.Config
+	matcher *reqpolicy.Matcher
+	scanner *scanner.Scanner
+}
+
+// UpdateConfig validates and atomically swaps config, compiled request_policy,
+// scanner, and enforcement policy on hot-reload. Any validation or engine reload
+// failure leaves the previous policy intact.
 func (p *Proxy) UpdateConfig(cfg *config.Config, sc *scanner.Scanner) error {
+	if p == nil {
+		return errors.New("proxy: nil proxy")
+	}
 	if cfg == nil {
 		return errors.New("proxy: nil config")
 	}
-	m, err := reqpolicy.NewMatcher(cfg.RequestPolicy)
+	candidate := cfg.Clone()
+	if candidate == nil {
+		return errors.New("proxy: nil config")
+	}
+	if err := candidate.Validate(); err != nil {
+		return fmt.Errorf("proxy: invalid config: %w", err)
+	}
+	m, err := reqpolicy.NewMatcher(candidate.RequestPolicy)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
-	p.cfg = cfg
+	eng := p.Engine
+	custom := p.customAdapter
+	p.mu.Unlock()
+	if eng != nil {
+		if err := eng.UpdateConfigWithActor(candidate, "proxy_reload", "proxy configuration update"); err != nil {
+			return err
+		}
+	}
+	currentScanner := p.scanner()
+	if sc != nil {
+		currentScanner = sc
+	}
+	snap := &proxyPolicySnapshot{cfg: candidate, matcher: m, scanner: currentScanner}
+	p.mu.Lock()
+	p.cfg = candidate
 	if sc != nil {
 		p.Scanner = sc
 	}
-	eng := p.Engine
-	custom := p.customAdapter
 	if !custom && eng == nil {
-		p.Adapter = decision.BoundaryAdapter{Enforce: cfg.Enforce}
+		p.Adapter = decision.BoundaryAdapter{Enforce: candidate.Enforce}
 	}
 	p.mu.Unlock()
-	if eng != nil {
-		eng.UpdateConfig(cfg)
-	}
-	p.reqPolicyPtr.Store(m)
+	p.policyPtr.Store(snap)
 	return nil
 }
 
@@ -228,16 +259,32 @@ func (p *Proxy) setupRequestPolicy(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	p.reqPolicyPtr.Store(m)
+	p.policyPtr.Store(&proxyPolicySnapshot{cfg: cfg, matcher: m, scanner: p.scanner()})
 	return nil
 }
 
 // ReqPolicy returns the active compiled request_policy Matcher.
 func (p *Proxy) ReqPolicy() *reqpolicy.Matcher {
-	return p.reqPolicyPtr.Load()
+	if snap := p.policyPtr.Load(); snap != nil {
+		return snap.matcher
+	}
+	return nil
+}
+
+func (p *Proxy) scanner() *scanner.Scanner {
+	if snap := p.policyPtr.Load(); snap != nil && snap.scanner != nil {
+		return snap.scanner
+	}
+	if sc := p.scannerPtr.Load(); sc != nil {
+		return sc
+	}
+	return p.Scanner
 }
 
 func (p *Proxy) effectiveConfig() *config.Config {
+	if snap := p.policyPtr.Load(); snap != nil && snap.cfg != nil {
+		return snap.cfg
+	}
 	p.mu.RLock()
 	cfg := p.cfg
 	p.mu.RUnlock()
@@ -248,8 +295,11 @@ func (p *Proxy) effectiveConfig() *config.Config {
 }
 
 func (p *Proxy) applyAdapter(ctx context.Context, d decision.Decision) decision.Decision {
-	if p.Adapter != nil {
-		out, err := p.Adapter.Apply(ctx, d)
+	p.mu.RLock()
+	adapter := p.Adapter
+	p.mu.RUnlock()
+	if adapter != nil {
+		out, err := adapter.Apply(ctx, d)
 		if err != nil {
 			return decision.Block(d.Transport, d.Layer, blockreason.InternalError, err.Error())
 		}
@@ -430,7 +480,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fetchCtx := withProxyActionContext(r.Context(), r, TransportFetch, targetURL, nil)
-	res := p.Scanner.Scan(fetchCtx, targetURL)
+	res := p.scanner().Scan(fetchCtx, targetURL)
 	d := p.applyAdapter(fetchCtx, decision.FromScannerResult(res, targetURL, TransportFetch))
 	if eErr := p.emitDecision(fetchCtx, "fetch_url", r.Method, targetURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
 		d = decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -456,7 +506,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dialSnapshot := NewDialSnapshotHolder(snapPtr)
-	tr := p.newBoundedTransport(SafeDialContextWithHolder(p.Scanner, 10*time.Second, snapPtr, dialSnapshot), timeout)
+	tr := p.newBoundedTransport(SafeDialContextWithHolder(p.scanner(), 10*time.Second, snapPtr, dialSnapshot), timeout)
 	defer tr.CloseIdleConnections()
 
 	client := &http.Client{
@@ -478,7 +528,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 				return &redirectBlockedError{decision: block}
 			}
 			hopCtx := withProxyActionContext(nextReq.Context(), r, TransportFetch, nextURL, nil)
-			rRes := p.Scanner.Scan(hopCtx, nextURL)
+			rRes := p.scanner().Scan(hopCtx, nextURL)
 			rd := p.applyAdapter(hopCtx, decision.FromScannerResult(rRes, nextURL, TransportFetch))
 			if eErr := p.emitDecision(hopCtx, "fetch_redirect", r.Method, nextURL, reqID, rd, evidenceOutcomeFor(rd, false)); eErr != nil && rd.Allowed {
 				evBlock := decision.Block(TransportFetch, "evidence", blockreason.EvidenceFailure, eErr.Error())

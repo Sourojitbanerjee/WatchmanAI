@@ -4,6 +4,7 @@
 package enforce
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/jsonscan"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 )
 
@@ -65,6 +67,10 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "admin handler unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if err := protocol.ValidateRequest(r); err != nil {
+		http.Error(w, "malformed or ambiguous admin request", http.StatusBadRequest)
+		return
+	}
 	if !h.authenticate(w, r) {
 		return
 	}
@@ -101,6 +107,7 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 	}
 	token := extractBearer(r)
 	if token == "" {
+		h.logAuthFailure(r, "missing admin bearer token")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-admin"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return false
@@ -126,19 +133,10 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 	h.failures[clientKey] = b
 	h.authMu.Unlock()
 
-	if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
-		if h.engine.Audit != nil {
-			h.engine.Audit.Log(audit.Event{
-				Type:       "admin_auth_failed",
-				Verdict:    decision.VerdictBlock,
-				Layer:      "admin_api",
-				ReasonCode: blockreason.MCPSessionBinding,
-				Method:     r.Method,
-				Target:     r.URL.EscapedPath(),
-				ClientIP:   clientKey,
-				Message:    "invalid admin bearer token presented",
-			})
-		}
+	gotDigest := sha256.Sum256([]byte(token))
+	expDigest := sha256.Sum256([]byte(expected))
+	if subtle.ConstantTimeCompare(gotDigest[:], expDigest[:]) != 1 {
+		h.logAuthFailure(r, "invalid admin bearer token presented")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-admin"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return false
@@ -150,7 +148,27 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 	return true
 }
 
+func (h *AdminHandler) logAuthFailure(r *http.Request, message string) {
+	if h == nil || h.engine == nil || h.engine.Audit == nil || r == nil {
+		return
+	}
+	h.engine.Audit.Log(audit.Event{
+		Type:       "admin_auth_failed",
+		Verdict:    decision.VerdictBlock,
+		Layer:      "admin_api",
+		ReasonCode: blockreason.MCPSessionBinding,
+		Method:     r.Method,
+		Target:     r.URL.EscapedPath(),
+		ClientIP:   clientAddrKey(r.RemoteAddr),
+		Message:    message,
+	})
+}
+
 func (h *AdminHandler) handleKillSwitchStatus(w http.ResponseWriter, r *http.Request) {
+	if h.engine.KillSwitch == nil {
+		http.Error(w, "kill switch unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -160,6 +178,10 @@ func (h *AdminHandler) handleKillSwitchStatus(w http.ResponseWriter, r *http.Req
 }
 
 func (h *AdminHandler) handleKillSwitchToggle(w http.ResponseWriter, r *http.Request) {
+	if h.engine.KillSwitch == nil {
+		http.Error(w, "kill switch unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -239,6 +261,10 @@ func (h *AdminHandler) handleKillSwitchToggle(w http.ResponseWriter, r *http.Req
 }
 
 func (h *AdminHandler) handleContainmentList(w http.ResponseWriter, r *http.Request) {
+	if h.engine.Containment == nil {
+		http.Error(w, "containment unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -254,6 +280,10 @@ func (h *AdminHandler) handleContainmentList(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *AdminHandler) handleContainmentApply(w http.ResponseWriter, r *http.Request) {
+	if h.engine.Containment == nil {
+		http.Error(w, "containment unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -268,6 +298,10 @@ func (h *AdminHandler) handleContainmentApply(w http.ResponseWriter, r *http.Req
 		Reason          string `json:"reason,omitempty"`
 	}
 	if !decodeStrictBody(w, r, &req) {
+		return
+	}
+	if req.DurationSeconds < 0 || req.DurationSeconds > 366*24*3600 {
+		http.Error(w, "duration_seconds is out of range", http.StatusBadRequest)
 		return
 	}
 	actor := firstNonEmpty(req.Actor, "admin_api")
@@ -298,6 +332,10 @@ func (h *AdminHandler) handleContainmentApply(w http.ResponseWriter, r *http.Req
 }
 
 func (h *AdminHandler) handleContainmentRelease(w http.ResponseWriter, r *http.Request) {
+	if h.engine.Containment == nil {
+		http.Error(w, "containment unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -331,6 +369,10 @@ func (h *AdminHandler) handleContainmentRelease(w http.ResponseWriter, r *http.R
 }
 
 func (h *AdminHandler) handleApprovalsList(w http.ResponseWriter, r *http.Request) {
+	if h.engine.Approvals == nil {
+		http.Error(w, "approvals unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -348,6 +390,10 @@ func (h *AdminHandler) handleApprovalsList(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *AdminHandler) handleApprovalAction(w http.ResponseWriter, r *http.Request, escPath string) {
+	if h.engine.Approvals == nil {
+		http.Error(w, "approvals unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	trimmed := strings.TrimPrefix(escPath, "/api/v1/approvals/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) != 2 || parts[0] == "" || strings.ContainsAny(parts[0], "\x00..") {

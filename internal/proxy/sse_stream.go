@@ -223,8 +223,8 @@ func (p *Proxy) streamHTTPResponseSSE(
 		}
 
 		combined := string(window.Add(ev.Data))
-		respRes := p.Scanner.ScanResponseWithSuppress(ctx, combined, normHost, cfg.Suppress)
-		dlpRes := p.Scanner.ScanTextForDLP(ctx, combined, scanner.WithInbound(), scanner.WithHost(normHost))
+		respRes := p.scanner().ScanResponseWithSuppress(ctx, combined, normHost, cfg.Suppress)
+		dlpRes := p.scanner().ScanTextForDLP(ctx, combined, scanner.WithInbound(), scanner.WithHost(normHost))
 
 		var stageDecisions []decision.Decision
 		if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {

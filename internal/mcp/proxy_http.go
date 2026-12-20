@@ -90,8 +90,8 @@ func RunHTTPBridge(
 		if proxyOpts.Sessions != nil && sess != nil {
 			proxyOpts.Sessions.Delete(sess.ID())
 		}
-		if proxyOpts.Inspector != nil && proxyOpts.Inspector.Chains != nil && sess != nil {
-			proxyOpts.Inspector.Chains.DeleteSession(sess.ID())
+		if proxyOpts.Inspector != nil && proxyOpts.Inspector.chains() != nil && sess != nil {
+			proxyOpts.Inspector.chains().DeleteSession(sess.ID())
 		}
 	}()
 
@@ -155,8 +155,10 @@ func RunHTTPBridge(
 		var sseWindow *httpstream.RollingWindow
 		if isSSE {
 			windowBytes := config.Defaults().StreamingInspection.WindowBytes
-			if proxyOpts.Inspector.Config != nil && proxyOpts.Inspector.Config.StreamingInspection.WindowBytes > 0 {
-				windowBytes = proxyOpts.Inspector.Config.StreamingInspection.WindowBytes
+			if ins := proxyOpts.Inspector; ins != nil {
+				if cfg := ins.effectiveConfig(); cfg != nil && cfg.StreamingInspection.WindowBytes > 0 {
+					windowBytes = cfg.StreamingInspection.WindowBytes
+				}
 			}
 			if windowBytes <= 0 {
 				windowBytes = 512
@@ -289,8 +291,8 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 	}
 	if sessStore == nil {
 		maxS := 256
-		if inspector.Config != nil && inspector.Config.MCPSessionBinding.MaxSessions > 0 {
-			maxS = inspector.Config.MCPSessionBinding.MaxSessions
+		if cfg := inspector.effectiveConfig(); cfg != nil && cfg.MCPSessionBinding.MaxSessions > 0 {
+			maxS = cfg.MCPSessionBinding.MaxSessions
 		}
 		sessStore = session.NewStore(session.StoreOptions{MaxSessions: maxS})
 	}
@@ -394,8 +396,8 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ClientIP:   r.RemoteAddr,
 	})
 	r = r.WithContext(enforcedCtx)
-	if h.inspector != nil && h.inspector.Adapter != nil {
-		preDec, err := h.inspector.Adapter.Apply(enforcedCtx, decision.Allow("mcp_http", "mcp_http"))
+	if h.inspector != nil && h.inspector.enforcementAdapter() != nil {
+		preDec, err := h.inspector.enforcementAdapter().Apply(enforcedCtx, decision.Allow("mcp_http", "mcp_http"))
 		if err != nil {
 			preDec = decision.Block("mcp_http", "mcp_http", blockreason.InternalError, err.Error())
 		}
@@ -632,8 +634,10 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 	}
 
 	streamCfg := config.Defaults().StreamingInspection
-	if h.inspector != nil && h.inspector.Config != nil {
-		streamCfg = h.inspector.Config.StreamingInspection
+	if h.inspector != nil {
+		if cfg := h.inspector.effectiveConfig(); cfg != nil {
+			streamCfg = cfg.StreamingInspection
+		}
 	}
 	maxEventBytes := streamCfg.MaxEventBytes
 	if maxEventBytes <= 0 || (h.maxBodyBytes > 0 && h.maxBodyBytes < maxEventBytes) {
@@ -666,8 +670,10 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		maxTotal = h.maxBodyBytes
 	}
 	streamAction := config.ActionWarn
-	if h.inspector != nil && h.inspector.Config != nil {
-		streamAction = h.inspector.Config.ResponseScanning.Action
+	if h.inspector != nil {
+		if cfg := h.inspector.effectiveConfig(); cfg != nil {
+			streamAction = cfg.ResponseScanning.Action
+		}
 	}
 	if streamAction == "" {
 		streamAction = config.ActionWarn

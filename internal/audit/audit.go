@@ -183,7 +183,7 @@ func (l *Logger) Log(ev Event) {
 	if l == nil {
 		return
 	}
-	isControlLifecycle := strings.HasPrefix(ev.Type, "killswitch_") || strings.HasPrefix(ev.Type, "containment_") || strings.HasPrefix(ev.Type, "approval_")
+	isControlLifecycle := strings.HasPrefix(ev.Type, "killswitch_") || strings.HasPrefix(ev.Type, "containment_") || strings.HasPrefix(ev.Type, "approval_") || strings.HasPrefix(ev.Type, "policy_")
 	if l.minLevel > 0 && eventLevelRank(ev) < l.minLevel {
 		return
 	}

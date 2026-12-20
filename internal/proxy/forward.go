@@ -84,7 +84,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	connCtx := withProxyActionContext(r.Context(), r, TransportConnect, scanURL, nil)
-	res, _ := p.Scanner.ScanConnect(connCtx, scanURL)
+	res, _ := p.scanner().ScanConnect(connCtx, scanURL)
 	d := p.applyAdapter(connCtx, decision.FromScannerResult(res, scanURL, TransportConnect))
 	if eErr := p.emitDecision(connCtx, "connect", r.Method, scanURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
 		evBlock := decision.Block(TransportConnect, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -158,7 +158,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.unregisterTunnelClose(regID)
 
-	dialFn := SafeDialContext(p.Scanner, 10*time.Second, snapPtr)
+	dialFn := SafeDialContext(p.scanner(), 10*time.Second, snapPtr)
 	upConn, err := dialFn(r.Context(), "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		var dialBlock *DialBlockError
@@ -343,7 +343,7 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 				return
 			}
 			// Re-run full URL + SSRF + DLP pipeline inside decrypted HTTPS request!
-			scanRes := p.Scanner.Scan(ir.Context(), u.String())
+			scanRes := p.scanner().Scan(ir.Context(), u.String())
 			urlDec := p.applyAdapter(ir.Context(), decision.FromScannerResult(scanRes, u.String(), TransportConnect))
 			if eErr := p.emitDecision(ir.Context(), "intercept_url", ir.Method, u.String(), reqID, urlDec, evidenceOutcomeFor(urlDec, false)); eErr != nil && urlDec.Allowed {
 				evBlock := decision.Block(TransportConnect, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -381,7 +381,7 @@ func (p *Proxy) handleForwardHTTP(w http.ResponseWriter, r *http.Request) {
 	targetURL := r.URL.String()
 	fwdCtx := withProxyActionContext(r.Context(), r, TransportForward, targetURL, nil)
 	r = r.WithContext(fwdCtx)
-	res := p.Scanner.Scan(fwdCtx, targetURL)
+	res := p.scanner().Scan(fwdCtx, targetURL)
 	d := p.applyAdapter(fwdCtx, decision.FromScannerResult(res, targetURL, TransportForward))
 	if eErr := p.emitDecision(fwdCtx, "forward_url", r.Method, targetURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
 		evBlock := decision.Block(TransportForward, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -429,7 +429,7 @@ func (p *Proxy) forwardHTTPRequest(
 	if respHeaderTimeout <= 0 {
 		respHeaderTimeout = 30 * time.Second
 	}
-	tr := p.newBoundedTransport(SafeDialContext(p.Scanner, 10*time.Second, snap), respHeaderTimeout)
+	tr := p.newBoundedTransport(SafeDialContext(p.scanner(), 10*time.Second, snap), respHeaderTimeout)
 	defer tr.CloseIdleConnections()
 	if strings.EqualFold(targetURL.Scheme, "https") {
 		tr.TLSClientConfig = &tls.Config{
@@ -500,7 +500,7 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 
 	cfgStream := p.effectiveConfig().StreamingInspection
-	if isSSEContentType(resp.Header.Get("Content-Type")) && p.Scanner != nil && cfgStream.Enabled != nil && *cfgStream.Enabled {
+	if isSSEContentType(resp.Header.Get("Content-Type")) && p.scanner() != nil && cfgStream.Enabled != nil && *cfgStream.Enabled {
 		p.streamHTTPResponseSSE(w, r, resp, host, targetURL.String(), reqID, transportName, maxRespBytes)
 		return
 	}
@@ -559,13 +559,13 @@ func (p *Proxy) inspectRedirectLocation(ctx context.Context, r *http.Request, ba
 		return block, false
 	}
 	nextURL := resolved.String()
-	if p.Scanner == nil {
+	if p.scanner() == nil {
 		block := decision.Block(transportName, "redirect", blockreason.InternalError, "redirect scanner unavailable")
 		_ = p.emitDecision(ctx, "http_redirect", r.Method, nextURL, reqID, block, "blocked")
 		return block, false
 	}
 	scanCtx := withProxyActionContext(ctx, r, transportName, nextURL, nil)
-	res := p.Scanner.Scan(scanCtx, nextURL)
+	res := p.scanner().Scan(scanCtx, nextURL)
 	rd := p.applyAdapter(scanCtx, decision.FromScannerResult(res, nextURL, transportName))
 	if eErr := p.emitDecision(scanCtx, "http_redirect", r.Method, nextURL, reqID, rd, evidenceOutcomeFor(rd, false)); eErr != nil && rd.Allowed {
 		evBlock := decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())

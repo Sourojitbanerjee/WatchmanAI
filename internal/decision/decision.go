@@ -105,6 +105,16 @@ func ActionContextFrom(ctx context.Context) (ActionContext, bool) {
 	return ac, ok
 }
 
+// IsKnownVerdict reports whether v is a supported enforcement verdict.
+func IsKnownVerdict(v Verdict) bool {
+	switch v {
+	case VerdictAllow, VerdictWarn, VerdictRequireApproval, VerdictBlock, VerdictContain, VerdictKillSwitch:
+		return true
+	default:
+		return false
+	}
+}
+
 // Rank returns the numeric precedence of a Verdict (higher is stricter).
 func Rank(v Verdict) int {
 	return verdictRank(v)
@@ -309,14 +319,34 @@ func Combine(decisions ...Decision) Decision {
 			merged.Allowed = false
 		}
 	}
+	if !IsKnownVerdict(merged.Verdict) {
+		merged.Verdict = VerdictBlock
+		merged.Allowed = false
+		if merged.ReasonCode == "" {
+			merged.ReasonCode = blockreason.InternalError
+		}
+		if merged.Summary == "" {
+			merged.Summary = "unsupported enforcement verdict failed closed"
+		}
+	}
 	if merged.Verdict == VerdictAllow || merged.Verdict == VerdictWarn {
 		merged.Allowed = true
 		for _, d := range decisions {
 			if !d.Allowed {
 				merged.Allowed = false
+				merged.Verdict = VerdictBlock
+				if merged.ReasonCode == "" {
+					merged.ReasonCode = blockreason.InternalError
+				}
+				if merged.Summary == "" {
+					merged.Summary = "contradictory non-allowed decision failed closed"
+				}
 				break
 			}
 		}
+	}
+	if merged.Verdict != VerdictAllow && merged.Verdict != VerdictWarn {
+		merged.Allowed = false
 	}
 	return merged
 }
@@ -467,7 +497,8 @@ func FromResponseScan(res scanner.ResponseScanResult, defaultAction, location, t
 	case config.ActionAsk, config.ActionDefer:
 		return RequireApproval(transport, scannerResponseLayer, "response requires approval due to prompt injection finding", findings...)
 	default:
-		return Allow(transport, scannerResponseLayer)
+		// Unknown response actions fail closed.
+		return Block(transport, scannerResponseLayer, blockreason.PromptInjection, "unknown response action failed closed", findings...)
 	}
 }
 
@@ -564,10 +595,24 @@ func (a BoundaryAdapter) Apply(ctx context.Context, d Decision) (Decision, error
 		d.Allowed = false
 		return d, nil
 	}
+	if !IsKnownVerdict(d.Verdict) {
+		d.Verdict = VerdictBlock
+		d.Allowed = false
+		if d.ReasonCode == "" {
+			d.ReasonCode = blockreason.InternalError
+		}
+		if d.Summary == "" {
+			d.Summary = "unsupported enforcement verdict failed closed"
+		}
+		return d, nil
+	}
 	if a.Enforce != nil && !*a.Enforce && d.Verdict == VerdictBlock && !immutable &&
 		d.ReasonCode != blockreason.SSRFMetadata &&
 		d.ReasonCode != blockreason.SSRFDNSRebind &&
-		d.ReasonCode != blockreason.MCPParseError {
+		d.ReasonCode != blockreason.MCPParseError &&
+		d.ReasonCode != blockreason.ApprovalReplay &&
+		d.ReasonCode != blockreason.ApprovalExpired &&
+		d.ReasonCode != blockreason.ApprovalMismatch {
 		d.Verdict = VerdictWarn
 		d.Allowed = true
 	}

@@ -207,6 +207,75 @@ func New(cfg config.Approvals, opts Options) (*Manager, error) {
 	return m, nil
 }
 
+// UpdateConfig applies operational approval settings from a validated reload
+// candidate. It refuses to disable policy binding or move the state file on a
+// live reload. When the policy hash changed, every pending or approved grant is
+// invalidated and durably expired before the caller swaps the active policy.
+func (m *Manager) UpdateConfig(cfg config.Approvals, policyChanged bool, newPolicyHash, reason string) error {
+	if m == nil {
+		return nil
+	}
+	newStateFile := strings.TrimSpace(cfg.StateFile)
+	if cfg.TTLSeconds <= 0 || cfg.TTLSeconds > 86400 {
+		return fmt.Errorf("approvals.ttl_seconds must be in 1..86400")
+	}
+	if cfg.MaxPending <= 0 || cfg.MaxPending > 10000 {
+		return fmt.Errorf("approvals.max_pending must be in 1..10000")
+	}
+	newRequirePolicy := cfg.RequirePolicyMatch == nil || *cfg.RequirePolicyMatch
+	m.mu.Lock()
+	if newStateFile != m.stateFile {
+		m.mu.Unlock()
+		return fmt.Errorf("approvals.state_file cannot change during live reload")
+	}
+	if m.requirePolicyMatch && !newRequirePolicy {
+		m.mu.Unlock()
+		return fmt.Errorf("approvals.require_policy_match cannot be disabled during live reload")
+	}
+	m.cfg = cfg
+	m.ttl = time.Duration(cfg.TTLSeconds) * time.Second
+	m.maxPending = cfg.MaxPending
+	m.requirePolicyMatch = newRequirePolicy
+
+	if !policyChanged {
+		m.mu.Unlock()
+		return nil
+	}
+
+	type rollback struct {
+		rec    *Record
+		status string
+	}
+	var changed []rollback
+	for _, rec := range m.records {
+		if rec.Status == StatusPending || rec.Status == StatusApproved {
+			changed = append(changed, rollback{rec: rec, status: rec.Status})
+			rec.Status = StatusExpired
+		}
+	}
+	if len(changed) > 0 {
+		if err := m.saveToDiskLocked(); err != nil {
+			for _, rb := range changed {
+				rb.rec.Status = rb.status
+			}
+			m.mu.Unlock()
+			return fmt.Errorf("persist approval invalidation: %w", err)
+		}
+	}
+	count := len(changed)
+	m.mu.Unlock()
+
+	if count > 0 {
+		rec := Record{
+			Status:  StatusExpired,
+			Binding: Binding{Transport: "approval", PolicyHash: newPolicyHash},
+		}
+		msg := fmt.Sprintf("invalidated %d pending approval(s) after policy update new_policy_hash=%s reason=%s", count, redact.SanitizeLogString(newPolicyHash), redact.SanitizeLogString(reason))
+		m.logAudit("approval_policy_invalidated", rec, decision.VerdictAllow, msg)
+	}
+	return nil
+}
+
 // EvaluateAndConsume checks whether a single-use approval grants the bound action.
 // If approvalID is present, it strictly validates ID, expiration, binding digest,
 // non-replay status, and atomically marks the approval Consumed once.

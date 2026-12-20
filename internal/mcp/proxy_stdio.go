@@ -121,8 +121,8 @@ func RunPipeline(
 		if opts.Sessions != nil && sess != nil {
 			opts.Sessions.Delete(sess.ID())
 		}
-		if opts.Inspector != nil && opts.Inspector.Chains != nil && sess != nil {
-			opts.Inspector.Chains.DeleteSession(sess.ID())
+		if opts.Inspector != nil && opts.Inspector.chains() != nil && sess != nil {
+			opts.Inspector.chains().DeleteSession(sess.ID())
 		}
 	}()
 

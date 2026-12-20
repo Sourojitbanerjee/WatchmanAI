@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -65,12 +66,21 @@ func New(cfg config.MCPToolPolicy) (*Config, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
+	if !validPolicyAction(cfg.DefaultAction, config.ActionAllow, config.ActionBlock, config.ActionAsk, config.ActionWarn) {
+		return nil, fmt.Errorf("mcp_tool_policy.default_action %q is invalid", cfg.DefaultAction)
+	}
 	out := &Config{
 		Enabled:       true,
 		DefaultAction: cfg.DefaultAction,
 		Rules:         make([]*CompiledRule, 0, len(cfg.Rules)),
 	}
 	for i, r := range cfg.Rules {
+		if strings.TrimSpace(r.Tool) == "" {
+			return nil, fmt.Errorf("mcp_tool_policy.rules[%d].tool must not be empty", i)
+		}
+		if !validPolicyAction(r.Action, config.ActionAllow, config.ActionBlock, config.ActionAsk, config.ActionWarn, config.ActionDefer, config.ActionStepUp) {
+			return nil, fmt.Errorf("mcp_tool_policy.rules[%d].action %q is invalid", i, r.Action)
+		}
 		toolRe, err := regexp.Compile(r.Tool)
 		if err != nil {
 			return nil, fmt.Errorf("mcp_tool_policy.rules[%d].tool: %w", i, err)
@@ -195,10 +205,11 @@ func (c *Config) Evaluate(toolName string, rawArgs json.RawMessage) Verdict {
 		}
 	}
 
-	// No explicit rule matched -> deterministic default action.
+	// No explicit rule matched -> deterministic default action. An unset or
+	// unknown default fails closed instead of silently allowing the call.
 	defAction := c.DefaultAction
-	if defAction == "" {
-		defAction = config.ActionAllow
+	if !validPolicyAction(defAction, config.ActionAllow, config.ActionBlock, config.ActionAsk, config.ActionWarn) {
+		defAction = config.ActionBlock
 	}
 	return Verdict{
 		Matched: defAction != config.ActionAllow,
@@ -271,7 +282,13 @@ func walkArgLeaves(v any, key string, depth int, out *[]argLeaf) {
 		if key != "" {
 			*out = append(*out, argLeaf{key: key, valType: "object"})
 		}
-		for k, child := range x {
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			child := x[k]
 			childKey := k
 			if key != "" {
 				childKey = key + "." + k
@@ -390,13 +407,23 @@ func (v Verdict) Decision(transport string) decision.Decision {
 		RedactedEvidence: v.Evidence,
 	}
 	switch v.Action {
-	case config.ActionAllow, "":
+	case config.ActionAllow:
 		return decision.Allow(transport, "mcp_tool_policy")
 	case config.ActionWarn:
 		return decision.Warn(transport, "mcp_tool_policy", blockreason.ToolPolicyDeny, v.Reason, f)
 	case config.ActionAsk, config.ActionDefer, config.ActionStepUp:
 		return decision.RequireApproval(transport, "mcp_tool_policy", v.Reason, f)
 	default:
+		// Unknown or empty actions always fail closed.
 		return decision.Block(transport, "mcp_tool_policy", blockreason.ToolPolicyDeny, v.Reason, f)
 	}
+}
+
+func validPolicyAction(action string, allowed ...string) bool {
+	for _, a := range allowed {
+		if action == a {
+			return true
+		}
+	}
+	return false
 }

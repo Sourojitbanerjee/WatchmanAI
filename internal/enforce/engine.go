@@ -70,6 +70,7 @@ type EvidenceForwarder interface {
 // Containment, and Approval controls cleanly without duplicating scanners.
 type Engine struct {
 	cfgPtr        atomic.Pointer[config.Config]
+	reloadMu      sync.Mutex
 	KillSwitch    *killswitch.Controller
 	Containment   *containment.Manager
 	Approvals     *approval.Manager
@@ -273,18 +274,158 @@ func (e *Engine) Config() *config.Config {
 	return config.Defaults()
 }
 
-// UpdateConfig hot-reloads configuration across Engine, KillSwitch, and Containment.
+// UpdateConfig hot-reloads configuration across Engine, KillSwitch, and
+// Containment. Invalid configurations are ignored so enforcement never
+// weakens silently; callers that need the error use UpdateConfigChecked.
 func (e *Engine) UpdateConfig(cfg *config.Config) {
-	if e == nil || cfg == nil {
-		return
+	_ = e.UpdateConfigWithActor(cfg, "runtime", "configuration reload")
+}
+
+// UpdateConfigChecked validates and atomically applies a reload candidate. On
+// any validation, persistence, or preflight failure the previous policy remains
+// active, pending approvals are only invalidated after a successful policy
+// change, and the failure is audited without configuration secrets.
+func (e *Engine) UpdateConfigChecked(cfg *config.Config) error {
+	return e.UpdateConfigWithActor(cfg, "runtime", "configuration reload")
+}
+
+// UpdateConfigWithActor performs a serialized, validated policy reload and
+// attributes the policy change audit event to actor.
+func (e *Engine) UpdateConfigWithActor(cfg *config.Config, actor, reason string) error {
+	if e == nil {
+		return fmt.Errorf("enforce: nil engine")
 	}
-	e.cfgPtr.Store(cfg)
+	if cfg == nil {
+		return fmt.Errorf("enforce: nil config")
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "runtime"
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "configuration reload"
+	}
+	candidate := cfg.Clone()
+	if candidate == nil {
+		return fmt.Errorf("enforce: nil config")
+	}
+	oldCfg := e.Config()
+	oldHash := oldCfg.CanonicalPolicyHash()
+	if err := candidate.Validate(); err != nil {
+		e.recordPolicyConfigAudit("policy_config_rejected", oldCfg, oldHash, "", actor, reason, err.Error(), decision.VerdictBlock)
+		return err
+	}
+	newHash := candidate.CanonicalPolicyHash()
+
+	e.reloadMu.Lock()
+	defer e.reloadMu.Unlock()
+
 	if e.KillSwitch != nil {
-		e.KillSwitch.Reload(cfg)
+		e.KillSwitch.PrepareReload(candidate)
+	}
+	abort := func(err error) error {
+		if e.KillSwitch != nil {
+			e.KillSwitch.AbortReload()
+		}
+		e.recordPolicyConfigAudit("policy_config_reload_failed", oldCfg, oldHash, newHash, actor, reason, err.Error(), decision.VerdictBlock)
+		return err
+	}
+
+	policyChanged := oldHash != newHash
+	if e.Approvals != nil {
+		if err := e.Approvals.UpdateConfig(candidate.Approvals, policyChanged, newHash, reason); err != nil {
+			return abort(err)
+		}
+	}
+
+	// Persist the success audit/evidence record before swapping active policy.
+	// Under evidence fail_closed this aborts the reload before any policy swap;
+	// expired stale approvals above are fail-closed and never weaken enforcement.
+	if err := e.recordPolicyConfigAudit("policy_config_updated", candidate, oldHash, newHash, actor, reason, "security policy configuration updated", decision.VerdictAllow); err != nil {
+		return abort(err)
+	}
+
+	e.cfgPtr.Store(candidate)
+	if e.KillSwitch != nil {
+		e.KillSwitch.Reload(candidate)
 	}
 	if e.Containment != nil {
-		e.Containment.UpdateConfig(cfg)
+		e.Containment.UpdateConfig(candidate)
 	}
+	return nil
+}
+
+func (e *Engine) recordPolicyConfigAudit(eventType string, cfg *config.Config, oldHash, newHash, actor, reason, summary string, verdict decision.Verdict) error {
+	if e == nil {
+		return nil
+	}
+	mode := ""
+	enforce := true
+	if cfg != nil {
+		mode = cfg.Mode
+		enforce = cfg.EnforceEnabled()
+	}
+	msg := fmt.Sprintf("actor=%s mode=%s enforce=%t reason=%s old_policy_hash=%s new_policy_hash=%s detail=%s",
+		redact.SanitizeLogString(actor), redact.SanitizeLogString(mode), enforce,
+		redact.SanitizeLogString(reason), redact.SanitizeLogString(oldHash), redact.SanitizeLogString(newHash),
+		redact.SanitizeLogString(summary))
+	logAudit := func() {
+		if e.Audit != nil {
+			e.Audit.Log(audit.Event{
+				Type:       eventType,
+				Verdict:    verdict,
+				Layer:      "policy_config",
+				ReasonCode: blockreason.RequestPolicy,
+				Target:     "security_policy",
+				Message:    msg,
+			})
+		}
+	}
+	d := decision.Decision{
+		Verdict:    verdict,
+		Allowed:    verdict == decision.VerdictAllow || verdict == decision.VerdictWarn,
+		Layer:      "policy_config",
+		ReasonCode: blockreason.RequestPolicy,
+		Summary:    msg,
+		Transport:  "control_plane",
+		PolicyHash: newHash,
+		Metadata: map[string]string{
+			decision.MetaAction:    eventType,
+			decision.MetaTarget:    "security_policy",
+			"actor":                redact.SanitizeLogString(actor),
+			"old_policy_hash":      oldHash,
+			"new_policy_hash":      newHash,
+			"policy_reload_reason": redact.SanitizeLogString(reason),
+		},
+	}
+	if d.PolicyHash == "" {
+		d.PolicyHash = oldHash
+	}
+	if verdict != decision.VerdictAllow {
+		d.Verdict = decision.VerdictBlock
+		d.Allowed = false
+	}
+	outcome := string(receipt.OutcomeExecuted)
+	if verdict != decision.VerdictAllow {
+		outcome = string(receipt.OutcomeBlocked)
+	}
+	if e.Recorder == nil {
+		logAudit()
+		return nil
+	}
+	err := e.RecordDecision(context.Background(), decision.EvidenceInput{
+		EventType: eventType,
+		Category:  string(receipt.CategoryPolicyEnforce),
+		Operation: eventType,
+		Target:    "security_policy",
+		Outcome:   outcome,
+		Decision:  d,
+	})
+	if verdict == decision.VerdictAllow && err != nil {
+		// Do not claim success in audit when fail_closed evidence could not persist.
+		return err
+	}
+	logAudit()
+	return err
 }
 
 // ConnRegistry returns the shared active connection teardown registry.
@@ -324,7 +465,9 @@ func (e *Engine) Apply(ctx context.Context, d decision.Decision) (out decision.D
 	target := firstNonEmpty(d.Metadata[decision.MetaTarget], ac.Target)
 	argsDigest := firstNonEmpty(d.Metadata[decision.MetaArgsDigest], ac.ArgsDigest)
 	approvalID := firstNonEmpty(d.Metadata[decision.MetaApprovalID], ac.ApprovalID)
-	policyHash := firstNonEmpty(d.PolicyHash, cfg.CanonicalPolicyHash())
+	// Policy hash is always derived from the active authoritative config so an
+	// untrusted caller cannot spoof it to bypass approval binding.
+	policyHash := cfg.CanonicalPolicyHash()
 
 	d.SessionID = sessID
 	d.Transport = transport
@@ -391,7 +534,18 @@ func (e *Engine) Apply(ctx context.Context, d decision.Decision) (out decision.D
 		return d, nil
 	}
 
-	// 3. Guard against malformed non-allowed verdict claims.
+	// 3. Guard against malformed or unsupported verdict claims. Unknown verdicts
+	// and non-allowed ALLOW claims always fail closed to BLOCK.
+	if !decision.IsKnownVerdict(d.Verdict) {
+		d.Verdict = decision.VerdictBlock
+		d.Allowed = false
+		if d.ReasonCode == "" {
+			d.ReasonCode = blockreason.InternalError
+		}
+		if d.Summary == "" {
+			d.Summary = "unsupported enforcement verdict failed closed"
+		}
+	}
 	if !d.Allowed && d.Verdict == decision.VerdictAllow {
 		d.Verdict = decision.VerdictBlock
 		if d.ReasonCode == "" {
@@ -695,6 +849,7 @@ func shouldRecordEvidence(eff config.EffectiveEvidencePolicy, ev decision.Eviden
 	isLifecycle := strings.HasPrefix(ev.EventType, "killswitch_") ||
 		strings.HasPrefix(ev.EventType, "containment_") ||
 		strings.HasPrefix(ev.EventType, "approval_") ||
+		strings.HasPrefix(ev.EventType, "policy_") ||
 		strings.HasPrefix(ev.EventType, "subprocess_")
 	switch eff.RecordingPolicy {
 	case config.EvidenceRecordingBlocksOnly:

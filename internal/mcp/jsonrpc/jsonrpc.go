@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -322,7 +323,13 @@ func walkValue(v any, path string, depth, maxDepth, maxNodes int, nodes *int, ou
 	}
 	switch x := v.(type) {
 	case map[string]any:
-		for k, child := range x {
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			child := x[k]
 			if len(out.Keys) < maxNodes {
 				out.Keys = append(out.Keys, k)
 			}

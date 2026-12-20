@@ -128,8 +128,28 @@ func NewMatcher(cfg *config.RequestPolicy) (*Matcher, error) {
 	if cfg == nil || !cfg.Enabled {
 		return &Matcher{}, nil
 	}
+	for _, mode := range []struct {
+		name string
+		val  string
+	}{
+		{"on_parse_error", cfg.OnParseError},
+		{"on_opaque_operation", cfg.OnOpaqueOperation},
+		{"on_undecodable_encoding", cfg.OnUndecodableEncoding},
+	} {
+		if mode.val != "" && mode.val != config.ActionBlock && mode.val != config.ActionWarn && mode.val != config.ActionAllow {
+			return nil, fmt.Errorf("request_policy.%s %q is invalid", mode.name, mode.val)
+		}
+	}
 	out := &Matcher{enabled: true, cfg: cfg}
 	for i, r := range cfg.Rules {
+		if strings.TrimSpace(r.Name) == "" {
+			return nil, fmt.Errorf("request_policy.rules[%d].name must not be empty", i)
+		}
+		switch r.Action {
+		case config.ActionAllow, config.ActionWarn, config.ActionBlock:
+		default:
+			return nil, fmt.Errorf("request_policy.rules[%d].action %q is invalid", i, r.Action)
+		}
 		cr := compiledRule{raw: r}
 		if len(r.Route.Methods) > 0 {
 			cr.methods = make(map[string]struct{}, len(r.Route.Methods))
@@ -275,10 +295,11 @@ func (m *Matcher) Evaluate(host, baseMethod, rawPath string, headers http.Header
 		if cr.raw.Shadow || cr.raw.Action == config.ActionWarn {
 			return decision.Warn(transport, "request_policy", blockreason.RequestPolicy, reason, f)
 		}
-		if cr.raw.Action == config.ActionBlock {
-			return decision.Block(transport, "request_policy", blockreason.RequestPolicy, reason, f)
+		if cr.raw.Action == config.ActionAllow {
+			return decision.Allow(transport, "request_policy")
 		}
-		return decision.Allow(transport, "request_policy")
+		// Unknown actions fail closed.
+		return decision.Block(transport, "request_policy", blockreason.RequestPolicy, reason, f)
 	}
 
 	return decision.Allow(transport, "request_policy")

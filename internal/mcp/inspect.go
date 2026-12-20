@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
@@ -33,9 +35,17 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
 
+type inspectorPolicy struct {
+	cfg        *config.Config
+	toolPolicy *policy.Config
+	chains     *chains.Matcher
+}
+
 // Inspector mediates MCP and A2A requests and responses against Phase 2 scanners
 // and Phase 3 protocol/policy controls without duplicating scanner logic.
 type Inspector struct {
+	policy                atomic.Pointer[inspectorPolicy]
+	adapterMu             sync.RWMutex
 	Config                *config.Config
 	Scanner               *scanner.Scanner
 	ToolPolicy            *policy.Config
@@ -59,6 +69,7 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 	if cfg == nil {
 		cfg = config.Defaults()
 	}
+	cfg = cfg.Clone()
 	var polCfg *policy.Config
 	if cfg.MCPToolPolicy.Enabled {
 		var err error
@@ -71,18 +82,67 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 	if cfg.Enforce != nil {
 		enforcePtr = cfg.Enforce
 	}
-	return &Inspector{
+	chainMatcher := chains.New(cfg.ToolChainDetection)
+	ins := &Inspector{
 		Config:          cfg,
 		Scanner:         sc,
 		ToolPolicy:      polCfg,
-		Chains:          chains.New(cfg.ToolChainDetection),
+		Chains:          chainMatcher,
 		ToolBaseline:    tools.NewToolBaseline(),
 		CardBaseline:    NewCardBaseline(),
 		ExtraPoison:     extraPoison,
 		Adapter:         decision.BoundaryAdapter{Enforce: enforcePtr},
 		Audit:           auditLog,
 		MaxMessageBytes: 10 * 1024 * 1024,
-	}, nil
+	}
+	ins.policy.Store(&inspectorPolicy{cfg: cfg, toolPolicy: polCfg, chains: chainMatcher})
+	return ins, nil
+}
+
+// UpdateConfig validates and atomically swaps the inspector's policy snapshot.
+// Old in-flight decisions keep the previous snapshot; new decisions cannot be
+// affected by caller mutation of the candidate config.
+func (ins *Inspector) UpdateConfig(cfg *config.Config) error {
+	if ins == nil {
+		return fmt.Errorf("mcp: nil inspector")
+	}
+	if cfg == nil {
+		return fmt.Errorf("mcp: nil config")
+	}
+	candidate := cfg.Clone()
+	if candidate == nil {
+		return fmt.Errorf("mcp: nil config")
+	}
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	var polCfg *policy.Config
+	if candidate.MCPToolPolicy.Enabled {
+		var err error
+		polCfg, err = policy.New(candidate.MCPToolPolicy)
+		if err != nil {
+			return err
+		}
+	}
+	ins.adapterMu.RLock()
+	adapter := ins.Adapter
+	ins.adapterMu.RUnlock()
+	if updater, ok := adapter.(interface{ UpdateConfigChecked(*config.Config) error }); ok {
+		if err := updater.UpdateConfigChecked(candidate); err != nil {
+			return err
+		}
+	}
+	chainMatcher := chains.New(candidate.ToolChainDetection)
+	ins.policy.Store(&inspectorPolicy{cfg: candidate, toolPolicy: polCfg, chains: chainMatcher})
+	ins.Config = candidate
+	ins.ToolPolicy = polCfg
+	ins.Chains = chainMatcher
+	if _, isBoundary := adapter.(decision.BoundaryAdapter); isBoundary {
+		ins.adapterMu.Lock()
+		ins.Adapter = decision.BoundaryAdapter{Enforce: candidate.Enforce}
+		ins.adapterMu.Unlock()
+	}
+	return nil
 }
 
 // EnablePersistentBaseline switches tool drift tracking to a persistent file
@@ -283,7 +343,7 @@ func (ins *Inspector) inspectSingleRequest(ctx context.Context, sess *session.St
 	d := ins.scanGenericJSONFields(ctx, env.Params, "mcp_input", transport, false)
 	if kind == jsonrpc.MethodUnknown && d.Verdict == decision.VerdictAllow {
 		// Deterministic audit signal for unknown custom methods if input scanning is active.
-		if cfg.MCPInputScanning.Enabled && ins.ToolPolicy != nil && ins.ToolPolicy.DefaultAction == config.ActionBlock {
+		if cfg.MCPInputScanning.Enabled && ins.toolPolicy() != nil && ins.toolPolicy().DefaultAction == config.ActionBlock {
 			f := finding.Finding{
 				ID:       finding.DeterministicID("mcp_unknown_method", method),
 				Scanner:  "mcp_input",
@@ -340,18 +400,18 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 	}
 
 	// 2. Deterministic MCP tool policy rules + shell normalization.
-	if ins.ToolPolicy != nil {
-		pv := ins.ToolPolicy.Evaluate(params.Name, params.Arguments)
+	if ins.toolPolicy() != nil {
+		pv := ins.toolPolicy().Evaluate(params.Name, params.Arguments)
 		stages = append(stages, pv.Decision(transport))
 	}
 
 	// 3. Multi-step session tool-chain and hashed taint-flow detection.
-	if ins.Chains != nil && sess != nil {
-		tv := ins.Chains.CheckTaint(sess.ID(), params.Name, string(params.Arguments))
+	if ins.chains() != nil && sess != nil {
+		tv := ins.chains().CheckTaint(sess.ID(), params.Name, string(params.Arguments))
 		if tv.Matched {
 			stages = append(stages, tv.Decision(transport, sess.ID()))
 		}
-		cv := ins.Chains.CheckAndRecord(sess.ID(), params.Name, string(params.Arguments))
+		cv := ins.chains().CheckAndRecord(sess.ID(), params.Name, string(params.Arguments))
 		stages = append(stages, cv.Decision(transport, sess.ID()))
 	}
 
@@ -517,8 +577,8 @@ func (ins *Inspector) inspectSingleResponse(ctx context.Context, sess *session.S
 	// 3. Scan result, error, or server notification params recursively via Phase 2 scanners.
 	if len(bytes.TrimSpace(env.Result)) > 0 {
 		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Result, "mcp_response", transport, true))
-		if ins.Chains != nil && sess != nil && (meta.Method == "tools/call" || meta.Method == "resources/read" || meta.Method == "prompts/get") {
-			ins.Chains.RecordOutput(sess.ID(), string(env.Result))
+		if ins.chains() != nil && sess != nil && (meta.Method == "tools/call" || meta.Method == "resources/read" || meta.Method == "prompts/get") {
+			ins.chains().RecordOutput(sess.ID(), string(env.Result))
 		}
 	}
 	if len(bytes.TrimSpace(env.Error)) > 0 && string(bytes.TrimSpace(env.Error)) != jsonrpc.Null {
@@ -722,15 +782,50 @@ func (ins *Inspector) stripTextBlocks(ctx context.Context, rawResult json.RawMes
 }
 
 func (ins *Inspector) effectiveConfig() *config.Config {
-	if ins != nil && ins.Config != nil {
-		return ins.Config
+	if ins != nil {
+		if state := ins.policy.Load(); state != nil && state.cfg != nil {
+			return state.cfg
+		}
+		if ins.Config != nil {
+			return ins.Config
+		}
 	}
 	return config.Defaults()
 }
 
+func (ins *Inspector) toolPolicy() *policy.Config {
+	if ins != nil {
+		if state := ins.policy.Load(); state != nil {
+			return state.toolPolicy
+		}
+		return ins.ToolPolicy
+	}
+	return nil
+}
+
+func (ins *Inspector) chains() *chains.Matcher {
+	if ins != nil {
+		if state := ins.policy.Load(); state != nil {
+			return state.chains
+		}
+		return ins.Chains
+	}
+	return nil
+}
+
+func (ins *Inspector) enforcementAdapter() decision.EnforcementAdapter {
+	if ins == nil {
+		return nil
+	}
+	ins.adapterMu.RLock()
+	adapter := ins.Adapter
+	ins.adapterMu.RUnlock()
+	return adapter
+}
+
 func (ins *Inspector) applyAdapter(ctx context.Context, d decision.Decision) decision.Decision {
-	if ins != nil && ins.Adapter != nil {
-		applied, err := ins.Adapter.Apply(ctx, d)
+	if adapter := ins.enforcementAdapter(); adapter != nil {
+		applied, err := adapter.Apply(ctx, d)
 		if err != nil {
 			return decision.Block(d.Transport, d.Layer, blockreason.InternalError, err.Error())
 		}
@@ -760,7 +855,7 @@ func (ins *Inspector) recordDecisionEvidence(ctx context.Context, evType, method
 	}
 	rec := ins.Evidence
 	if rec == nil {
-		if er, ok := ins.Adapter.(decision.EvidenceRecorder); ok {
+		if er, ok := ins.enforcementAdapter().(decision.EvidenceRecorder); ok {
 			rec = er
 		}
 	}

@@ -46,8 +46,8 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 	var stages []decision.Decision
 
 	// 1. Header DLP inspection (only when scan_headers is enabled; never logs raw secret tokens).
-	if p.Scanner != nil && cfg.RequestBodyScanning.Enabled && cfg.RequestBodyScanning.ScanHeaders {
-		stages = append(stages, inspectRequestHeaders(ctx, p.Scanner, cfg, r.Header, host, transport))
+	if p.scanner() != nil && cfg.RequestBodyScanning.Enabled && cfg.RequestBodyScanning.ScanHeaders {
+		stages = append(stages, inspectRequestHeaders(ctx, p.scanner(), cfg, r.Header, host, transport))
 	}
 
 	maxBody := cfg.RequestBodyScanning.MaxBodyBytes
@@ -82,9 +82,9 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 	// 3. Body DLP, multipart upload inspection, entropy, and optional A2A scanning.
 	rewrittenBody := bodyBytes
 	bodyRewritten := false
-	if len(decodedBody) > 0 && p.Scanner != nil && cfg.RequestBodyScanning.Enabled {
+	if len(decodedBody) > 0 && p.scanner() != nil && cfg.RequestBodyScanning.Enabled {
 		ct := r.Header.Get("Content-Type")
-		bodyDec, modDecoded := inspectDecodedBody(ctx, p.Scanner, cfg, ct, decodedBody, host, transport)
+		bodyDec, modDecoded := inspectDecodedBody(ctx, p.scanner(), cfg, ct, decodedBody, host, transport)
 		stages = append(stages, bodyDec)
 		if len(modDecoded) > 0 {
 			rewrittenBody = modDecoded
@@ -93,7 +93,7 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 	}
 
 	if len(decodedBody) > 0 && cfg.A2AScanning.Enabled && looksLikeA2ARequest(r.URL.Path, decodedBody) {
-		stages = append(stages, mcp.ScanA2APayload(ctx, decodedBody, p.Scanner, cfg.A2AScanning, "request", transport))
+		stages = append(stages, mcp.ScanA2APayload(ctx, decodedBody, p.scanner(), cfg.A2AScanning, "request", transport))
 	}
 
 	reqCtx := withProxyActionContext(ctx, r, transport, r.URL.String(), decodedBody)
@@ -280,8 +280,8 @@ func (p *Proxy) InspectHTTPResponse(
 	if int64(len(raw)) > maxBytes {
 		return p.applyAdapter(ctx, decision.Block(transport, "response", blockreason.ResponseSize, fmt.Sprintf("response exceeds %d byte cap", maxBytes))), nil, "", nil
 	}
-	if p.Scanner != nil && targetHost != "" {
-		p.Scanner.RecordTransferBytes(destination.NormalizeHost(targetHost), len(raw))
+	if p.scanner() != nil && targetHost != "" {
+		p.scanner().RecordTransferBytes(destination.NormalizeHost(targetHost), len(raw))
 	}
 
 	ct := resp.Header.Get("Content-Type")
@@ -359,11 +359,11 @@ func (p *Proxy) InspectHTTPResponse(
 
 	// 3. A2A Agent Card or JSON-RPC response inspection when enabled.
 	if cfg.A2AScanning.Enabled && mcp.LooksLikeAgentCard(currentBody) {
-		stages = append(stages, mcp.ScanAgentCard(ctx, currentBody, p.Scanner, cfg.A2AScanning, p.cardBaseline, targetHost, transport))
+		stages = append(stages, mcp.ScanAgentCard(ctx, currentBody, p.scanner(), cfg.A2AScanning, p.cardBaseline, targetHost, transport))
 	}
 
 	// 4. Phase 2 prompt injection & inbound DLP scan (HTML scans BOTH visible & hidden text!).
-	if p.Scanner != nil {
+	if p.scanner() != nil {
 		scanText := string(currentBody)
 		if isHTMLContentType(ct) {
 			vis, hid := shield.ExtractTextAndTraps(raw) // scan original pre-shield hidden traps too!
@@ -373,7 +373,7 @@ func (p *Proxy) InspectHTTPResponse(
 				scanText = vis
 			}
 		}
-		respRes := p.Scanner.ScanResponseWithSuppress(ctx, scanText, normHost, cfg.Suppress)
+		respRes := p.scanner().ScanResponseWithSuppress(ctx, scanText, normHost, cfg.Suppress)
 		if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
 			dResp := decision.FromResponseScan(respRes, cfg.ResponseScanning.Action, targetHost, transport)
 			if dResp.Verdict == decision.VerdictBlock || dResp.Verdict == decision.VerdictWarn {
@@ -383,7 +383,7 @@ func (p *Proxy) InspectHTTPResponse(
 			}
 			stages = append(stages, dResp)
 		}
-		dlpInbound := p.Scanner.ScanTextForDLP(ctx, scanText, scanner.WithInbound(), scanner.WithHost(normHost))
+		dlpInbound := p.scanner().ScanTextForDLP(ctx, scanText, scanner.WithInbound(), scanner.WithHost(normHost))
 		if !dlpInbound.Clean || dlpInbound.InspectionIncomplete {
 			stages = append(stages, decision.FromTextDLP(dlpInbound, "response_dlp", targetHost, transport, config.ActionWarn))
 		}

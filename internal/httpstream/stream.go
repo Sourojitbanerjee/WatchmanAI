@@ -44,11 +44,14 @@ func Copy(w io.Writer, r io.Reader) (int64, error) {
 	return io.Copy(Writer{w}, r)
 }
 
+const defaultMaxCopyBytes int64 = 10 * 1024 * 1024
+
 // CopyBounded streams up to maxBytes from r into w. If r produces more than
 // maxBytes, it stops immediately and returns ErrLimitExceeded.
+// When maxBytes <= 0, a safe default cap (10 MiB) is enforced.
 func CopyBounded(w io.Writer, r io.Reader, maxBytes int64) (int64, error) {
 	if maxBytes <= 0 {
-		return Copy(w, r)
+		maxBytes = defaultMaxCopyBytes
 	}
 	limited := io.LimitReader(r, maxBytes+1)
 	written, err := Copy(w, limited)

@@ -92,7 +92,13 @@ awk '/watchman.yaml: \|/{f=1;next} f{sub(/^    /,"");print}' \
 if ! go run ./cmd/watchman check -c /tmp/watchman-k8s-config.yaml >/dev/null 2>&1; then
 	note "Kubernetes ConfigMap runtime configuration does not validate"
 fi
+require 'fail_policy: fail_closed' /tmp/watchman-k8s-config.yaml "fail_closed evidence policy"
 rm -f /tmp/watchman-k8s-config.yaml
+
+if ! go run ./cmd/watchman check -c deploy/docker/watchman.yaml.example >/dev/null 2>&1; then
+	note "Docker example runtime configuration does not validate"
+fi
+require 'fail_policy: fail_closed' deploy/docker/watchman.yaml.example "fail_closed evidence policy"
 
 if ((fail != 0)); then
 	echo "deployment-security: FAILED" >&2

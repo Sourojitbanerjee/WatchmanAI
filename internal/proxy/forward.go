@@ -21,6 +21,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
@@ -120,17 +121,42 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	shouldIntercept := cfg.TLSInterception.Enabled && p.CertCache != nil && !destination.MatchesDomainList(normHost, cfg.TLSInterception.PassthroughDomains)
 	sessID, agentID, _ := extractRequestIdentities(r)
 	if shouldIntercept {
+		var closeTarget func()
+		regID, regErr := p.registerTunnelCloseBounded(sessID, agentID, func() {
+			if closeTarget != nil {
+				closeTarget()
+			}
+		})
+		if regErr != nil {
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.RateLimit, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusTooManyRequests, regErr.Error())
+			return
+		}
+		defer p.unregisterTunnelClose(regID)
 		clientConn, _, herr := hj.Hijack()
 		if herr != nil {
 			return
 		}
+		closeTarget = func() { _ = clientConn.Close() }
 		defer clientConn.Close()
 		_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-		regID := p.registerTunnelClose(sessID, agentID, func() { _ = clientConn.Close() })
-		defer p.unregisterTunnelClose(regID)
 		p.interceptTLSTunnel(r.Context(), clientConn, host, port, snapPtr, reqID, sessID, agentID, r.RemoteAddr)
 		return
 	}
+
+	var closeClient, closeUp func()
+	regID, regErr := p.registerTunnelCloseBounded(sessID, agentID, func() {
+		if closeClient != nil {
+			closeClient()
+		}
+		if closeUp != nil {
+			closeUp()
+		}
+	})
+	if regErr != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.RateLimit, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusTooManyRequests, regErr.Error())
+		return
+	}
+	defer p.unregisterTunnelClose(regID)
 
 	dialFn := SafeDialContext(p.Scanner, 10*time.Second, snapPtr)
 	upConn, err := dialFn(r.Context(), "tcp", net.JoinHostPort(host, port))
@@ -144,12 +170,14 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy").WithRequestID(reqID), http.StatusBadGateway, "upstream CONNECT dial failed")
 		return
 	}
+	closeUp = func() { _ = upConn.Close() }
 	defer upConn.Close()
 
 	clientConn, brw, err := hj.Hijack()
 	if err != nil {
 		return
 	}
+	closeClient = func() { _ = clientConn.Close() }
 	defer clientConn.Close()
 	_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
 	_ = brw
@@ -168,23 +196,17 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		relayConn = checked
 	}
 
-	regID := p.registerTunnelClose(sessID, agentID, func() {
-		_ = clientConn.Close()
-		_ = upConn.Close()
-	})
-	defer p.unregisterTunnelClose(regID)
-
 	relayBidirectional(relayConn, upConn,
 		time.Duration(cfg.ForwardProxy.MaxTunnelSeconds)*time.Second,
 		time.Duration(cfg.ForwardProxy.IdleTimeoutSeconds)*time.Second,
 	)
 }
 
-func (p *Proxy) registerTunnelClose(sessionID, agentID string, fn func()) uint64 {
+func (p *Proxy) registerTunnelCloseBounded(sessionID, agentID string, fn func()) (uint64, error) {
 	if p == nil || p.Conns == nil || fn == nil {
-		return 0
+		return 0, nil
 	}
-	return p.Conns.Register(sessionID, agentID, fn)
+	return p.Conns.RegisterBounded(sessionID, agentID, fn)
 }
 
 func (p *Proxy) unregisterTunnelClose(id uint64) {
@@ -223,7 +245,10 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 	}
 
 	tlsClient := tls.Server(clientConn, tlsCfg)
-	if err := tlsClient.HandshakeContext(ctx); err != nil {
+	hsCtx, hsCancel := context.WithTimeout(ctx, 10*time.Second)
+	err := tlsClient.HandshakeContext(hsCtx)
+	hsCancel()
+	if err != nil {
 		return
 	}
 	defer tlsClient.Close()
@@ -236,10 +261,47 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 		defer cancel()
 	}
 
+	readHeaderTimeout := time.Duration(cfg.RuntimeLimits.ReadHeaderTimeoutSeconds) * time.Second
+	if readHeaderTimeout <= 0 {
+		readHeaderTimeout = 10 * time.Second
+	}
+	readTimeout := time.Duration(cfg.RuntimeLimits.ReadTimeoutSeconds) * time.Second
+	if readTimeout <= 0 {
+		readTimeout = 15 * time.Second
+	}
+	writeTimeout := time.Duration(cfg.RuntimeLimits.WriteTimeoutSeconds) * time.Second
+	if writeTimeout <= 0 {
+		writeTimeout = 30 * time.Second
+	}
+	idleTimeout := time.Duration(cfg.RuntimeLimits.IdleTimeoutSeconds) * time.Second
+	if idleTimeout <= 0 {
+		idleTimeout = 120 * time.Second
+	}
+	maxHeaderBytes := cfg.RuntimeLimits.MaxHeaderBytes
+	if maxHeaderBytes <= 0 {
+		maxHeaderBytes = 65536
+	}
+
+	ln := newSingleConnListener(tlsClient)
+	defer ln.Close()
+
 	srv := &http.Server{
-		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    maxHeaderBytes,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 		BaseContext:       func(_ net.Listener) context.Context { return tunnelCtx },
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateClosed || state == http.StateHijacked {
+				_ = ln.Close()
+			}
+		},
 		Handler: http.HandlerFunc(func(iw http.ResponseWriter, ir *http.Request) {
+			if verr := protocol.ValidateRequest(ir); verr != nil {
+				blockreason.WriteJSONError(iw, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("protocol").WithRequestID(ir.Header.Get("X-Request-Id")), http.StatusBadRequest, "malformed or ambiguous HTTPS request rejected by Watchman")
+				return
+			}
 			sessID, agentID, apvID := extractRequestIdentities(ir)
 			if sessID == "" {
 				sessID = tunnelSessID
@@ -300,11 +362,16 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 			p.forwardHTTPRequest(iw, ir, u, targetHost, reqSnap, maxResp, TransportConnect)
 		}),
 	}
-	ln := newSingleConnListener(tlsClient)
+	defer srv.Close()
 	_ = srv.Serve(ln)
 }
 
 func (p *Proxy) handleForwardHTTP(w http.ResponseWriter, r *http.Request) {
+	releaseHTTP, ok := p.acquireHTTPSem(w, r, TransportForward)
+	if !ok {
+		return
+	}
+	defer releaseHTTP()
 	cfg := p.effectiveConfig()
 	reqID := r.Header.Get("X-Request-Id")
 	if !cfg.ForwardProxy.Enabled {
@@ -358,11 +425,12 @@ func (p *Proxy) forwardHTTPRequest(
 		return
 	}
 
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DisableCompression = true
-	tr.Proxy = nil
+	respHeaderTimeout := time.Duration(p.effectiveConfig().FetchProxy.TimeoutSeconds) * time.Second
+	if respHeaderTimeout <= 0 {
+		respHeaderTimeout = 30 * time.Second
+	}
+	tr := p.newBoundedTransport(SafeDialContext(p.Scanner, 10*time.Second, snap), respHeaderTimeout)
 	defer tr.CloseIdleConnections()
-	tr.DialContext = SafeDialContext(p.Scanner, 10*time.Second, snap)
 	if strings.EqualFold(targetURL.Scheme, "https") {
 		tr.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
@@ -372,7 +440,6 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 
 	client := &http.Client{
-		Timeout:   30 * time.Second,
 		Transport: tr,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -390,8 +457,13 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 	copyProxyHeaders(upReq.Header, r.Header)
 	responseencoding.RequestIdentity(upReq.Header)
-	if dec.Verdict == decision.VerdictWarn && len(forwardBody) != len(upReq.Header.Get("Content-Length")) && len(forwardBody) > 0 {
+	if bodyReader != nil {
 		upReq.ContentLength = int64(len(forwardBody))
+	}
+	if dec.Metadata[bodyRewrittenMeta] == "true" {
+		// The inspected body was decoded and rewritten (redaction); the upstream
+		// body is no longer in the original Content-Encoding and length must be
+		// recomputed so upstream and Watchman interpret identical bytes.
 		upReq.Header.Del("Content-Encoding")
 	}
 
@@ -407,6 +479,12 @@ func (p *Proxy) forwardHTTPRequest(
 		return
 	}
 	defer resp.Body.Close()
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		d := p.applyAdapter(r.Context(), decision.Block(transportName, "http_protocol", blockreason.BadRequest, "malformed or ambiguous upstream HTTP response"))
+		_ = p.emitDecision(r.Context(), "http_response", r.Method, targetURL.String(), reqID, d, "blocked")
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusBadGateway, "upstream HTTP response rejected by Watchman protocol validation")
+		return
+	}
 
 	// Redirects are returned to the client rather than followed, but the
 	// Location target is still authorized before the redirect response is
@@ -443,7 +521,7 @@ func (p *Proxy) forwardHTTPRequest(
 
 	for k, vs := range resp.Header {
 		lk := strings.ToLower(k)
-		if lk == "content-length" || lk == "content-encoding" || lk == "transfer-encoding" || lk == "connection" {
+		if lk == "content-length" || lk == "content-encoding" || lk == "transfer-encoding" || lk == "connection" || lk == "keep-alive" || lk == "upgrade" || lk == "trailer" || strings.HasPrefix(lk, "proxy-") {
 			continue
 		}
 		for _, v := range vs {
@@ -498,8 +576,12 @@ func (p *Proxy) inspectRedirectLocation(ctx context.Context, r *http.Request, ba
 
 func copyProxyHeaders(dst, src http.Header) {
 	for k, vs := range src {
-		switch strings.ToLower(k) {
-		case "proxy-connection", "proxy-authenticate", "proxy-authorization", "connection", "keep-alive", "te", "trailers", "transfer-encoding", "upgrade", "accept-encoding":
+		lk := strings.ToLower(k)
+		if strings.HasPrefix(lk, "proxy-") {
+			continue
+		}
+		switch lk {
+		case "connection", "keep-alive", "te", "trailer", "trailers", "transfer-encoding", "upgrade", "accept-encoding", "content-length", "host", "expect":
 			continue
 		}
 		for _, v := range vs {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 )
@@ -134,7 +135,7 @@ Examples:
 
 				res := sc.Scan(cmd.Context(), scanURL)
 				report.URLScan = &urlScanReport{
-					URL:     scanURL,
+					URL:     redact.URL(scanURL),
 					Allowed: res.Allowed,
 					Scanner: res.Scanner,
 					Reason:  res.Reason,

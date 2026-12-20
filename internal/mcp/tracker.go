@@ -137,14 +137,24 @@ func canonicalIDKey(raw json.RawMessage) string {
 	if len(b) == 0 || string(b) == "null" {
 		return ""
 	}
-	// Canonicalize numbers/strings so "01" vs "1" won't mismatch if decoded cleanly.
+	if len(b) > 512 {
+		return ""
+	}
+	// Canonicalize scalar numbers/strings so equivalent encodings match while
+	// rejecting non-scalar IDs that different JSON parsers could interpret differently.
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
-	if err := dec.Decode(&v); err == nil {
-		if canon, err := json.Marshal(v); err == nil {
-			return string(canon)
-		}
+	if err := dec.Decode(&v); err != nil {
+		return ""
 	}
-	return string(b)
+	switch v.(type) {
+	case string, json.Number:
+	default:
+		return ""
+	}
+	if canon, err := json.Marshal(v); err == nil {
+		return string(canon)
+	}
+	return ""
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/jsonrpc"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/transport"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
@@ -190,7 +191,7 @@ func RunHTTPBridge(
 							_, _, _ = tracker.Consume(id)
 						}
 						_ = out.WriteMessage(jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP bridge SSE event across stream boundary: "+string(crossDec.ReasonCode)))
-						continue
+						break
 					}
 				}
 			}
@@ -200,7 +201,7 @@ func RunHTTPBridge(
 				if len(id) > 0 && string(id) != jsonrpc.Null {
 					_ = out.WriteMessage(jsonrpc.BuildErrorResponse(id, jsonrpc.CodePolicyBlocked, "watchman blocked MCP HTTP response: "+string(rDec.ReasonCode)))
 				}
-				continue
+				break
 			}
 			if werr := out.WriteMessage(cleanResp); werr != nil {
 				_, _ = fmt.Fprintf(logW, "watchman mcp http output error: %s\n", redact.SanitizeLogString(werr.Error()))
@@ -337,6 +338,10 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 // ServeHTTP handles incoming MCP HTTP requests safely without logging raw credentials.
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqID := r.Header.Get("X-Request-Id")
+	if err := protocol.ValidateRequest(r); err != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http_protocol").WithRequestID(reqID), http.StatusBadRequest, "malformed or ambiguous MCP HTTP request rejected by Watchman")
+		return
+	}
 	if len(h.origins) > 0 {
 		origin := strings.ToLower(strings.TrimSpace(r.Header.Get("Origin")))
 		if origin != "" {
@@ -544,9 +549,20 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request, reqID s
 		return
 	}
 	defer resp.Body.Close()
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.MCPParseError, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http_protocol").WithRequestID(reqID), http.StatusBadGateway, "upstream MCP HTTP response rejected by Watchman protocol validation")
+		return
+	}
 
+	const maxUpstreamSessions = 4096
 	if newUpSID := strings.TrimSpace(resp.Header.Get(headerSessionID)); newUpSID != "" {
 		h.upstreamMu.Lock()
+		if _, exists := h.upstreamSessMap[sessID]; !exists && len(h.upstreamSessMap) >= maxUpstreamSessions {
+			for k := range h.upstreamSessMap {
+				delete(h.upstreamSessMap, k)
+				break
+			}
+		}
 		h.upstreamSessMap[sessID] = newUpSID
 		h.upstreamMu.Unlock()
 	}
@@ -625,6 +641,9 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 	}
 	if maxEventBytes <= 0 {
 		maxEventBytes = 1 << 20
+	}
+	if maxEventBytes > int64(maxInt) {
+		maxEventBytes = int64(maxInt)
 	}
 	sse := transport.NewSSEReaderWithLimit(resp.Body, int(maxEventBytes))
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -721,7 +740,7 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 						flusher.Flush()
 					}
 					_ = h.emitDecision(sseCtx, "mcp_sse_cross_event", "SSE", "", "", crossDec, "blocked")
-					continue
+					return
 				}
 			}
 		}
@@ -735,7 +754,8 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 			if flusher != nil {
 				flusher.Flush()
 			}
-			continue
+			_ = h.emitDecision(sseCtx, "mcp_sse_event_blocked", "SSE", "", "", evDec, "blocked")
+			return
 		}
 		if sse.LastEventType() != "" {
 			_, _ = fmt.Fprintf(bw, "event: %s\n", sse.LastEventType())
@@ -797,6 +817,10 @@ func (h *HTTPHandler) handleGetSSE(w http.ResponseWriter, r *http.Request, reqID
 		return
 	}
 	defer resp.Body.Close()
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.MCPParseError, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http_protocol").WithRequestID(reqID), http.StatusBadGateway, "upstream MCP SSE response rejected by Watchman protocol validation")
+		return
+	}
 	if resp.StatusCode == http.StatusMethodNotAllowed {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -807,6 +831,8 @@ func (h *HTTPHandler) handleGetSSE(w http.ResponseWriter, r *http.Request, reqID
 	}
 	h.relaySSEResponse(w, r.Context(), resp, sess, nil)
 }
+
+const maxInt = int(^uint(0) >> 1)
 
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	sessID := strings.TrimSpace(r.Header.Get(headerSessionID))
@@ -851,9 +877,9 @@ func (h *HTTPHandler) emitDecision(ctx context.Context, evType, method, toolName
 func copySafeUpstreamHeaders(dst, src, extras http.Header) {
 	hopByHop := map[string]struct{}{
 		"connection": {}, "keep-alive": {}, "proxy-authenticate": {},
-		"proxy-authorization": {}, "te": {}, "trailers": {},
+		"proxy-authorization": {}, "proxy-connection": {}, "te": {}, "trailer": {}, "trailers": {},
 		"transfer-encoding": {}, "upgrade": {}, "content-length": {},
-		"accept-encoding": {}, "host": {},
+		"accept-encoding": {}, "host": {}, "expect": {},
 	}
 	for k, vals := range src {
 		if _, skip := hopByHop[strings.ToLower(k)]; skip {

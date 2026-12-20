@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -187,13 +188,40 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", listenAddr, err)
 	}
+	ln = newLimitListener(ln, cfg.RuntimeLimits.MaxConcurrentConnections)
+
+	readHeaderTimeout := time.Duration(cfg.RuntimeLimits.ReadHeaderTimeoutSeconds) * time.Second
+	if readHeaderTimeout <= 0 {
+		readHeaderTimeout = defaultReadHeaderTimeout
+	}
+	readTimeout := time.Duration(cfg.RuntimeLimits.ReadTimeoutSeconds) * time.Second
+	if readTimeout <= 0 {
+		readTimeout = defaultReadTimeout
+	}
+	writeTimeout := time.Duration(cfg.RuntimeLimits.WriteTimeoutSeconds) * time.Second
+	if writeTimeout <= 0 {
+		writeTimeout = defaultWriteTimeout
+	}
+	idleTimeout := time.Duration(cfg.RuntimeLimits.IdleTimeoutSeconds) * time.Second
+	if idleTimeout <= 0 {
+		idleTimeout = defaultIdleTimeout
+	}
+	shutdownTimeout := time.Duration(cfg.RuntimeLimits.ShutdownTimeoutSeconds) * time.Second
+	if shutdownTimeout <= 0 {
+		shutdownTimeout = defaultShutdownTimeout
+	}
+	maxHeaderBytes := cfg.RuntimeLimits.MaxHeaderBytes
+	if maxHeaderBytes <= 0 {
+		maxHeaderBytes = 65536
+	}
 
 	srv := &http.Server{
 		Handler:           p,
-		ReadHeaderTimeout: defaultReadHeaderTimeout,
-		ReadTimeout:       defaultReadTimeout,
-		WriteTimeout:      defaultWriteTimeout,
-		IdleTimeout:       defaultIdleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 
 	var mcpSrv *http.Server
@@ -217,10 +245,12 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 			_ = ln.Close()
 			return fmt.Errorf("listen mcp %s: %w", opts.MCPListen, err)
 		}
+		mcpLn = newLimitListener(mcpLn, cfg.RuntimeLimits.MaxConcurrentConnections)
 		mcpSrv = &http.Server{
 			Handler:           mcpHandler,
-			ReadHeaderTimeout: defaultReadHeaderTimeout,
-			IdleTimeout:       defaultIdleTimeout,
+			MaxHeaderBytes:    maxHeaderBytes,
+			ReadHeaderTimeout: readHeaderTimeout,
+			IdleTimeout:       idleTimeout,
 		}
 	}
 
@@ -238,10 +268,11 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		}
 		adminSrv = &http.Server{
 			Handler:           enforce.NewAdminHandler(eng),
-			ReadHeaderTimeout: defaultReadHeaderTimeout,
-			ReadTimeout:       defaultReadTimeout,
-			WriteTimeout:      defaultWriteTimeout,
-			IdleTimeout:       defaultIdleTimeout,
+			MaxHeaderBytes:    maxHeaderBytes,
+			ReadHeaderTimeout: readHeaderTimeout,
+			ReadTimeout:       readTimeout,
+			WriteTimeout:      writeTimeout,
+			IdleTimeout:       idleTimeout,
 		}
 	}
 
@@ -255,29 +286,35 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	}
 
 	errCh := make(chan error, 3)
+	var serveWG sync.WaitGroup
+	serveWG.Add(1)
 	go func() {
+		defer serveWG.Done()
 		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			errCh <- serveErr
 		}
 	}()
 	if mcpSrv != nil {
+		serveWG.Add(1)
 		go func() {
+			defer serveWG.Done()
 			if serveErr := mcpSrv.Serve(mcpLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
 			}
 		}()
 	}
 	if adminSrv != nil {
+		serveWG.Add(1)
 		go func() {
+			defer serveWG.Done()
 			if serveErr := adminSrv.Serve(adminLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
 			}
 		}()
 	}
 
-	select {
-	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+	shutdownAll := func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 		if mcpSrv != nil {
@@ -286,8 +323,15 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		if adminSrv != nil {
 			_ = adminSrv.Shutdown(shutCtx)
 		}
+		serveWG.Wait()
+	}
+
+	select {
+	case <-ctx.Done():
+		shutdownAll()
 		return nil
 	case sErr := <-errCh:
+		shutdownAll()
 		return sErr
 	}
 }

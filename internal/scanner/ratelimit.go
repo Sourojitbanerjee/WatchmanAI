@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+const (
+	maxRateLimiterDomains   = 4096
+	maxRateEntriesPerDomain = 4096
+)
+
 // RateLimiter enforces per-domain sliding-window request rate limits.
 type RateLimiter struct {
 	mu           sync.Mutex
@@ -52,6 +57,10 @@ func (rl *RateLimiter) IsAllowed(domain string) bool {
 	rl.maybeCleanupLocked(now)
 	cutoff := now.Add(-time.Minute)
 	valid := pruneTimestamps(rl.requests[domain], cutoff)
+	if len(valid) == 0 {
+		delete(rl.requests, domain)
+		return 0 < rl.maxPerMinute
+	}
 	rl.requests[domain] = valid
 	return len(valid) < rl.maxPerMinute
 }
@@ -62,7 +71,12 @@ func (rl *RateLimiter) Record(domain string) {
 	defer rl.mu.Unlock()
 	now := rl.currentTime()
 	rl.maybeCleanupLocked(now)
-	rl.requests[domain] = append(rl.requests[domain], now)
+	rl.ensureDomainCapacityLocked(domain, now)
+	cur := rl.requests[domain]
+	if len(cur) >= maxRateEntriesPerDomain {
+		cur = cur[len(cur)-maxRateEntriesPerDomain+1:]
+	}
+	rl.requests[domain] = append(cur, now)
 }
 
 // CheckAndRecord atomically verifies capacity and consumes a slot if allowed.
@@ -90,6 +104,10 @@ func (rl *RateLimiter) checkAndRecord(domain string, reservation *RateReservatio
 	}
 	if len(valid) >= rl.maxPerMinute {
 		return false, nil
+	}
+	rl.ensureDomainCapacityLocked(domain, now)
+	if len(valid) >= maxRateEntriesPerDomain {
+		valid = valid[len(valid)-maxRateEntriesPerDomain+1:]
 	}
 	rl.requests[domain] = append(valid, now)
 	if mint && !rl.closed {
@@ -129,4 +147,25 @@ func (rl *RateLimiter) maybeCleanupLocked(now time.Time) {
 		}
 	}
 	rl.lastCleanup = now
+}
+
+func (rl *RateLimiter) ensureDomainCapacityLocked(domain string, now time.Time) {
+	if _, exists := rl.requests[domain]; exists || len(rl.requests) < maxRateLimiterDomains {
+		return
+	}
+	cutoff := now.Add(-time.Minute)
+	for d, timestamps := range rl.requests {
+		valid := pruneTimestamps(timestamps, cutoff)
+		if len(valid) == 0 {
+			delete(rl.requests, d)
+		} else {
+			rl.requests[d] = valid
+		}
+	}
+	for d := range rl.requests {
+		if len(rl.requests) < maxRateLimiterDomains {
+			break
+		}
+		delete(rl.requests, d)
+	}
 }

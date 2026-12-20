@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+const (
+	maxDataBudgetDomains    = 4096
+	maxDataEntriesPerDomain = 4096
+)
+
 type dataEntry struct {
 	bytes     int
 	timestamp time.Time
@@ -64,7 +69,38 @@ func (db *DataBudget) Record(domain string, n int) {
 	defer db.mu.Unlock()
 	now := db.currentTime()
 	db.maybeCleanupLocked(now)
-	db.records[domain] = append(db.records[domain], dataEntry{bytes: n, timestamp: now})
+	db.ensureDomainCapacityLocked(domain, now)
+	cur := db.records[domain]
+	if len(cur) >= maxDataEntriesPerDomain {
+		cur = cur[len(cur)-maxDataEntriesPerDomain+1:]
+	}
+	db.records[domain] = append(cur, dataEntry{bytes: n, timestamp: now})
+}
+
+func (db *DataBudget) ensureDomainCapacityLocked(domain string, now time.Time) {
+	if _, exists := db.records[domain]; exists || len(db.records) < maxDataBudgetDomains {
+		return
+	}
+	cutoff := now.Add(-time.Minute)
+	for d, entries := range db.records {
+		valid := entries[:0]
+		for _, e := range entries {
+			if e.timestamp.After(cutoff) {
+				valid = append(valid, e)
+			}
+		}
+		if len(valid) == 0 {
+			delete(db.records, d)
+		} else {
+			db.records[d] = valid
+		}
+	}
+	for d := range db.records {
+		if len(db.records) < maxDataBudgetDomains {
+			break
+		}
+		delete(db.records, d)
+	}
 }
 
 // Close releases DataBudget state.

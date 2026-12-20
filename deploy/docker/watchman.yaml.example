@@ -15,6 +15,19 @@ fetch_proxy:
   # Bind inside the container. Publish only where agents run.
   listen: 0.0.0.0:8888
 
+runtime_limits:
+  max_concurrent_connections: 2048
+  max_concurrent_http_requests: 512
+  max_per_session_connections: 64
+  max_header_bytes: 65536
+  read_header_timeout_seconds: 5
+  read_timeout_seconds: 15
+  write_timeout_seconds: 30
+  idle_timeout_seconds: 120
+  shutdown_timeout_seconds: 5
+  max_queued_work: 1024
+  max_pending_evidence: 10000
+
 kill_switch:
   # false starts in normal operation. Set true only to start in emergency
   # deny-all mode; activate/deactivate later through the authenticated API.
@@ -38,9 +51,9 @@ evidence:
   # Ed25519 receipt signing key, mounted read-only from a secret file.
   signing_key_path: /run/secrets/watchman_signing_key
   # fail_closed blocks protected operations when evidence cannot be persisted.
-  # Emergency KILL_SWITCH and CONTAIN are never blocked. Use fail_closed in
-  # production; the example keeps warn so a fresh deployment can start.
-  fail_policy: warn
+  # Emergency KILL_SWITCH and CONTAIN are never blocked. Set to warn only for
+  # temporary local bring-up if an evidence volume is not yet attached.
+  fail_policy: fail_closed
   verification_required: false
   retention_days: 30
   maximum_storage_bytes: 5368709120

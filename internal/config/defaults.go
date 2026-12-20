@@ -274,6 +274,19 @@ func Defaults() *Config {
 			Enabled:         true,
 			IntervalSeconds: 2,
 		},
+		RuntimeLimits: RuntimeLimitsConfig{
+			MaxConcurrentConnections:  2048,
+			MaxConcurrentHTTPRequests: 512,
+			MaxPerSessionConnections:  64,
+			MaxHeaderBytes:            65536,
+			ReadHeaderTimeoutSeconds:  5,
+			ReadTimeoutSeconds:        15,
+			WriteTimeoutSeconds:       30,
+			IdleTimeoutSeconds:        120,
+			ShutdownTimeoutSeconds:    5,
+			MaxQueuedWork:             1024,
+			MaxPendingEvidence:        10000,
+		},
 		canonicalHashCache: &atomic.Value{},
 	}
 	return cfg
@@ -854,6 +867,39 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.HealthWatchdog.IntervalSeconds == 0 {
 		c.HealthWatchdog.IntervalSeconds = def.HealthWatchdog.IntervalSeconds
+	}
+	if c.RuntimeLimits.MaxConcurrentConnections == 0 {
+		c.RuntimeLimits.MaxConcurrentConnections = def.RuntimeLimits.MaxConcurrentConnections
+	}
+	if c.RuntimeLimits.MaxConcurrentHTTPRequests == 0 {
+		c.RuntimeLimits.MaxConcurrentHTTPRequests = def.RuntimeLimits.MaxConcurrentHTTPRequests
+	}
+	if c.RuntimeLimits.MaxPerSessionConnections == 0 {
+		c.RuntimeLimits.MaxPerSessionConnections = def.RuntimeLimits.MaxPerSessionConnections
+	}
+	if c.RuntimeLimits.MaxHeaderBytes == 0 {
+		c.RuntimeLimits.MaxHeaderBytes = def.RuntimeLimits.MaxHeaderBytes
+	}
+	if c.RuntimeLimits.ReadHeaderTimeoutSeconds == 0 {
+		c.RuntimeLimits.ReadHeaderTimeoutSeconds = def.RuntimeLimits.ReadHeaderTimeoutSeconds
+	}
+	if c.RuntimeLimits.ReadTimeoutSeconds == 0 {
+		c.RuntimeLimits.ReadTimeoutSeconds = def.RuntimeLimits.ReadTimeoutSeconds
+	}
+	if c.RuntimeLimits.WriteTimeoutSeconds == 0 {
+		c.RuntimeLimits.WriteTimeoutSeconds = def.RuntimeLimits.WriteTimeoutSeconds
+	}
+	if c.RuntimeLimits.IdleTimeoutSeconds == 0 {
+		c.RuntimeLimits.IdleTimeoutSeconds = def.RuntimeLimits.IdleTimeoutSeconds
+	}
+	if c.RuntimeLimits.ShutdownTimeoutSeconds == 0 {
+		c.RuntimeLimits.ShutdownTimeoutSeconds = def.RuntimeLimits.ShutdownTimeoutSeconds
+	}
+	if c.RuntimeLimits.MaxQueuedWork == 0 {
+		c.RuntimeLimits.MaxQueuedWork = def.RuntimeLimits.MaxQueuedWork
+	}
+	if c.RuntimeLimits.MaxPendingEvidence == 0 {
+		c.RuntimeLimits.MaxPendingEvidence = def.RuntimeLimits.MaxPendingEvidence
 	}
 }
 

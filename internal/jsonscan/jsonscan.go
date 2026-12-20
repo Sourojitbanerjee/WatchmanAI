@@ -36,6 +36,7 @@ const (
 )
 
 // RejectDuplicateKeys rejects duplicate object keys across valid UTF-8 JSON.
+// It fails closed on malformed JSON, trailing tokens, and invalid UTF-8.
 func RejectDuplicateKeys(data []byte) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("JSON is not valid UTF-8")
@@ -43,9 +44,18 @@ func RejectDuplicateKeys(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.Token()
 	if err != nil {
-		return nil
+		return fmt.Errorf("invalid JSON: %w", err)
 	}
-	return check(dec, tok, 0, MaxNestingDepth, false)
+	if err := check(dec, tok, 0, MaxNestingDepth, false); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrTrailingTokens, err)
+		}
+		return ErrTrailingTokens
+	}
+	return nil
 }
 
 // ValidateKeys checks exact key uniqueness and nesting depth up to maxDepth.
@@ -115,6 +125,9 @@ func HasKeyAlias[V any](object map[string]V, field string) bool {
 func RejectCaseFoldedAliases(data []byte, allowedKeys ...string) error {
 	if len(allowedKeys) == 0 {
 		return errors.New("allowed JSON schema keys are required")
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("JSON is not valid UTF-8")
 	}
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {

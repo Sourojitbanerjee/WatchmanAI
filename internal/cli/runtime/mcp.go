@@ -440,8 +440,10 @@ func runMCPHTTPListener(
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", listenAddr, err)
 	}
+	ln = newLimitListener(ln, 2048)
 	srv := &http.Server{
 		Handler:           handler,
+		MaxHeaderBytes:    65536,
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
 		IdleTimeout:       defaultIdleTimeout,
 	}

@@ -166,7 +166,8 @@ func (r *Runner) deliver(ev Event) {
 		return
 	}
 	var lastErr error
-	for attempt := 0; attempt <= r.maxRetries; attempt++ {
+	stopped := false
+	for attempt := 0; attempt <= r.maxRetries && !stopped; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := r.exp.Export(ctx, ev)
 		cancel()
@@ -181,7 +182,13 @@ func (r *Runner) deliver(ev Event) {
 		}
 		lastErr = err
 		if attempt < r.maxRetries {
-			time.Sleep(r.backoff * time.Duration(1<<uint(attempt)))
+			timer := time.NewTimer(r.backoff * time.Duration(1<<uint(attempt)))
+			select {
+			case <-r.stop:
+				timer.Stop()
+				stopped = true
+			case <-timer.C:
+			}
 		}
 	}
 	r.mu.Lock()

@@ -15,6 +15,10 @@ import (
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
+// ErrInvalidSSE reports malformed SSE text (invalid UTF-8, NUL, or control
+// characters) that could desynchronize downstream SSE consumers.
+var ErrInvalidSSE = errors.New("mcp transport: malformed SSE event")
+
 // SSEReader reads Server-Sent Events up to maxEventBytes per event.
 type SSEReader struct {
 	scanner       *bufio.Scanner
@@ -57,6 +61,9 @@ func (sr *SSEReader) ReadMessage() ([]byte, error) {
 
 	for sr.scanner.Scan() {
 		line := sr.scanner.Text()
+		if !utf8.ValidString(line) || strings.ContainsRune(line, 0) {
+			return nil, fmt.Errorf("%w: invalid UTF-8 or NUL byte", ErrInvalidSSE)
+		}
 		if line == "" {
 			if hasData {
 				return []byte(strings.Join(data, "\n")), nil
@@ -79,11 +86,21 @@ func (sr *SSEReader) ReadMessage() ([]byte, error) {
 			}
 			data = append(data, val)
 		case "event":
+			if strings.ContainsAny(val, "\r\n") || containsSSEControl(val) {
+				return nil, fmt.Errorf("%w: invalid event field", ErrInvalidSSE)
+			}
+			if len(val) > sr.maxEventBytes {
+				return nil, fmt.Errorf("%w: SSE event exceeded %d bytes", ErrMessageTooLarge, sr.maxEventBytes)
+			}
 			sr.lastEventType = val
 		case "id":
-			if utf8.ValidString(val) && !strings.ContainsRune(val, '\x00') {
-				sr.lastEventID = val
+			if !utf8.ValidString(val) || strings.ContainsRune(val, 0) {
+				return nil, fmt.Errorf("%w: invalid id field", ErrInvalidSSE)
 			}
+			if len(val) > sr.maxEventBytes {
+				return nil, fmt.Errorf("%w: SSE event exceeded %d bytes", ErrMessageTooLarge, sr.maxEventBytes)
+			}
+			sr.lastEventID = val
 		case "retry":
 			sr.lastRetry = val
 		}
@@ -146,6 +163,15 @@ func newSSELineSplitter() func(data []byte, atEOF bool) (int, []byte, error) {
 		}
 		return skip, nil, nil
 	}
+}
+
+func containsSSEControl(s string) bool {
+	for _, r := range s {
+		if r == 0 || r == 0x7f || (r < 0x20 && r != '\t') {
+			return true
+		}
+	}
+	return false
 }
 
 func lineEndIndex(b []byte) int {

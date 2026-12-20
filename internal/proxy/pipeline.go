@@ -34,6 +34,9 @@ import (
 const (
 	maxMultipartParts = 100
 	maxFilenameBytes  = 256
+	// bodyRewrittenMeta marks decisions where the inspected request body was
+	// decoded and rewritten, so forwarding must drop the original Content-Encoding.
+	bodyRewrittenMeta = "request_body_rewritten"
 )
 
 // InspectHTTPRequest evaluates HTTP request headers, body (with encoding/form/multipart/JSON
@@ -78,12 +81,14 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 
 	// 3. Body DLP, multipart upload inspection, entropy, and optional A2A scanning.
 	rewrittenBody := bodyBytes
+	bodyRewritten := false
 	if len(decodedBody) > 0 && p.Scanner != nil && cfg.RequestBodyScanning.Enabled {
 		ct := r.Header.Get("Content-Type")
 		bodyDec, modDecoded := inspectDecodedBody(ctx, p.Scanner, cfg, ct, decodedBody, host, transport)
 		stages = append(stages, bodyDec)
 		if len(modDecoded) > 0 {
 			rewrittenBody = modDecoded
+			bodyRewritten = true
 		}
 	}
 
@@ -95,6 +100,9 @@ func (p *Proxy) InspectHTTPRequest(ctx context.Context, r *http.Request, host, t
 	finalDec := p.applyAdapter(reqCtx, decision.Combine(stages...))
 	if !finalDec.Allowed {
 		return finalDec, nil, nil
+	}
+	if bodyRewritten {
+		finalDec.SetMeta(bodyRewrittenMeta, "true")
 	}
 	return finalDec, rewrittenBody, nil
 }
@@ -316,21 +324,35 @@ func (p *Proxy) InspectHTTPResponse(
 	normHost := destination.NormalizeHost(targetHost)
 	if cfg.BrowserShield.Enabled && !destination.MatchesDomainList(normHost, cfg.BrowserShield.ExemptDomains) {
 		if p.shieldEngine != nil {
+			oversized := cfg.BrowserShield.MaxShieldBytes > 0 && int64(len(currentBody)) > cfg.BrowserShield.MaxShieldBytes
 			shieldBody := currentBody
-			if cfg.BrowserShield.MaxShieldBytes > 0 && int64(len(shieldBody)) > cfg.BrowserShield.MaxShieldBytes {
+			if oversized {
 				switch cfg.BrowserShield.OversizeAction {
 				case config.ShieldOversizeBlock:
 					return p.applyAdapter(ctx, decision.Block(transport, "browser_shield", blockreason.BrowserShield, "HTML body exceeds browser_shield.max_shield_bytes")), nil, "", nil
-				case config.ShieldOversizeScanHead:
-					shieldBody = shieldBody[:cfg.BrowserShield.MaxShieldBytes]
+				case config.ShieldOversizeScanHead, "":
+					shieldBody = currentBody[:cfg.BrowserShield.MaxShieldBytes]
+				case config.ShieldOversizeAllow:
+					shieldBody = nil
+					stages = append(stages, decision.Warn(transport, "browser_shield", blockreason.BrowserShield, "HTML body exceeded browser_shield.max_shield_bytes; sanitization skipped by policy"))
 				}
 			}
-			sRes := p.shieldEngine.Rewrite(ct, shieldBody, cfg.BrowserShield)
-			if sRes.Rewritten && int64(len(currentBody)) <= cfg.BrowserShield.MaxShieldBytes {
-				currentBody = sRes.Content
-				stages = append(stages, decision.Warn(transport, "browser_shield", blockreason.BrowserShield,
-					fmt.Sprintf("browser shield sanitized HTML traps (ext=%d trap=%d tracking=%d svg=%d)",
-						sRes.ExtensionHits, sRes.TrapHits, sRes.TrackingHits, sRes.SVGHits)))
+			if len(shieldBody) > 0 {
+				sRes := p.shieldEngine.Rewrite(ct, shieldBody, cfg.BrowserShield)
+				if sRes.Rewritten {
+					if oversized {
+						tail := currentBody[cfg.BrowserShield.MaxShieldBytes:]
+						rebuilt := make([]byte, 0, len(sRes.Content)+len(tail))
+						rebuilt = append(rebuilt, sRes.Content...)
+						rebuilt = append(rebuilt, tail...)
+						currentBody = rebuilt
+					} else {
+						currentBody = sRes.Content
+					}
+					stages = append(stages, decision.Warn(transport, "browser_shield", blockreason.BrowserShield,
+						fmt.Sprintf("browser shield sanitized HTML traps (ext=%d trap=%d tracking=%d svg=%d)",
+							sRes.ExtensionHits, sRes.TrapHits, sRes.TrackingHits, sRes.SVGHits)))
+				}
 			}
 		}
 	}

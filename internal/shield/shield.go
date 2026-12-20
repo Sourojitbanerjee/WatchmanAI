@@ -59,9 +59,14 @@ func NewEngine() *Engine {
 	}
 }
 
+const maxHTMLDepth = 128
+
 // Rewrite sanitizes HTML, XHTML, or SVG content according to cfg without breaking visible content.
 func (e *Engine) Rewrite(contentType string, raw []byte, cfg config.BrowserShield) Result {
 	if !cfg.Enabled || len(raw) == 0 {
+		return Result{Content: raw, PipelineUsed: PipelineNone}
+	}
+	if cfg.MaxShieldBytes > 0 && int64(len(raw)) > cfg.MaxShieldBytes {
 		return Result{Content: raw, PipelineUsed: PipelineNone}
 	}
 	pipe := classifyPipeline(contentType)
@@ -78,7 +83,7 @@ func (e *Engine) Rewrite(contentType string, raw []byte, cfg config.BrowserShiel
 	}
 
 	res := Result{PipelineUsed: pipe}
-	sanitizeHTMLNode(doc, e, cfg, &res, false)
+	sanitizeHTMLNode(doc, e, cfg, &res, false, 0)
 	if !res.Rewritten {
 		return Result{Content: raw, PipelineUsed: pipe}
 	}
@@ -116,8 +121,8 @@ func (e *Engine) rewriteSVG(raw []byte) Result {
 	return res
 }
 
-func sanitizeHTMLNode(n *html.Node, e *Engine, cfg config.BrowserShield, res *Result, inScript bool) {
-	if n == nil {
+func sanitizeHTMLNode(n *html.Node, e *Engine, cfg config.BrowserShield, res *Result, inScript bool, depth int) {
+	if n == nil || depth > maxHTMLDepth {
 		return
 	}
 	nextInScript := inScript || (n.Type == html.ElementNode && strings.EqualFold(n.Data, "script"))
@@ -158,7 +163,7 @@ func sanitizeHTMLNode(n *html.Node, e *Engine, cfg config.BrowserShield, res *Re
 				}
 			}
 		}
-		sanitizeHTMLNode(c, e, cfg, res, nextInScript)
+		sanitizeHTMLNode(c, e, cfg, res, nextInScript, depth+1)
 	}
 	if !nextInScript && cfg.StripExtensionProbing && n.Type == html.TextNode && e.extProbeRe.MatchString(n.Data) {
 		n.Data = e.extProbeRe.ReplaceAllString(n.Data, "blocked-extension://")
@@ -244,12 +249,12 @@ func ExtractTextAndTraps(raw []byte) (visible string, hidden string) {
 		return string(raw), ""
 	}
 	var visBuf, hidBuf strings.Builder
-	walkHTMLText(doc, &visBuf, &hidBuf, false, false)
+	walkHTMLText(doc, &visBuf, &hidBuf, false, false, 0)
 	return strings.TrimSpace(visBuf.String()), strings.TrimSpace(hidBuf.String())
 }
 
-func walkHTMLText(n *html.Node, vis, hid *strings.Builder, skip, concealed bool) {
-	if n == nil {
+func walkHTMLText(n *html.Node, vis, hid *strings.Builder, skip, concealed bool, depth int) {
+	if n == nil || depth > maxHTMLDepth {
 		return
 	}
 	if n.Type == html.CommentNode {
@@ -279,6 +284,6 @@ func walkHTMLText(n *html.Node, vis, hid *strings.Builder, skip, concealed bool)
 		}
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		walkHTMLText(c, vis, hid, skip, concealed)
+		walkHTMLText(c, vis, hid, skip, concealed, depth+1)
 	}
 }

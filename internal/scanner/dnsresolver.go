@@ -61,6 +61,8 @@ func normalizeHostKey(host string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 }
 
+const maxConcurrentDNSLookups = 64
+
 // LookupHost resolves host through the scanner's controlled resolver with the
 // configured timeout and answer-count bound, failing closed on oversized
 // answers. Dial-time fallback paths use this instead of an uncontrolled
@@ -74,6 +76,14 @@ func (s *Scanner) LookupHost(ctx context.Context, host string) ([]string, error)
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, s.dnsTimeout)
 	defer cancel()
+	if s.dnsSem != nil {
+		select {
+		case s.dnsSem <- struct{}{}:
+			defer func() { <-s.dnsSem }()
+		case <-lookupCtx.Done():
+			return nil, lookupCtx.Err()
+		}
+	}
 	ips, err := s.resolver.LookupHost(lookupCtx, host)
 	if err != nil {
 		return nil, err

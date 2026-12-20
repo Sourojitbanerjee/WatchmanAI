@@ -123,9 +123,17 @@ type SecureResolver struct {
 	maxEntries  int
 	now         func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]*cacheEntry
-	lru   *list.List
+	mu      sync.Mutex
+	cache   map[string]*cacheEntry
+	lru     *list.List
+	sfMu    sync.Mutex
+	sfCalls map[string]*resolveCall
+}
+
+type resolveCall struct {
+	done chan struct{}
+	res  Resolution
+	err  error
 }
 
 // NewResolver constructs a SecureResolver with secure defaults.
@@ -165,6 +173,7 @@ func NewResolver(cfg ResolverConfig) *SecureResolver {
 		now:         nowFn,
 		cache:       make(map[string]*cacheEntry),
 		lru:         list.New(),
+		sfCalls:     make(map[string]*resolveCall),
 	}
 }
 
@@ -244,6 +253,36 @@ func (r *SecureResolver) Resolve(ctx context.Context, host string) (Resolution, 
 			AnswerCount: len(cached.addrs),
 		}, nil
 	}
+
+	// Coalesce concurrent uncached lookups for the same hostname.
+	r.sfMu.Lock()
+	if r.sfCalls == nil {
+		r.sfCalls = make(map[string]*resolveCall)
+	}
+	if call, ok := r.sfCalls[normHost]; ok {
+		r.sfMu.Unlock()
+		select {
+		case <-call.done:
+			return call.res, call.err
+		case <-ctx.Done():
+			return Resolution{Host: normHost, Duration: time.Since(start)}, classifyLookupError(normHost, ctx, ctx, ctx.Err())
+		}
+	}
+	call := &resolveCall{done: make(chan struct{})}
+	r.sfCalls[normHost] = call
+	r.sfMu.Unlock()
+
+	call.res, call.err = r.resolveUncached(ctx, normHost, start)
+	close(call.done)
+
+	r.sfMu.Lock()
+	delete(r.sfCalls, normHost)
+	r.sfMu.Unlock()
+
+	return call.res, call.err
+}
+
+func (r *SecureResolver) resolveUncached(ctx context.Context, normHost string, start time.Time) (Resolution, error) {
 
 	lookupCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()

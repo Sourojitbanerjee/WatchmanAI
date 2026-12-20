@@ -248,7 +248,10 @@ func (p *Proxy) relayWebSocket(
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 	if p.Conns != nil {
-		regID := p.Conns.Register(sessID, agentID, cancel)
+		regID, regErr := p.Conns.RegisterBounded(sessID, agentID, cancel)
+		if regErr != nil {
+			return
+		}
 		defer p.Conns.Unregister(regID)
 	}
 	if maxConn > 0 {
@@ -309,15 +312,9 @@ func (p *Proxy) relayWebSocket(
 				return
 			}
 			touch()
-			if hdr.OpCode.IsControl() && hdr.Length > wswrap.MaxControlPayload {
+			if closeCode, closeReason := wswrap.ValidateFrameHeader(hdr, true, int64(maxMsg)); closeCode != 0 {
 				clientWriteMu.Lock()
-				wswrap.WriteCloseFrame(clientConn, ws.StatusProtocolError, "control frame too large")
-				clientWriteMu.Unlock()
-				return
-			}
-			if !hdr.OpCode.IsControl() && (hdr.Length < 0 || hdr.Length > int64(maxMsg)) {
-				clientWriteMu.Lock()
-				wswrap.WriteCloseFrame(clientConn, ws.StatusMessageTooBig, wswrap.ReasonMessageTooLarge)
+				wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
 				clientWriteMu.Unlock()
 				return
 			}
@@ -334,6 +331,12 @@ func (p *Proxy) relayWebSocket(
 			if hdr.OpCode.IsControl() {
 				switch hdr.OpCode {
 				case ws.OpClose:
+					if closeCode, closeReason := wswrap.ValidateClosePayload(payload); closeCode != 0 {
+						clientWriteMu.Lock()
+						wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
+						clientWriteMu.Unlock()
+						return
+					}
 					cleanClose.Store(true)
 					code, reason := ws.ParseCloseFrameData(payload)
 					upWriteMu.Lock()
@@ -342,11 +345,15 @@ func (p *Proxy) relayWebSocket(
 					return
 				case ws.OpPing:
 					upWriteMu.Lock()
+					_ = upConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 					_ = gobwasutil.WriteClientMessage(upConn, ws.OpPing, payload)
+					_ = upConn.SetWriteDeadline(time.Time{})
 					upWriteMu.Unlock()
 				case ws.OpPong:
 					upWriteMu.Lock()
+					_ = upConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 					_ = gobwasutil.WriteClientMessage(upConn, ws.OpPong, payload)
+					_ = upConn.SetWriteDeadline(time.Time{})
 					upWriteMu.Unlock()
 				}
 				continue
@@ -449,7 +456,9 @@ func (p *Proxy) relayWebSocket(
 				}
 			}
 			upWriteMu.Lock()
+			_ = upConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			werr := gobwasutil.WriteClientMessage(upConn, outOp, msg)
+			_ = upConn.SetWriteDeadline(time.Time{})
 			upWriteMu.Unlock()
 			if werr != nil {
 				return
@@ -488,12 +497,9 @@ func (p *Proxy) relayWebSocket(
 				return
 			}
 			touch()
-			if hdr.OpCode.IsControl() && hdr.Length > wswrap.MaxControlPayload {
-				return
-			}
-			if !hdr.OpCode.IsControl() && (hdr.Length < 0 || hdr.Length > int64(maxMsg)) {
+			if closeCode, closeReason := wswrap.ValidateFrameHeader(hdr, false, int64(maxMsg)); closeCode != 0 {
 				clientWriteMu.Lock()
-				wswrap.WriteCloseFrame(clientConn, ws.StatusMessageTooBig, wswrap.ReasonMessageTooLarge)
+				wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
 				clientWriteMu.Unlock()
 				return
 			}
@@ -510,6 +516,12 @@ func (p *Proxy) relayWebSocket(
 			if hdr.OpCode.IsControl() {
 				switch hdr.OpCode {
 				case ws.OpClose:
+					if closeCode, closeReason := wswrap.ValidateClosePayload(payload); closeCode != 0 {
+						clientWriteMu.Lock()
+						wswrap.WriteCloseFrame(clientConn, closeCode, closeReason)
+						clientWriteMu.Unlock()
+						return
+					}
 					cleanClose.Store(true)
 					code, reason := ws.ParseCloseFrameData(payload)
 					clientWriteMu.Lock()
@@ -518,11 +530,15 @@ func (p *Proxy) relayWebSocket(
 					return
 				case ws.OpPing:
 					clientWriteMu.Lock()
+					_ = clientConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 					_ = gobwasutil.WriteServerMessage(clientConn, ws.OpPing, payload)
+					_ = clientConn.SetWriteDeadline(time.Time{})
 					clientWriteMu.Unlock()
 				case ws.OpPong:
 					clientWriteMu.Lock()
+					_ = clientConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 					_ = gobwasutil.WriteServerMessage(clientConn, ws.OpPong, payload)
+					_ = clientConn.SetWriteDeadline(time.Time{})
 					clientWriteMu.Unlock()
 				}
 				continue
@@ -619,7 +635,9 @@ func (p *Proxy) relayWebSocket(
 			}
 
 			clientWriteMu.Lock()
+			_ = clientConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			werr := gobwasutil.WriteServerMessage(clientConn, outOp, msg)
+			_ = clientConn.SetWriteDeadline(time.Time{})
 			clientWriteMu.Unlock()
 			if werr != nil {
 				return

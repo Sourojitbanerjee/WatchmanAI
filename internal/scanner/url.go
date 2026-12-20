@@ -981,9 +981,10 @@ func (s *Scanner) checkNestedURLs(ctx context.Context, parsed *url.URL) Result {
 		return Result{Allowed: true}
 	}
 
+	const maxNestedURLTargets = 16
 	nestedCtx, cancel := context.WithTimeout(ctx, s.nestedURLResolveBudget)
 	defer cancel()
-	seen := make(map[string]struct{}, len(candidates))
+	seen := make(map[string]struct{}, min(len(candidates), maxNestedURLTargets))
 
 	for _, c := range candidates {
 		np, err := url.Parse(c.text)
@@ -1001,6 +1002,14 @@ func (s *Scanner) checkNestedURLs(ctx context.Context, parsed *url.URL) Result {
 		key := fmt.Sprintf("%s:%d", ndest.Host, ndest.Port)
 		if _, dup := seen[key]; dup {
 			continue
+		}
+		if len(seen) >= maxNestedURLTargets {
+			return Result{
+				Allowed: false,
+				Reason:  fmt.Sprintf("nested URL destinations exceeded per-URL target limit (%d)", maxNestedURLTargets),
+				Scanner: ScannerParser,
+				Score:   1.0,
+			}
 		}
 		seen[key] = struct{}{}
 

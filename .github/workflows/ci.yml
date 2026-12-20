@@ -100,6 +100,11 @@ jobs:
             "./internal/seedprotect FuzzDetectSeedPhrase"
             "./internal/media FuzzStripMetadata"
             "./internal/session FuzzSessionStore"
+            "./internal/network FuzzHostnameValidation"
+            "./internal/network FuzzIPClassification"
+            "./internal/network FuzzDNSAnswerProcessing"
+            "./internal/network FuzzPolicyEvaluation"
+            "./internal/proxy FuzzRedirectDestinationValidation"
           )
           for entry in "${targets[@]}"; do
             read -r pkg target <<<"$entry"

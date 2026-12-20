@@ -158,6 +158,7 @@ type Scanner struct {
 	blockMetadata             bool
 	ssrfFailClosed            bool
 	dnsTimeout                time.Duration
+	dnsSem                    chan struct{}
 	dnsMaxIPs                 int
 	nestedURLResolveBudget    time.Duration
 	maxURLLength              int
@@ -373,6 +374,7 @@ func NewWithOptions(cfg *config.Config, opts Options) (*Scanner, error) {
 		blockMetadata:             cfg.SSRF.BlockMetadata == nil || *cfg.SSRF.BlockMetadata,
 		ssrfFailClosed:            cfg.SSRF.FailClosed == nil || *cfg.SSRF.FailClosed,
 		dnsTimeout:                time.Duration(dnsTimeoutSec) * time.Second,
+		dnsSem:                    make(chan struct{}, maxConcurrentDNSLookups),
 		dnsMaxIPs:                 cfg.DNS.MaxIPsPerHost,
 		nestedURLResolveBudget:    defaultNestedURLResolveBudget,
 		maxURLLength:              cfg.FetchProxy.Monitoring.MaxURLLength,

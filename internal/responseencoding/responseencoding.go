@@ -46,18 +46,23 @@ func DecodeResponse(resp *http.Response) error {
 	if resp == nil || resp.Body == nil {
 		return nil
 	}
-	codings := nonIdentityCodings(resp.Header.Values("Content-Encoding"))
+	values := resp.Header.Values("Content-Encoding")
+	codings := nonIdentityCodings(values)
 	if len(codings) == 0 {
+		if hasMultipleIdentityTokens(values) {
+			return ErrStackedContentCoding
+		}
 		return nil
 	}
 	if resp.StatusCode == http.StatusPartialContent {
 		return errors.New("cannot decode partial 206 response without invalidating Content-Range")
 	}
-	if len(codings) > 1 {
+	if len(codings) > 1 || hasMixedIdentityAndCompression(values) {
 		return fmt.Errorf("%w: %s", ErrStackedContentCoding, strings.Join(codings, ", "))
 	}
 	decoded, err := newDecoder(codings[0], resp.Body)
 	if err != nil {
+		_ = resp.Body.Close()
 		return err
 	}
 	resp.Body = &decodedReadCloser{decoded: decoded, original: resp.Body}

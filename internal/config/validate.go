@@ -705,6 +705,35 @@ func (c *Config) validateOperations(warnings *[]Warning) error {
 	if c.HealthWatchdog.IntervalSeconds <= 0 {
 		return fmt.Errorf("health_watchdog.interval_seconds must be positive")
 	}
+	if err := c.validateRuntimeLimits(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *Config) validateRuntimeLimits() error {
+	rl := c.RuntimeLimits
+	checks := []struct {
+		name string
+		val  int
+	}{
+		{"runtime_limits.max_concurrent_connections", rl.MaxConcurrentConnections},
+		{"runtime_limits.max_concurrent_http_requests", rl.MaxConcurrentHTTPRequests},
+		{"runtime_limits.max_per_session_connections", rl.MaxPerSessionConnections},
+		{"runtime_limits.max_header_bytes", rl.MaxHeaderBytes},
+		{"runtime_limits.read_header_timeout_seconds", rl.ReadHeaderTimeoutSeconds},
+		{"runtime_limits.read_timeout_seconds", rl.ReadTimeoutSeconds},
+		{"runtime_limits.write_timeout_seconds", rl.WriteTimeoutSeconds},
+		{"runtime_limits.idle_timeout_seconds", rl.IdleTimeoutSeconds},
+		{"runtime_limits.shutdown_timeout_seconds", rl.ShutdownTimeoutSeconds},
+		{"runtime_limits.max_queued_work", rl.MaxQueuedWork},
+		{"runtime_limits.max_pending_evidence", rl.MaxPendingEvidence},
+	}
+	for _, chk := range checks {
+		if chk.val <= 0 {
+			return fmt.Errorf("%s must be positive", chk.name)
+		}
+	}
 	return nil
 }
 

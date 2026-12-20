@@ -10,6 +10,7 @@
 package session
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -211,11 +212,20 @@ func (s *State) ProtocolVersion() string {
 }
 
 // BindTools stores a fresh per-session tool allowlist baseline from tools/list.
+// Bounded to maxToolsPerSession to prevent unbounded memory growth.
 func (s *State) BindTools(names []string) {
+	const maxToolsPerSession = 4096
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inv := make(map[string]struct{}, len(names))
+	capHint := len(names)
+	if capHint > maxToolsPerSession {
+		capHint = maxToolsPerSession
+	}
+	inv := make(map[string]struct{}, capHint)
 	for _, name := range names {
+		if len(inv) >= maxToolsPerSession {
+			break
+		}
 		if trimmed := strings.TrimSpace(name); trimmed != "" {
 			inv[trimmed] = struct{}{}
 		}
@@ -398,16 +408,49 @@ func (st *Store) Count() int {
 	return len(st.sessions)
 }
 
-func (st *Store) pruneExpiredLocked(now time.Time) {
-	if st.ttl <= 0 {
+// PruneExpired removes expired sessions and returns the number of removed entries.
+func (st *Store) PruneExpired() int {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.pruneExpiredLocked(st.now())
+}
+
+// StartReaper starts a background goroutine that periodically prunes expired sessions
+// until ctx is cancelled.
+func (st *Store) StartReaper(ctx context.Context, interval time.Duration) {
+	if st == nil || ctx == nil {
 		return
 	}
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				st.PruneExpired()
+			}
+		}
+	}()
+}
+
+func (st *Store) pruneExpiredLocked(now time.Time) int {
+	if st.ttl <= 0 {
+		return 0
+	}
+	removed := 0
 	for id, s := range st.sessions {
 		s.mu.RLock()
 		expired := now.Sub(s.lastSeen) > st.ttl
 		s.mu.RUnlock()
 		if expired {
 			delete(st.sessions, id)
+			removed++
 		}
 	}
+	return removed
 }

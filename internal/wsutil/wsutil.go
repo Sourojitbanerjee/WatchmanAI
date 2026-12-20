@@ -21,14 +21,83 @@ const (
 	ReasonMessageTooLarge = "message too large"
 	// MaxControlPayload is the RFC 6455 control frame payload limit.
 	MaxControlPayload = 125
+	// DefaultMaxFragments bounds the number of continuation frames per fragmented message.
+	DefaultMaxFragments = 1024
 )
+
+// ValidateFrameHeader enforces RFC 6455 frame rules shared by every WebSocket
+// boundary: reserved opcodes are rejected, control frames must be unfragmented
+// and carry at most 125 payload bytes, data lengths must be non-negative, and
+// client/server masking roles must be respected. When closeCode != 0, callers
+// must terminate the connection with (closeCode, closeReason) and must not
+// inspect or forward the frame payload.
+func ValidateFrameHeader(hdr ws.Header, fromClient bool, maxPayload int64) (closeCode ws.StatusCode, closeReason string) {
+	switch hdr.OpCode {
+	case ws.OpContinuation, ws.OpText, ws.OpBinary, ws.OpClose, ws.OpPing, ws.OpPong:
+	default:
+		return ws.StatusProtocolError, "reserved opcode"
+	}
+	if hdr.Length < 0 {
+		return ws.StatusProtocolError, "negative frame length"
+	}
+	if hdr.OpCode.IsControl() {
+		if !hdr.Fin {
+			return ws.StatusProtocolError, "fragmented control frame"
+		}
+		if hdr.Length > MaxControlPayload {
+			return ws.StatusProtocolError, "control frame too large"
+		}
+	} else if maxPayload > 0 && hdr.Length > maxPayload {
+		return ws.StatusMessageTooBig, ReasonMessageTooLarge
+	}
+	if fromClient && !hdr.Masked {
+		return ws.StatusProtocolError, "unmasked client frame"
+	}
+	if !fromClient && hdr.Masked {
+		return ws.StatusProtocolError, "masked server frame"
+	}
+	return 0, ""
+}
+
+// ValidateClosePayload enforces RFC 6455 close frame payload rules: payload
+// length must be 0 or >= 2 (1 is invalid), the close code must be valid, and
+// the reason must be valid UTF-8 without NUL.
+func ValidateClosePayload(payload []byte) (ws.StatusCode, string) {
+	if len(payload) == 0 {
+		return 0, ""
+	}
+	if len(payload) == 1 {
+		return ws.StatusProtocolError, "invalid close payload length"
+	}
+	code := ws.StatusCode(int(payload[0])<<8 | int(payload[1]))
+	if !validCloseCode(code) {
+		return ws.StatusProtocolError, "invalid close status code"
+	}
+	reason := payload[2:]
+	if !utf8.Valid(reason) || bytes.IndexByte(reason, 0) >= 0 {
+		return ws.StatusInvalidFramePayloadData, "invalid close reason"
+	}
+	return 0, ""
+}
+
+func validCloseCode(code ws.StatusCode) bool {
+	switch code {
+	case ws.StatusNormalClosure, ws.StatusGoingAway, ws.StatusProtocolError,
+		ws.StatusUnsupportedData, ws.StatusInvalidFramePayloadData, ws.StatusPolicyViolation,
+		ws.StatusMessageTooBig, ws.StatusMandatoryExt, ws.StatusInternalServerError:
+		return true
+	}
+	return code >= 1012 && code <= 1014 || code >= 3000 && code <= 4999
+}
 
 // FragmentState accumulates WebSocket message fragments up to MaxBytes.
 type FragmentState struct {
-	Opcode   ws.OpCode
-	buf      bytes.Buffer
-	MaxBytes int
-	Active   bool
+	Opcode       ws.OpCode
+	buf          bytes.Buffer
+	MaxBytes     int
+	MaxFragments int
+	fragCount    int
+	Active       bool
 }
 
 // Process validates a data/continuation header + payload slice and reassembles fragmented frames.
@@ -37,6 +106,18 @@ func (f *FragmentState) Process(hdr ws.Header, payload []byte) (complete bool, m
 	maxBytes := f.MaxBytes
 	if maxBytes <= 0 {
 		maxBytes = 1024 * 1024
+	}
+	maxFrags := f.MaxFragments
+	if maxFrags <= 0 {
+		maxFrags = DefaultMaxFragments
+	}
+	switch hdr.OpCode {
+	case ws.OpContinuation, ws.OpText, ws.OpBinary:
+	default:
+		return false, nil, ws.StatusProtocolError, "unexpected or reserved frame opcode"
+	}
+	if hdr.Length < 0 || hdr.Length > int64(maxBytes) {
+		return false, nil, ws.StatusMessageTooBig, ReasonMessageTooLarge
 	}
 	switch {
 	case hdr.OpCode == ws.OpContinuation && !f.Active:
@@ -49,10 +130,16 @@ func (f *FragmentState) Process(hdr ws.Header, payload []byte) (complete bool, m
 		}
 		f.Active = true
 		f.Opcode = hdr.OpCode
+		f.fragCount = 1
 		f.buf.Reset()
 		_, _ = f.buf.Write(payload)
 		return false, nil, 0, ""
 	case hdr.OpCode == ws.OpContinuation && f.Active:
+		f.fragCount++
+		if f.fragCount > maxFrags {
+			f.Reset()
+			return false, nil, ws.StatusMessageTooBig, "too many fragments"
+		}
 		if len(payload) > maxBytes || f.buf.Len()+len(payload) > maxBytes {
 			return false, nil, ws.StatusMessageTooBig, ReasonMessageTooLarge
 		}
@@ -74,9 +161,15 @@ func (f *FragmentState) Process(hdr ws.Header, payload []byte) (complete bool, m
 }
 
 // Reset clears active fragment buffers after completion or abort.
+// Oversized backing buffers (>64 KiB) are released to avoid pinning peak memory.
 func (f *FragmentState) Reset() {
 	f.Active = false
 	f.Opcode = 0
+	f.fragCount = 0
+	if f.buf.Cap() > 64*1024 {
+		f.buf = bytes.Buffer{}
+		return
+	}
 	f.buf.Reset()
 }
 

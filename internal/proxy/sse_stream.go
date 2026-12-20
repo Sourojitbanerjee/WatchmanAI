@@ -73,6 +73,9 @@ func (p *Proxy) streamHTTPResponseSSE(
 	}
 
 	maxEvent := streamCfg.MaxEventBytes
+	if maxEvent > int64(maxInt) {
+		maxEvent = int64(maxInt)
+	}
 	maxTotal := streamCfg.MaxTotalBytes
 	if maxTotal <= 0 {
 		maxTotal = maxBytes
@@ -92,8 +95,13 @@ func (p *Proxy) streamHTTPResponseSSE(
 
 	normHost := destination.NormalizeHost(targetHost)
 	ctx := r.Context()
-	reader := httpstream.NewSSEReader(resp.Body, int(maxEvent))
+	var sseBody io.Reader = resp.Body
+	if maxTotal > 0 {
+		sseBody = io.LimitReader(resp.Body, maxTotal+1)
+	}
+	reader := httpstream.NewSSEReader(sseBody, int(maxEvent))
 	window := httpstream.NewRollingWindow(windowBytes)
+	bw := bufio.NewWriter(w)
 
 	var idleFired atomic.Bool
 	var idleTimer *time.Timer
@@ -192,6 +200,9 @@ func (p *Proxy) streamHTTPResponseSSE(
 			if errors.Is(err, httpstream.ErrEventTooLarge) {
 				reason = blockreason.ResponseSize
 				summary = err.Error()
+			} else if errors.Is(err, httpstream.ErrInvalidSSE) {
+				reason = blockreason.BadRequest
+				summary = "malformed SSE event rejected"
 			} else if idleFired.Load() {
 				reason = blockreason.ResponseIncomplete
 				summary = "SSE stream idle timeout exceeded"
@@ -202,7 +213,7 @@ func (p *Proxy) streamHTTPResponseSSE(
 			blockStream(d)
 			return
 		}
-		totalBytes += int64(len(ev.Data))
+		totalBytes += int64(len(ev.Data) + len(ev.Event) + len(ev.ID))
 		if maxTotal > 0 && totalBytes > maxTotal {
 			d := p.applyAdapter(ctx, decision.Block(transportName, "response", blockreason.ResponseSize, fmt.Sprintf("SSE stream exceeds %d byte inspection cap", maxTotal)))
 			d.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
@@ -238,7 +249,9 @@ func (p *Proxy) streamHTTPResponseSSE(
 			}
 			// WARN: report once per unique rule set while content continues.
 			if !already || evDec.Verdict == decision.VerdictRequireApproval {
-				seen[key] = struct{}{}
+				if len(seen) < 1024 {
+					seen[key] = struct{}{}
+				}
 				evDec.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
 				if eErr := p.emitDecision(ctx, "http_response", r.Method, targetURL, reqID, evDec, evidenceOutcomeFor(evDec, true)); eErr != nil {
 					evDec = decision.Block(transportName, "evidence", blockreason.EvidenceFailure, eErr.Error())
@@ -249,7 +262,6 @@ func (p *Proxy) streamHTTPResponseSSE(
 		}
 
 		writeHeaders()
-		bw := bufio.NewWriter(w)
 		if werr := httpstream.FormatEvent(bw, ev); werr != nil {
 			recordCancel()
 			return
@@ -262,6 +274,8 @@ func (p *Proxy) streamHTTPResponseSSE(
 		eventsForwarded++
 	}
 }
+
+const maxInt = int(^uint(0) >> 1)
 
 func streamDecisionKey(d decision.Decision) string {
 	var parts []string

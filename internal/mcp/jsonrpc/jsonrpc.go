@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/jsonscan"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/a2amethods"
@@ -170,6 +172,9 @@ func ValidateMessage(raw []byte, maxDepth int) error {
 	if len(trimmed) == 0 {
 		return errors.New("empty JSON-RPC payload")
 	}
+	if !utf8.Valid(trimmed) {
+		return errors.New("JSON-RPC payload is not valid UTF-8")
+	}
 	if err := jsonscan.ValidateKeys(trimmed, maxDepth); err != nil {
 		return err
 	}
@@ -208,6 +213,25 @@ func validateObjectSchemaKeys(data []byte) error {
 	}
 	if env.JSONRPC != Version {
 		return fmt.Errorf("unsupported jsonrpc version %q (expected %q)", env.JSONRPC, Version)
+	}
+	idTrim := bytes.TrimSpace(env.ID)
+	if len(idTrim) > 0 && string(idTrim) != Null {
+		if len(idTrim) > 512 {
+			return errors.New("JSON-RPC id exceeds maximum length")
+		}
+		switch idTrim[0] {
+		case '"':
+			var idStr string
+			if err := json.Unmarshal(idTrim, &idStr); err != nil {
+				return errors.New("invalid JSON-RPC string id")
+			}
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			if err := jsonscan.RejectUnsafeNumbers(idTrim); err != nil {
+				return fmt.Errorf("invalid JSON-RPC numeric id: %w", err)
+			}
+		default:
+			return errors.New("JSON-RPC id must be a string, number, or null")
+		}
 	}
 	if len(bytes.TrimSpace(env.Error)) > 0 && string(bytes.TrimSpace(env.Error)) != Null {
 		if err := jsonscan.RejectCaseFoldedAliases(env.Error, "code", "message", "data"); err != nil {
@@ -266,11 +290,20 @@ func ExtractFields(raw []byte, maxDepth, maxNodes int) (ExtractResult, error) {
 	if len(trimmed) == 0 || string(trimmed) == Null {
 		return ExtractResult{}, nil
 	}
+	if !utf8.Valid(trimmed) {
+		return ExtractResult{}, errors.New("JSON is not valid UTF-8")
+	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
 		return ExtractResult{}, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return ExtractResult{}, fmt.Errorf("trailing tokens after JSON value: %w", err)
+		}
+		return ExtractResult{}, errors.New("trailing tokens after JSON value")
 	}
 	var out ExtractResult
 	nodes := 0
@@ -343,10 +376,18 @@ func looksLikeURL(path, s string) bool {
 }
 
 // ParseMessages parses a single JSON-RPC object or batch array into Envelopes.
+// It rejects invalid UTF-8, trailing tokens, and duplicate keys so that the
+// parsed envelope cannot differ from the raw bytes inspected by policy.
 func ParseMessages(raw []byte) ([]Envelope, bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return nil, false, errors.New("empty JSON-RPC message")
+	}
+	if !utf8.Valid(trimmed) {
+		return nil, false, errors.New("JSON is not valid UTF-8")
+	}
+	if err := jsonscan.RejectDuplicateKeys(trimmed); err != nil {
+		return nil, trimmed[0] == '[', err
 	}
 	if trimmed[0] == '[' {
 		var items []json.RawMessage

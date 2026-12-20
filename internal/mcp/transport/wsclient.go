@@ -74,17 +74,18 @@ func (c *WSClient) ReadMessage() ([]byte, error) {
 			}
 			return nil, fmt.Errorf("%w: reading ws header: %w", ErrIncompleteResponse, err)
 		}
-		if hdr.OpCode.IsControl() && hdr.Length > wswrap.MaxControlPayload {
-			c.writeClose(ws.StatusProtocolError, "control frame too large")
-			return nil, fmt.Errorf("control frame too large: %d", hdr.Length)
-		}
 		maxLen := c.frag.MaxBytes
 		if maxLen <= 0 {
 			maxLen = MaxLineSize
 		}
-		if !hdr.OpCode.IsControl() && (hdr.Length < 0 || hdr.Length > int64(maxLen)) {
-			c.writeClose(ws.StatusMessageTooBig, wswrap.ReasonMessageTooLarge)
-			return nil, fmt.Errorf("%w: frame length %d > %d", ErrMessageTooLarge, hdr.Length, maxLen)
+		// Remote peer is a client when this endpoint is the server role.
+		fromClient := c.isServer
+		if closeCode, closeReason := wswrap.ValidateFrameHeader(hdr, fromClient, int64(maxLen)); closeCode != 0 {
+			c.writeClose(closeCode, closeReason)
+			if closeCode == ws.StatusMessageTooBig {
+				return nil, fmt.Errorf("%w: frame length %d > %d", ErrMessageTooLarge, hdr.Length, maxLen)
+			}
+			return nil, fmt.Errorf("ws protocol error: %s", closeReason)
 		}
 		payload := make([]byte, int(hdr.Length))
 		if len(payload) > 0 {
@@ -101,6 +102,10 @@ func (c *WSClient) ReadMessage() ([]byte, error) {
 		if hdr.OpCode.IsControl() {
 			switch hdr.OpCode {
 			case ws.OpClose:
+				if closeCode, closeReason := wswrap.ValidateClosePayload(payload); closeCode != 0 {
+					c.writeClose(closeCode, closeReason)
+					return nil, fmt.Errorf("ws close frame error: %s", closeReason)
+				}
 				c.writeClose(ws.StatusNormalClosure, "")
 				if c.frag.Active {
 					return nil, fmt.Errorf("%w: close interrupted fragmented frame", ErrIncompleteResponse)

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/enforce"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/killswitch"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/reqpolicy"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
@@ -76,6 +78,7 @@ type Proxy struct {
 	cardBaseline  *mcp.CardBaseline
 	wsSem         chan struct{}
 	tunnelSem     chan struct{}
+	httpSem       chan struct{}
 }
 
 // Option customizes Proxy construction.
@@ -136,6 +139,10 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 	if maxWS <= 0 {
 		maxWS = 128
 	}
+	maxHTTP := cfg.RuntimeLimits.MaxConcurrentHTTPRequests
+	if maxHTTP <= 0 {
+		maxHTTP = 512
+	}
 	p := &Proxy{
 		cfg:          cfg,
 		Scanner:      sc,
@@ -146,6 +153,7 @@ func New(cfg *config.Config, sc *scanner.Scanner, logger *audit.Logger, opts ...
 		cardBaseline: mcp.NewCardBaseline(),
 		wsSem:        make(chan struct{}, maxWS),
 		tunnelSem:    make(chan struct{}, maxConcurrentTunnels),
+		httpSem:      make(chan struct{}, maxHTTP),
 	}
 	for _, o := range opts {
 		if o != nil {
@@ -253,6 +261,10 @@ func (p *Proxy) applyAdapter(ctx context.Context, d decision.Decision) decision.
 // ServeHTTP dispatches CONNECT, WebSocket upgrades, Forward proxy requests,
 // Fetch proxy endpoints (/fetch, /healthz), cleanly enforcing Phase 4 KillSwitch & Containment.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := protocol.ValidateRequest(r); err != nil {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("protocol").WithRequestID(r.Header.Get("X-Request-Id")), http.StatusBadRequest, "malformed or ambiguous HTTP request rejected by Watchman")
+		return
+	}
 	transport := p.classifyHTTPTransport(r)
 	if !p.authorizeIngressHTTP(w, r, transport) {
 		return
@@ -346,7 +358,50 @@ func (p *Proxy) authorizeIngressHTTP(w http.ResponseWriter, r *http.Request, tra
 	return true
 }
 
+func (p *Proxy) acquireHTTPSem(w http.ResponseWriter, r *http.Request, transportName string) (func(), bool) {
+	if p == nil || p.httpSem == nil {
+		return func() {}, true
+	}
+	select {
+	case p.httpSem <- struct{}{}:
+		return func() { <-p.httpSem }, true
+	default:
+		reqID := ""
+		if r != nil {
+			reqID = r.Header.Get("X-Request-Id")
+		}
+		d := decision.Block(transportName, "ratelimit", blockreason.RateLimit, "too many concurrent HTTP requests")
+		if r != nil {
+			_ = p.emitDecision(r.Context(), "http_concurrency_limit", r.Method, r.URL.String(), reqID, d, "blocked")
+		}
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusTooManyRequests, "too many concurrent HTTP requests")
+		return nil, false
+	}
+}
+
+func (p *Proxy) newBoundedTransport(dialFn func(context.Context, string, string) (net.Conn, error), respHeaderTimeout time.Duration) *http.Transport {
+	if respHeaderTimeout <= 0 {
+		respHeaderTimeout = 15 * time.Second
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableCompression = true
+	tr.Proxy = nil
+	tr.MaxIdleConns = 100
+	tr.MaxIdleConnsPerHost = 16
+	tr.MaxConnsPerHost = 64
+	tr.IdleConnTimeout = 90 * time.Second
+	tr.TLSHandshakeTimeout = 10 * time.Second
+	tr.ResponseHeaderTimeout = respHeaderTimeout
+	tr.DialContext = dialFn
+	return tr
+}
+
 func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
+	releaseHTTP, ok := p.acquireHTTPSem(w, r, TransportFetch)
+	if !ok {
+		return
+	}
+	defer releaseHTTP()
 	cfg := p.effectiveConfig()
 	reqID := r.Header.Get("X-Request-Id")
 
@@ -398,12 +453,9 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		timeout = 30 * time.Second
 	}
 
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DisableCompression = true
-	tr.Proxy = nil
-	defer tr.CloseIdleConnections()
 	dialSnapshot := NewDialSnapshotHolder(snapPtr)
-	tr.DialContext = SafeDialContextWithHolder(p.Scanner, 10*time.Second, snapPtr, dialSnapshot)
+	tr := p.newBoundedTransport(SafeDialContextWithHolder(p.Scanner, 10*time.Second, snapPtr, dialSnapshot), timeout)
+	defer tr.CloseIdleConnections()
 
 	client := &http.Client{
 		Timeout:   timeout,
@@ -478,6 +530,12 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		d := p.applyAdapter(fetchCtx, decision.Block(TransportFetch, "http_protocol", blockreason.BadRequest, "malformed or ambiguous upstream HTTP response"))
+		_ = p.emitDecision(fetchCtx, "fetch_response", r.Method, targetURL, reqID, d, "blocked")
+		blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusBadGateway, "upstream HTTP response rejected by Watchman protocol validation")
+		return
+	}
 
 	finalURL := targetURL
 	if resp.Request != nil && resp.Request.URL != nil {

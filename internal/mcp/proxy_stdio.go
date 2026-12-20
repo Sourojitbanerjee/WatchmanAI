@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -371,8 +372,20 @@ func recoverTopID(raw []byte) json.RawMessage {
 	var env struct {
 		ID json.RawMessage `json:"id"`
 	}
-	if json.Unmarshal(raw, &env) == nil && len(env.ID) > 0 && string(env.ID) != jsonrpc.Null {
-		return env.ID
+	if json.Unmarshal(raw, &env) != nil {
+		return nil
 	}
-	return nil
+	id := []byte(strings.TrimSpace(string(env.ID)))
+	if len(id) == 0 || string(id) == jsonrpc.Null || len(id) > 512 {
+		return nil
+	}
+	switch id[0] {
+	case '"', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+	default:
+		return nil
+	}
+	if !json.Valid(id) {
+		return nil
+	}
+	return json.RawMessage(id)
 }

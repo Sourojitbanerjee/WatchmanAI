@@ -916,9 +916,14 @@ func extractJSONStringValues(raw string, maxStrings int) (values []string, trunc
 	if err := dec.Decode(&root); err != nil {
 		return nil, false
 	}
-	var walk func(v any)
-	walk = func(v any) {
+	const maxJSONWalkDepth = 128
+	var walk func(v any, depth int)
+	walk = func(v any, depth int) {
 		if truncated {
+			return
+		}
+		if depth > maxJSONWalkDepth {
+			truncated = true
 			return
 		}
 		switch x := v.(type) {
@@ -930,7 +935,7 @@ func extractJSONStringValues(raw string, maxStrings int) (values []string, trunc
 			values = append(values, x)
 		case []any:
 			for _, elem := range x {
-				walk(elem)
+				walk(elem, depth+1)
 				if truncated {
 					return
 				}
@@ -942,13 +947,13 @@ func extractJSONStringValues(raw string, maxStrings int) (values []string, trunc
 			}
 			slices.Sort(keys)
 			for _, k := range keys {
-				walk(x[k])
+				walk(x[k], depth+1)
 				if truncated {
 					return
 				}
 			}
 		}
 	}
-	walk(root)
+	walk(root, 0)
 	return values, truncated
 }

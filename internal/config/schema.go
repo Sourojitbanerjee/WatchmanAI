@@ -189,6 +189,7 @@ type Config struct {
 	MetricsAllowRemote  bool                `yaml:"metrics_allow_remote" json:"metrics_allow_remote"`
 	Emit                EmitConfig          `yaml:"emit" json:"-"`
 	HealthWatchdog      HealthWatchdog      `yaml:"health_watchdog" json:"-"`
+	RuntimeLimits       RuntimeLimitsConfig `yaml:"runtime_limits" json:"runtime_limits"`
 
 	rawBytes                     []byte        `yaml:"-" json:"-"`
 	runtimeConfigDir             string        `yaml:"-" json:"-"`
@@ -783,4 +784,19 @@ type OTLPConfig struct {
 type HealthWatchdog struct {
 	Enabled         bool `yaml:"enabled"`
 	IntervalSeconds int  `yaml:"interval_seconds"`
+}
+
+// RuntimeLimitsConfig bounds concurrent connections, HTTP requests, headers, timeouts, and queues.
+type RuntimeLimitsConfig struct {
+	MaxConcurrentConnections  int `yaml:"max_concurrent_connections" json:"max_concurrent_connections"`
+	MaxConcurrentHTTPRequests int `yaml:"max_concurrent_http_requests" json:"max_concurrent_http_requests"`
+	MaxPerSessionConnections  int `yaml:"max_per_session_connections" json:"max_per_session_connections"`
+	MaxHeaderBytes            int `yaml:"max_header_bytes" json:"max_header_bytes"`
+	ReadHeaderTimeoutSeconds  int `yaml:"read_header_timeout_seconds" json:"read_header_timeout_seconds"`
+	ReadTimeoutSeconds        int `yaml:"read_timeout_seconds" json:"read_timeout_seconds"`
+	WriteTimeoutSeconds       int `yaml:"write_timeout_seconds" json:"write_timeout_seconds"`
+	IdleTimeoutSeconds        int `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
+	ShutdownTimeoutSeconds    int `yaml:"shutdown_timeout_seconds" json:"shutdown_timeout_seconds"`
+	MaxQueuedWork             int `yaml:"max_queued_work" json:"max_queued_work"`
+	MaxPendingEvidence        int `yaml:"max_pending_evidence" json:"max_pending_evidence"`
 }

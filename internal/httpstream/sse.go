@@ -18,6 +18,9 @@ import (
 var (
 	ErrEventTooLarge = errors.New("httpstream: SSE event exceeds size limit")
 	ErrIncompleteSSE = errors.New("httpstream: SSE stream ended mid-event")
+	// ErrInvalidSSE reports malformed SSE text (invalid UTF-8, NUL, or control
+	// characters that could desynchronize downstream SSE consumers).
+	ErrInvalidSSE = errors.New("httpstream: malformed SSE event")
 )
 
 // SSEEvent is one decoded Server-Sent Event.
@@ -32,6 +35,7 @@ type SSEEvent struct {
 type SSEReader struct {
 	scanner       *bufio.Scanner
 	maxEventBytes int
+	firstLine     bool
 }
 
 // NewSSEReader parses SSE using maxEventBytes as the per-line and per-event cap.
@@ -42,7 +46,7 @@ func NewSSEReader(r io.Reader, maxEventBytes int) *SSEReader {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, min(64*1024, maxEventBytes)), maxEventBytes)
 	sc.Split(splitSSELines)
-	return &SSEReader{scanner: sc, maxEventBytes: maxEventBytes}
+	return &SSEReader{scanner: sc, maxEventBytes: maxEventBytes, firstLine: true}
 }
 
 // Next returns the next complete event. A blank line ends an event.
@@ -53,6 +57,13 @@ func (sr *SSEReader) Next() (SSEEvent, error) {
 	hasData := false
 	for sr.scanner.Scan() {
 		line := sr.scanner.Text()
+		if sr.firstLine {
+			sr.firstLine = false
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		if !utf8.ValidString(line) || strings.ContainsRune(line, 0) {
+			return SSEEvent{}, fmt.Errorf("%w: invalid UTF-8 or NUL byte", ErrInvalidSSE)
+		}
 		if line == "" {
 			if hasData {
 				ev.Data = []byte(strings.Join(data, "\n"))
@@ -77,11 +88,21 @@ func (sr *SSEReader) Next() (SSEEvent, error) {
 			}
 			data = append(data, val)
 		case "event":
+			if strings.ContainsAny(val, "\r\n") || hasControlChars(val) {
+				return SSEEvent{}, fmt.Errorf("%w: invalid event field", ErrInvalidSSE)
+			}
+			if len(val) > sr.maxEventBytes {
+				return SSEEvent{}, fmt.Errorf("%w: %d bytes", ErrEventTooLarge, sr.maxEventBytes)
+			}
 			ev.Event = val
 		case "id":
-			if utf8.ValidString(val) && !strings.ContainsRune(val, 0) {
-				ev.ID = val
+			if !utf8.ValidString(val) || strings.ContainsRune(val, 0) {
+				return SSEEvent{}, fmt.Errorf("%w: invalid id field", ErrInvalidSSE)
 			}
+			if len(val) > sr.maxEventBytes {
+				return SSEEvent{}, fmt.Errorf("%w: %d bytes", ErrEventTooLarge, sr.maxEventBytes)
+			}
+			ev.ID = val
 		case "retry":
 			// Reconnection tuning is parsed and ignored; Watchman does not auto-reconnect.
 		}
@@ -124,7 +145,17 @@ func splitSSELines(data []byte, atEOF bool) (advance int, token []byte, err erro
 }
 
 // FormatEvent writes an SSE event preserving event type, id and multi-line data.
+// It fails closed on control characters that could inject an event boundary.
 func FormatEvent(w io.Writer, ev SSEEvent) error {
+	if !utf8.ValidString(ev.Event) || strings.ContainsAny(ev.Event, "\r\n") || hasControlChars(ev.Event) {
+		return fmt.Errorf("%w: event type contains invalid characters", ErrInvalidSSE)
+	}
+	if !utf8.ValidString(ev.ID) || strings.ContainsAny(ev.ID, "\r\n") || strings.ContainsRune(ev.ID, 0) {
+		return fmt.Errorf("%w: event id contains invalid characters", ErrInvalidSSE)
+	}
+	if !utf8.Valid(ev.Data) || strings.ContainsRune(string(ev.Data), 0) {
+		return fmt.Errorf("%w: event data contains invalid UTF-8 or NUL", ErrInvalidSSE)
+	}
 	if ev.Event != "" {
 		if _, err := fmt.Fprintf(w, "event: %s\n", ev.Event); err != nil {
 			return err
@@ -135,13 +166,24 @@ func FormatEvent(w io.Writer, ev SSEEvent) error {
 			return err
 		}
 	}
-	for _, line := range strings.Split(string(ev.Data), "\n") {
+	data := strings.ReplaceAll(string(ev.Data), "\r\n", "\n")
+	data = strings.ReplaceAll(data, "\r", "\n")
+	for _, line := range strings.Split(data, "\n") {
 		if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
 			return err
 		}
 	}
 	_, err := io.WriteString(w, "\n")
 	return err
+}
+
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if r == 0 || r == 0x7f || (r < 0x20 && r != '\t') {
+			return true
+		}
+	}
+	return false
 }
 
 // RollingWindow keeps a bounded overlap tail of earlier content. Add returns a

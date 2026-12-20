@@ -128,8 +128,22 @@ func (d *PinnedDialer) DialContext(ctx context.Context, network, addr string) (n
 		validated[c.Unmap()] = struct{}{}
 	}
 
+	// Bound cumulative dial time across all candidate IPs so a blackholed host
+	// with multiple addresses cannot multiply the per-dial timeout.
+	dialCtx := ctx
+	var dialCancel context.CancelFunc
+	if timeout > 0 {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > timeout {
+			dialCtx, dialCancel = context.WithTimeout(ctx, timeout)
+			defer dialCancel()
+		}
+	}
+
 	var lastErr error
 	for _, candidate := range candidates {
+		if dialCtx.Err() != nil {
+			return nil, &DialError{Reason: "connect_failed", Detail: "dial context ended", Err: dialCtx.Err()}
+		}
 		candidate = candidate.Unmap()
 		dialer := &net.Dialer{
 			Timeout:   timeout,
@@ -153,7 +167,7 @@ func (d *PinnedDialer) DialContext(ctx context.Context, network, addr string) (n
 				return nil
 			},
 		}
-		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), strconv.FormatUint(portNum, 10)))
+		conn, dialErr := dialer.DialContext(dialCtx, network, net.JoinHostPort(candidate.String(), strconv.FormatUint(portNum, 10)))
 		if dialErr == nil {
 			return conn, nil
 		}
@@ -169,8 +183,8 @@ func (d *PinnedDialer) DialContext(ctx context.Context, network, addr string) (n
 		if errors.As(dialErr, &direct) {
 			return nil, direct
 		}
-		if ctx.Err() != nil {
-			return nil, &DialError{Reason: "connect_failed", Detail: "dial context ended", Err: ctx.Err()}
+		if dialCtx.Err() != nil {
+			return nil, &DialError{Reason: "connect_failed", Detail: "dial context ended", Err: dialCtx.Err()}
 		}
 		lastErr = dialErr
 	}

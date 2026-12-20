@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/network"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/responseencoding"
 )
 
@@ -161,6 +162,10 @@ func (c *HTTPClient) SendMessage(ctx context.Context, msg []byte) (MessageReader
 		}
 		return nil, fmt.Errorf("%w: %w", ErrUpstreamRequestFailed, err)
 	}
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("upstream MCP HTTP response rejected: %w", verr)
+	}
 
 	if sid := strings.TrimSpace(resp.Header.Get("Mcp-Session-Id")); sid != "" {
 		c.sessionMu.Lock()
@@ -224,6 +229,10 @@ func (c *HTTPClient) OpenStream(ctx context.Context) (io.ReadCloser, MessageRead
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrUpstreamRequestFailed, err)
+	}
+	if verr := protocol.ValidateResponse(resp); verr != nil {
+		_ = resp.Body.Close()
+		return nil, nil, fmt.Errorf("upstream MCP stream response rejected: %w", verr)
 	}
 	if resp.StatusCode == http.StatusMethodNotAllowed {
 		_ = resp.Body.Close()

@@ -32,9 +32,12 @@ func LoadConfigOrDefault(path string) (*config.Config, error) {
 // group or other and owned by root, the invoking user, or the dedicated
 // watchman-proxy service user.
 func ConfigPathIsSecure(path string) error {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("stat config %q: %w", path, err)
+		return fmt.Errorf("lstat config %q: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("config %q must not be a symlink", path)
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("config %q is not a regular file", path)
@@ -89,7 +92,7 @@ func discoverConfigPath(systemPath string) string {
 		if err != nil {
 			continue
 		}
-		info, err := os.Stat(clean)
+		info, err := os.Lstat(clean)
 		if err == nil && info.Mode().IsRegular() && ConfigPathIsSecure(clean) == nil {
 			return clean
 		}
@@ -103,12 +106,15 @@ func discoverConfigPathStrict(systemPath string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("resolving config path %q: %w", c, err)
 		}
-		info, err := os.Stat(clean)
+		info, err := os.Lstat(clean)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return "", fmt.Errorf("stat config %q: %w", clean, err)
+			return "", fmt.Errorf("lstat config %q: %w", clean, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("config %q must not be a symlink", clean)
 		}
 		if !info.Mode().IsRegular() {
 			return "", fmt.Errorf("config %q is not a regular file", clean)

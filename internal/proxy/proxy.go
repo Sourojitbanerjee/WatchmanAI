@@ -383,17 +383,19 @@ func (p *Proxy) newBoundedTransport(dialFn func(context.Context, string, string)
 	if respHeaderTimeout <= 0 {
 		respHeaderTimeout = 15 * time.Second
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DisableCompression = true
-	tr.Proxy = nil
-	tr.MaxIdleConns = 100
-	tr.MaxIdleConnsPerHost = 16
-	tr.MaxConnsPerHost = 64
-	tr.IdleConnTimeout = 90 * time.Second
-	tr.TLSHandshakeTimeout = 10 * time.Second
-	tr.ResponseHeaderTimeout = respHeaderTimeout
-	tr.DialContext = dialFn
-	return tr
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           dialFn,
+		ForceAttemptHTTP2:     true,
+		DisableCompression:    true,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   16,
+		MaxConnsPerHost:       64,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ResponseHeaderTimeout: respHeaderTimeout,
+	}
 }
 
 func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {

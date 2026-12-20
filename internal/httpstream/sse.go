@@ -189,10 +189,12 @@ func hasControlChars(s string) bool {
 // RollingWindow keeps a bounded overlap tail of earlier content. Add returns a
 // combined view of the retained tail plus the new chunk, then retains only the
 // last maxWindow bytes. Memory is O(maxWindow); the detection horizon is
-// maxWindow bytes across chunk boundaries.
+// maxWindow bytes across chunk boundaries. Callers must consume the returned
+// slice before the next Add call.
 type RollingWindow struct {
 	maxWindow int
 	tail      []byte
+	buf       []byte
 }
 
 // NewRollingWindow creates a window retaining up to maxWindow overlap bytes.
@@ -200,7 +202,10 @@ func NewRollingWindow(maxWindow int) *RollingWindow {
 	if maxWindow < 0 {
 		maxWindow = 0
 	}
-	return &RollingWindow{maxWindow: maxWindow}
+	return &RollingWindow{
+		maxWindow: maxWindow,
+		tail:      make([]byte, 0, maxWindow),
+	}
 }
 
 // Add appends chunk and returns tail+chunk for inspection.
@@ -211,14 +216,22 @@ func (w *RollingWindow) Add(chunk []byte) []byte {
 	if w.maxWindow == 0 {
 		return append([]byte(nil), chunk...)
 	}
-	combined := make([]byte, 0, len(w.tail)+len(chunk))
+	need := len(w.tail) + len(chunk)
+	if cap(w.buf) < need {
+		w.buf = make([]byte, 0, need)
+	}
+	combined := w.buf[:0]
 	combined = append(combined, w.tail...)
 	combined = append(combined, chunk...)
+	w.buf = combined
+
 	if len(combined) > w.maxWindow {
-		tail := append([]byte(nil), combined[len(combined)-w.maxWindow:]...)
-		w.tail = tail
+		src := combined[len(combined)-w.maxWindow:]
+		w.tail = w.tail[:w.maxWindow]
+		copy(w.tail, src)
 	} else {
-		w.tail = append([]byte(nil), combined...)
+		w.tail = w.tail[:len(combined)]
+		copy(w.tail, combined)
 	}
 	return combined
 }

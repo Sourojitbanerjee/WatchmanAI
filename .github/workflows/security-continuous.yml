@@ -1,0 +1,72 @@
+name: Continuous Security Assurance
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sec-continuous-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.26.12"
+
+jobs:
+  vuln-and-deps:
+    name: Vulnerability and Dependency Integrity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Verify Go module checksums and tidiness
+        run: |
+          go mod verify
+          go mod tidy -diff
+      - name: Go vulnerability scan (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  security-regression:
+    name: Continuous Security Regression Suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Run Phase 8 egress, protocol, DoS, red-team, and enforcement regressions
+        run: |
+          go test -race -count=1 ./internal/egress/... ./internal/protocol/... ./internal/network/... ./internal/enforce/... ./internal/evidence/... ./internal/telemetry/...
+          go test -race -count=1 ./internal/proxy/... -run 'TestPhase8|TestRedTeam'
+
+  drift-and-deploy:
+    name: Configuration Drift and Deployment Assurance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # actions/setup-go v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Run deployment security, toolchain, source header, and drift checks
+        run: |
+          ./scripts/check-toolchain-consistency.sh
+          ./scripts/check-source-headers.sh
+          ./scripts/check-deployment-security.sh
+          ./scripts/check-security-drift.sh

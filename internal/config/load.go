@@ -94,6 +94,17 @@ func loadWithSourceHash(path string, opts loadOptions) (*Config, string, error) 
 func loadBytes(data []byte, sourceName, configDir string, opts loadOptions) (*Config, error) {
 	cfg := &Config{}
 
+	// Reject YAML anchors, aliases, merge keys, and duplicate/ambiguous mapping
+	// keys before typed decoding can resolve them into policy fields.
+	var rawDoc yaml.Node
+	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&rawDoc); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parsing config %s: %w", sourceName, err)
+	} else if err == nil {
+		if err := rejectYAMLAmbiguities(&rawDoc); err != nil {
+			return nil, fmt.Errorf("parsing config %s: %w", sourceName, err)
+		}
+	}
+
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
@@ -110,6 +121,9 @@ func loadBytes(data []byte, sourceName, configDir string, opts loadOptions) (*Co
 	}
 
 	if err := cfg.validateFiniteNumbers(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	if err := cfg.validateRawPolicyIntegrity(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
@@ -148,12 +162,21 @@ func loadBytes(data []byte, sourceName, configDir string, opts loadOptions) (*Co
 
 func readStableRegularFile(path string) ([]byte, error) {
 	clean := filepath.Clean(path)
-	before, err := os.Stat(clean)
+	if strings.ContainsRune(clean, 0) {
+		return nil, fmt.Errorf("config path contains NUL byte")
+	}
+	before, err := os.Lstat(clean)
 	if err != nil {
 		return nil, err
 	}
+	if before.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("config %q must not be a symlink", clean)
+	}
 	if !before.Mode().IsRegular() {
 		return nil, fmt.Errorf("%q is not a regular file", clean)
+	}
+	if err := validateConfigFileTrust(clean, before); err != nil {
+		return nil, err
 	}
 	if before.Size() > MaxConfigFileBytes {
 		return nil, fmt.Errorf("%q exceeds %d bytes", clean, MaxConfigFileBytes)
@@ -178,6 +201,9 @@ func readStableRegularFile(path string) ([]byte, error) {
 	if !openedInfo.Mode().IsRegular() || !os.SameFile(before, openedInfo) {
 		return nil, fmt.Errorf("%q changed during open", clean)
 	}
+	if err := validateConfigFileTrust(clean, openedInfo); err != nil {
+		return nil, err
+	}
 
 	data, err := io.ReadAll(io.LimitReader(f, MaxConfigFileBytes+1))
 	if err != nil {
@@ -187,15 +213,22 @@ func readStableRegularFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%q exceeds %d bytes", clean, MaxConfigFileBytes)
 	}
 
-	after, err := os.Stat(clean)
+	after, err := os.Lstat(clean)
 	if err != nil {
 		return nil, err
 	}
+	if after.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%q changed into a symlink while reading", clean)
+	}
 	if !after.Mode().IsRegular() ||
+		!os.SameFile(before, after) ||
 		before.Size() != after.Size() ||
 		!before.ModTime().Equal(after.ModTime()) ||
 		before.Mode().Perm() != after.Mode().Perm() {
 		return nil, fmt.Errorf("%q changed while reading", clean)
+	}
+	if err := validateConfigFileTrust(clean, after); err != nil {
+		return nil, err
 	}
 	return data, nil
 }

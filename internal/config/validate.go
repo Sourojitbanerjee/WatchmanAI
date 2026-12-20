@@ -35,6 +35,12 @@ func (c *Config) ValidateWithWarnings() ([]Warning, error) {
 	if err := c.validateMode(); err != nil {
 		return warnings, err
 	}
+	if c.Mode == ModeStrict && !c.EnforceEnabled() {
+		return warnings, fmt.Errorf("mode strict requires enforce: true (downgrade to enforce: false is rejected)")
+	}
+	if err := c.validatePolicyIntegrity(); err != nil {
+		return warnings, err
+	}
 	if c.Mode == ModeAudit && c.EnforceEnabled() {
 		warnings = append(warnings, Warning{
 			Field:   "mode",

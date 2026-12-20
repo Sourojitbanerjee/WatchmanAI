@@ -142,6 +142,8 @@ func registerStandardMetrics(reg *Registry) error {
 		{"watchman_telemetry_export_failures_total", "Telemetry export failures after retries.", "counter", []string{"exporter"}},
 		{"watchman_telemetry_dropped_total", "Telemetry events dropped because the queue was full.", "counter", []string{"exporter"}},
 		{"watchman_telemetry_queue_depth", "Queued telemetry events by exporter.", "gauge", []string{"exporter"}},
+		{"watchman_resource_limit_hits_total", "Bounded resource limit triggers by transport and resource.", "counter", []string{"transport", "resource"}},
+		{"watchman_policy_drift_alerts_total", "Policy or configuration drift alerts by component.", "counter", []string{"component"}},
 	}
 	for _, d := range defs {
 		var err error
@@ -302,6 +304,22 @@ func (t *Telemetry) SetEvidenceQueueDepth(sinkName string, depth int) {
 // ObserveRemoteSinkLatency implements remote.Metrics.
 func (t *Telemetry) ObserveRemoteSinkLatency(sinkName string, seconds float64) {
 	t.Registry.Observe("watchman_remote_sink_latency_seconds", seconds, boundedSink(sinkName))
+}
+
+// IncResourceLimitHit records a bounded resource-limit trigger without exposing unbounded labels.
+func (t *Telemetry) IncResourceLimitHit(transport, resource string) {
+	if t == nil || t.Registry == nil {
+		return
+	}
+	t.Registry.Inc("watchman_resource_limit_hits_total", boundedTransport(transport), boundedSink(resource))
+}
+
+// IncPolicyDriftAlert records a policy or configuration drift alert for a component.
+func (t *Telemetry) IncPolicyDriftAlert(component string) {
+	if t == nil || t.Registry == nil {
+		return
+	}
+	t.Registry.Inc("watchman_policy_drift_alerts_total", boundedSink(component))
 }
 
 // Stats summarizes telemetry state for `watchman telemetry status`.

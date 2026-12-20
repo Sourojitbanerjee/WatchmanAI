@@ -176,6 +176,14 @@ func (c *Config) Clone() *Config {
 	clone.Evidence.Enabled = cloneBoolPtr(c.Evidence.Enabled)
 	clone.Evidence.VerificationRequired = cloneBoolPtr(c.Evidence.VerificationRequired)
 	clone.Evidence.TrustedPublicKeys = slices.Clone(c.Evidence.TrustedPublicKeys)
+	if c.Evidence.Remote.Sinks != nil {
+		sinks := make([]RemoteSinkConfig, len(c.Evidence.Remote.Sinks))
+		for i, s := range c.Evidence.Remote.Sinks {
+			sinks[i] = s
+			sinks[i].RequireAck = cloneBoolPtr(s.RequireAck)
+		}
+		clone.Evidence.Remote.Sinks = sinks
+	}
 
 	return &clone
 }

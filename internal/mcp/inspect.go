@@ -45,6 +45,7 @@ type inspectorPolicy struct {
 // and Phase 3 protocol/policy controls without duplicating scanner logic.
 type Inspector struct {
 	policy                atomic.Pointer[inspectorPolicy]
+	updateMu              sync.Mutex
 	adapterMu             sync.RWMutex
 	Config                *config.Config
 	Scanner               *scanner.Scanner
@@ -109,6 +110,10 @@ func (ins *Inspector) UpdateConfig(cfg *config.Config) error {
 	if cfg == nil {
 		return fmt.Errorf("mcp: nil config")
 	}
+	// Serialize reloads so the exported compatibility fields stay consistent and
+	// concurrent updates cannot interleave adapter and snapshot swaps.
+	ins.updateMu.Lock()
+	defer ins.updateMu.Unlock()
 	candidate := cfg.Clone()
 	if candidate == nil {
 		return fmt.Errorf("mcp: nil config")
@@ -148,10 +153,11 @@ func (ins *Inspector) UpdateConfig(cfg *config.Config) error {
 // EnablePersistentBaseline switches tool drift tracking to a persistent file
 // baseline under mcp_tool_policy.quarantine_dir keyed by server target.
 func (ins *Inspector) EnablePersistentBaseline(target string) error {
-	if ins == nil || ins.Config == nil || !ins.Config.MCPToolScanning.PersistBaseline {
+	cfg := ins.effectiveConfig()
+	if ins == nil || cfg == nil || !cfg.MCPToolScanning.PersistBaseline {
 		return nil
 	}
-	dir := ins.Config.MCPToolPolicy.QuarantineDir
+	dir := cfg.MCPToolPolicy.QuarantineDir
 	if dir == "" {
 		dir = config.Defaults().MCPToolPolicy.QuarantineDir
 	}

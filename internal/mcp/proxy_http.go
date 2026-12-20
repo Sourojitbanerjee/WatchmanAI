@@ -847,8 +847,8 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		h.upstreamMu.Lock()
 		delete(h.upstreamSessMap, sessID)
 		h.upstreamMu.Unlock()
-		if h.inspector != nil && h.inspector.Chains != nil {
-			h.inspector.Chains.DeleteSession(sessID)
+		if h.inspector != nil && h.inspector.chains() != nil {
+			h.inspector.chains().DeleteSession(sessID)
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)

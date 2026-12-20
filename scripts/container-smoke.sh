@@ -65,7 +65,9 @@ chown_tree() {
 }
 chmod 700 "$tmp/evidence" "$tmp/queue"
 chowned=1
-chown_tree 65532:65532 "$tmp/evidence" "$tmp/queue" "$tmp/secrets"
+# The container reads the mounted config as uid 65532; config trust checks
+# require root, the process uid, or watchman-proxy as owner.
+chown_tree 65532:65532 "$tmp/watchman.yaml" "$tmp/evidence" "$tmp/queue" "$tmp/secrets"
 
 docker run -d --name "$container" \
 	--user 65532:65532 \

@@ -47,8 +47,7 @@ func TestHTTPBridgeSSECrossEventBlockedAndEvidenced(t *testing.T) {
 	ev := &bridgeEvidenceRecorder{}
 	ins.Evidence = ev
 
-	var up *httptest.Server
-	up = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			w.WriteHeader(http.StatusNoContent)
 			return

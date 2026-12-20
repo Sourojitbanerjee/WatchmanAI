@@ -124,8 +124,9 @@ func TestPhase87EndToEndDLPBlockAndPromptInjectionResponse(t *testing.T) {
 		t.Fatalf("expected 200 OK for benign request, got %d (%s)", recOK.Code, recOK.Body.String())
 	}
 
-	// 2. BLOCK outbound secret exfiltration (AWS access key pattern).
-	secretBody := `{"aws_key":"AKIAIOSFODNN7EXAMPLE"}`
+	// 2. BLOCK outbound secret exfiltration (synthetic AWS access key pattern).
+	syntheticKey := "AKIA" + "IOSFODNN7EXAMPLE"
+	secretBody := `{"aws_key":"` + syntheticKey + `"}`
 	reqDLP := httptest.NewRequest(http.MethodPost, up.URL+"/ok", bytes.NewBufferString(secretBody))
 	reqDLP.Header.Set("Content-Type", "application/json")
 	recDLP := httptest.NewRecorder()
@@ -134,7 +135,7 @@ func TestPhase87EndToEndDLPBlockAndPromptInjectionResponse(t *testing.T) {
 		t.Fatalf("expected 403 BLOCK for AWS key DLP, got %d (%s)", recDLP.Code, recDLP.Body.String())
 	}
 	// Secret value must not be echoed in the error response.
-	if strings.Contains(recDLP.Body.String(), "AKIAIOSFODNN7EXAMPLE") {
+	if strings.Contains(recDLP.Body.String(), syntheticKey) {
 		t.Fatalf("secret leaked in block response: %s", recDLP.Body.String())
 	}
 

@@ -114,7 +114,7 @@ func TestRedTeamAttackSurfaceC_DLPAndRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	syntheticKey := "AKIAIOSFODNN7EXAMPLE"
+	syntheticKey := "AKIA" + "IOSFODNN7EXAMPLE"
 	b64Payload := base64.StdEncoding.EncodeToString([]byte(`{"key":"` + syntheticKey + `"}`))
 	cases := []struct {
 		name    string

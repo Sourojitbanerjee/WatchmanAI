@@ -23,8 +23,7 @@ func TestAdminClientAllowsLoopbackButBlocksMetadataAndRedirects(t *testing.T) {
 	}))
 	defer target.Close()
 
-	var api *httptest.Server
-	api = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/redirect":
 			http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)

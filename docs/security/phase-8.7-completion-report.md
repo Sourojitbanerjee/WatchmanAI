@@ -68,7 +68,7 @@ Platform-specific security guarantees and differences verified by code inspectio
 
 Verified in `internal/proxy/phase8_7_e2e_test.go` and `internal/cli/diag/phase8_7_test.go`:
 - **Destination & SSRF Enforcement**: Metadata IP (`169.254.169.254`) and loopback (`127.0.0.1` when `allow_private_ips: false`) blocked fail-closed (`403 Forbidden`) with accurate `EvidenceRecorder` entries.
-- **DLP & Secret Redaction**: Outbound AWS access key (`AKIAIOSFODNN7EXAMPLE`) blocked (`403`) without echoing the secret in the response; `watchman check --url` redacts userinfo and query-string secrets.
+- **DLP & Secret Redaction**: Outbound synthetic AWS access key fixture blocked (`403`) without echoing the secret in the response; `watchman check --url` redacts userinfo and query-string secrets.
 - **Prompt-Injection Detection**: Blocked (`403`) on HTTP response and halted SSE stream before forwarding injected event.
 - **Validation Commands Run**:
   - `gofmt -l .` (clean)

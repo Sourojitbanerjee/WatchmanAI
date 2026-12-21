@@ -52,6 +52,7 @@ type ServerOpts struct {
 	MCPUpstream        string
 	MCPAuthTokenFile   string
 	MCPAllowedOrigins  []string
+	MCPAllowedHosts    []string
 	AdminListen        string
 	AdminTokenFile     string
 	AuditFormat        string
@@ -91,8 +92,9 @@ func RunCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.EnableWebSocket, "ws", false, "Enable WebSocket proxy regardless of config")
 	cmd.Flags().StringVar(&opts.MCPListen, "mcp-listen", "", "Optional HTTP listen address for MCP Streamable HTTP proxy")
 	cmd.Flags().StringVar(&opts.MCPUpstream, "mcp-upstream", "", "Upstream MCP HTTP URL paired with --mcp-listen")
-	cmd.Flags().StringVar(&opts.MCPAuthTokenFile, "mcp-auth-token-file", "", "Optional bearer token file authenticating clients to --mcp-listen")
+	cmd.Flags().StringVar(&opts.MCPAuthTokenFile, "mcp-auth-token-file", "", "Bearer token file authenticating clients to --mcp-listen (required for non-loopback binds)")
 	cmd.Flags().StringSliceVar(&opts.MCPAllowedOrigins, "mcp-allowed-origins", nil, "Optional allowed CORS/Origin headers for --mcp-listen")
+	cmd.Flags().StringSliceVar(&opts.MCPAllowedHosts, "mcp-allowed-hosts", nil, "Optional extra Host names accepted by --mcp-listen (IP literals and localhost are always accepted)")
 	cmd.Flags().StringVar(&opts.AdminListen, "admin-listen", "", "Optional authenticated admin API listen address (default from config kill_switch.listen)")
 	cmd.Flags().StringVar(&opts.AdminTokenFile, "admin-token-file", "", "Optional bearer token file authenticating --admin-listen")
 	cmd.Flags().StringVar(&opts.AuditFormat, "audit-format", "", "Audit format override (json or text)")
@@ -240,6 +242,7 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 			_ = ln.Close()
 			return mErr
 		}
+		warnOptionalMCPControls(cmd, cfg)
 		mcpLn, err = net.Listen("tcp", opts.MCPListen)
 		if err != nil {
 			_ = ln.Close()
@@ -396,6 +399,9 @@ func buildMCPHTTPListener(
 	extraPoison []rules.CompiledToolPoisonRule,
 	opts ServerOpts,
 ) (http.Handler, error) {
+	if err := validateMCPListenerExposure(opts.MCPListen, opts.MCPAuthTokenFile); err != nil {
+		return nil, cliutil.ExitCodeError(cliutil.ExitConfig, err)
+	}
 	scanRes := sc.Scan(ctx, opts.MCPUpstream)
 	if !scanRes.Allowed {
 		return nil, cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("MCP upstream %s denied by scanner (%s): %s", redact.URL(opts.MCPUpstream), scanRes.Scanner, scanRes.Reason))
@@ -429,6 +435,7 @@ func buildMCPHTTPListener(
 		DialContext:      pinnedDialContext(sc, snap, hasSnap),
 		RequireAuthToken: authToken,
 		AllowedOrigins:   opts.MCPAllowedOrigins,
+		AllowedHosts:     mcpListenerAllowedHosts(opts.MCPListen, opts.MCPAllowedHosts),
 		ConnRegistry:     eng.ConnRegistry(),
 	}, ins, sessStore)
 }

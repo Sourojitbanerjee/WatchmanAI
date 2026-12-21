@@ -82,6 +82,106 @@ while IFS= read -r line; do
 	fi
 done <"$checksums"
 
+# 1b. Build metadata must be present, consistent, and tied to the release.
+build_info="$dir/watchman_${version}_build-info.txt"
+if [[ ! -f "$build_info" ]]; then
+	note "missing build metadata file watchman_${version}_build-info.txt"
+else
+	for key in version source_revision build_date_utc source_date_epoch go_toolchain build_flags sbom dirty_tree; do
+		if ! grep -q "^${key}:" "$build_info"; then
+			note "build metadata is missing key: ${key}"
+		fi
+	done
+	bi_version="$(awk -F': ' '/^version:/{print $2; exit}' "$build_info")"
+	if [[ "$bi_version" != "$version" ]]; then
+		note "build metadata version does not match release version (${bi_version})"
+	fi
+	bi_commit="$(awk -F': ' '/^source_revision:/{print $2; exit}' "$build_info")"
+	if [[ -n "$commit" && "$bi_commit" != "$commit" ]]; then
+		note "build metadata source_revision does not match expected commit (${bi_commit})"
+	fi
+	if ! grep -Eq '^source_revision: [0-9a-f]{40}$' "$build_info"; then
+		note "build metadata source_revision is not a full 40-character commit"
+	fi
+fi
+
+# 1c. Release manifest and dependency inventory must match the actual files.
+manifest="$dir/watchman_${version}_release-manifest.json"
+dependencies="$dir/watchman_${version}_dependencies.txt"
+if [[ ! -f "$dependencies" ]]; then
+	note "missing dependency inventory watchman_${version}_dependencies.txt"
+elif ! grep -qvE '^[[:space:]]*(#|$)' "$dependencies"; then
+	note "dependency inventory is empty"
+fi
+if [[ ! -f "$manifest" ]]; then
+	note "missing release manifest watchman_${version}_release-manifest.json"
+else
+	if ! python3 - "$manifest" "$dir" "$version" "$commit" <<'PY'
+import hashlib, json, os, sys
+
+manifest_path, dist_dir, version, commit = sys.argv[1:5]
+with open(manifest_path) as fh:
+    manifest = json.load(fh)
+if manifest.get("schema_version") != 1:
+    sys.exit("unsupported release manifest schema version")
+if manifest.get("project") != "WatchmanAI":
+    sys.exit("release manifest project mismatch")
+if manifest.get("version") != version:
+    sys.exit("release manifest version mismatch")
+if commit and manifest.get("source_revision") != commit:
+    sys.exit("release manifest source revision mismatch")
+if not isinstance(manifest.get("dirty_tree"), bool):
+    sys.exit("release manifest dirty_tree is not boolean")
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+deps_name = manifest.get("dependencies_file")
+deps_path = os.path.join(dist_dir, str(deps_name))
+if not deps_name or not os.path.isfile(deps_path):
+    sys.exit("release manifest dependency inventory is missing")
+if sha256(deps_path) != manifest.get("dependencies_sha256"):
+    sys.exit("dependency inventory hash mismatch")
+
+build_info = manifest.get("build_info_file")
+if not build_info or not os.path.isfile(os.path.join(dist_dir, str(build_info))):
+    sys.exit("release manifest build-info file is missing")
+
+artifacts = manifest.get("artifacts")
+if not isinstance(artifacts, list) or len(artifacts) != 5:
+    sys.exit("release manifest must list five platform artifacts")
+seen = set()
+expected = {("darwin", "arm64"), ("darwin", "amd64"), ("linux", "amd64"), ("linux", "arm64"), ("windows", "amd64")}
+for entry in artifacts:
+    key = (entry.get("os"), entry.get("arch"))
+    if key in seen:
+        sys.exit(f"duplicate artifact entry: {key}")
+    seen.add(key)
+    archive = entry.get("archive")
+    if not archive or not os.path.isfile(os.path.join(dist_dir, str(archive))):
+        sys.exit(f"manifest archive is missing: {archive}")
+    if sha256(os.path.join(dist_dir, str(archive))) != entry.get("archive_sha256"):
+        sys.exit(f"manifest archive hash mismatch: {archive}")
+    sbom = entry.get("sbom")
+    if not sbom:
+        sys.exit(f"manifest SBOM is missing for {key}")
+    sbom_path = os.path.join(dist_dir, str(sbom))
+    if not os.path.isfile(sbom_path):
+        sys.exit(f"manifest SBOM file is missing: {sbom}")
+    if sha256(sbom_path) != entry.get("sbom_sha256"):
+        sys.exit(f"manifest SBOM hash mismatch: {sbom}")
+if seen != expected:
+    sys.exit("release manifest artifact target set mismatch")
+PY
+	then
+		note "release manifest validation failed"
+	fi
+fi
+
 # 2. Every supported platform archive and SBOM must be present.
 for target in linux_amd64 linux_arm64 windows_amd64 darwin_amd64 darwin_arm64; do
 	if [[ "$target" == windows_* ]]; then
@@ -108,7 +208,9 @@ with open(path) as fh:
     doc = json.load(fh)
 if doc.get("bomFormat") != "CycloneDX":
     sys.exit("not a CycloneDX document")
-if str(doc.get("specVersion", "")) < "1.5":
+raw_spec = str(doc.get("specVersion", ""))
+parts = raw_spec.split(".")
+if len(parts) < 2 or not all(p.isdigit() for p in parts[:2]) or (int(parts[0]), int(parts[1])) < (1, 5):
     sys.exit("unsupported CycloneDX spec version")
 component = doc.get("metadata", {}).get("component", {})
 if component.get("version") != version:
@@ -158,7 +260,7 @@ if ((fail != 0)); then
 	exit 1
 fi
 if ((strict == 1)); then
-	echo "verify-release: OK (checksums, SBOM, signature, attestations)"
+	echo "verify-release: OK (checksums, manifest, dependencies, SBOM, signature, attestations)"
 else
-	echo "verify-release: OK (checksums and SBOM; authenticity not checked without --strict)"
+	echo "verify-release: OK (checksums, manifest, dependencies, SBOM; authenticity not checked without --strict)"
 fi

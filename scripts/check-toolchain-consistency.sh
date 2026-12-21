@@ -34,6 +34,20 @@ if [[ -z "$docker_version" ]]; then
 fi
 docker_series="${docker_version%.*}"
 
+mod_toolchain="$(awk '/^toolchain /{print $2; exit}' go.mod)"
+if [[ -z "$mod_toolchain" ]]; then
+	note "go.mod has no toolchain directive"
+elif [[ -n "$docker_version" && "$mod_toolchain" != "go${docker_version}" ]]; then
+	note "go.mod toolchain ($mod_toolchain) does not match Dockerfile builder (go${docker_version})"
+fi
+
+make_toolchain="$(grep -oE '^GO_TOOLCHAIN[^=]*= *go[0-9]+\.[0-9]+\.[0-9]+' Makefile | head -n1 | grep -oE 'go[0-9]+\.[0-9]+\.[0-9]+')"
+if [[ -z "$make_toolchain" ]]; then
+	note "Makefile does not pin GO_TOOLCHAIN"
+elif [[ -n "$docker_version" && "$make_toolchain" != "go${docker_version}" ]]; then
+	note "Makefile GO_TOOLCHAIN ($make_toolchain) does not match Dockerfile builder (go${docker_version})"
+fi
+
 if [[ -n "$mod_version" && -n "$docker_version" && "$mod_series" != "$docker_series" ]]; then
 	note "go.mod ($mod_version) and Dockerfile builder ($docker_version) disagree on the Go minor version"
 fi
@@ -57,4 +71,4 @@ if ((fail != 0)); then
 	exit 1
 fi
 
-echo "toolchain-consistency: OK (go.mod=$mod_version Dockerfile=$docker_version)"
+echo "toolchain-consistency: OK (go.mod=$mod_version toolchain=$mod_toolchain Makefile=$make_toolchain Dockerfile=$docker_version)"

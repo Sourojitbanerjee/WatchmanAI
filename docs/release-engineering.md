@@ -4,6 +4,10 @@ Stage 6E defines how Watchman builds, attests, signs, and verifies release
 artifacts. Nothing in this stage publishes a release or pushes an image by
 default.
 
+See [Platform support](platform-support.md) for the exact verification status of
+each OS/architecture and [Versioning](versioning.md) for tag, metadata, and
+changelog conventions.
+
 ## Supported release targets
 
 | OS | Architecture | Artifact |
@@ -14,7 +18,9 @@ default.
 | macOS | amd64 | `watchman_<VERSION>_darwin_amd64.tar.gz` |
 | macOS | arm64 | `watchman_<VERSION>_darwin_arm64.tar.gz` |
 
-JS/WASM compiles in CI but is not a distributable release artifact.
+JS/WASM compiles in CI but is not a distributable release artifact. Compilation
+is verified for all five release targets; runtime verification differs by target
+as documented in [Platform support](platform-support.md).
 
 Every release directory also contains:
 
@@ -24,11 +30,15 @@ watchman_<VERSION>_<os>_<arch>.cdx.json       CycloneDX 1.6 SBOM
 watchman_<VERSION>_checksums.txt              SHA-256, sorted
 watchman_<VERSION>_checksums.txt.bundle       keyless cosign bundle (CI)
 watchman_<VERSION>_build-info.txt             version, commit, epoch, flags
+watchman_<VERSION>_dependencies.txt           Go module dependency inventory
+watchman_<VERSION>_release-manifest.json      per-artifact hashes and build metadata
 ```
 
 Archives contain the binary, `LICENSE`, and `NOTICE`. Windows archives are ZIP
 files and carry the `.exe` extension. No keys, configs, evidence, corpus files,
-or secrets are included.
+or secrets are included. The release manifest is generated from the actual
+output files and lists each target archive and SBOM with its SHA-256 hash; all
+metadata files are covered by the checksum list.
 
 ## Build locally
 
@@ -41,9 +51,14 @@ ALLOW_DIRTY=1 VERSION=1.2.3 RELEASE_COMMIT="$(git rev-parse HEAD)" \
 VERSION=1.2.3 ./scripts/release-build.sh
 ```
 
-The script pins the Go toolchain from `Dockerfile` (`1.26.12`), builds with
+The script pins the Go toolchain from `Dockerfile` (`1.26.12`), requires a clean
+tree for real releases, requires a full 40-character commit, builds with
 `-trimpath -buildvcs=false` and fixed `-ldflags`, and records the source commit.
-See `docs/reproducible-builds.md`.
+For a quick compile check without packaging, use `make cross-build`; it writes
+all five target binaries under `build/cross/<os>_<arch>/`.
+
+See [Reproducible builds](reproducible-builds.md) and
+[Platform support](platform-support.md).
 
 ## Release workflow
 

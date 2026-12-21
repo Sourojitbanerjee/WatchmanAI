@@ -229,6 +229,7 @@ func mcpProxyCmd() *cobra.Command {
 		rawHeaders         []string
 		authTokenFile      string
 		allowedOrigins     []string
+		allowedHosts       []string
 		requireInit        bool
 		sessionBinding     bool
 		responseTimeoutS   int
@@ -294,6 +295,7 @@ func mcpProxyCmd() *cobra.Command {
 			if err := cfg.Validate(); err != nil {
 				return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 			}
+			warnOptionalMCPControls(cmd, cfg)
 
 			hdrs, err := parseHeaderFlags(rawHeaders)
 			if err != nil {
@@ -348,7 +350,7 @@ func mcpProxyCmd() *cobra.Command {
 				if upstreamURL == "" {
 					return errors.New("--upstream is required when --listen is set")
 				}
-				return runMCPHTTPListener(ctx, listenAddr, upstreamURL, hdrs, authTokenFile, allowedOrigins, timeout, sc, eng, ins, sessStore, cmd)
+				return runMCPHTTPListener(ctx, listenAddr, upstreamURL, hdrs, authTokenFile, allowedOrigins, allowedHosts, timeout, sc, eng, ins, sessStore, cmd)
 			}
 
 			// Mode 2: stdio -> upstream URL (WS or HTTP/SSE).
@@ -382,8 +384,9 @@ func mcpProxyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&upstreamURL, "upstream", "", "Upstream MCP HTTP(S) or WS(S) URL")
 	cmd.Flags().StringVar(&listenAddr, "listen", "", "Listen address for MCP Streamable HTTP reverse proxy")
 	cmd.Flags().StringArrayVar(&rawHeaders, "header", nil, "Extra upstream HTTP header 'Key: Value'")
-	cmd.Flags().StringVar(&authTokenFile, "auth-token-file", "", "Optional bearer token file protecting --listen")
+	cmd.Flags().StringVar(&authTokenFile, "auth-token-file", "", "Bearer token file protecting --listen (required for non-loopback binds)")
 	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origins", nil, "Allowed Origin values for --listen")
+	cmd.Flags().StringSliceVar(&allowedHosts, "allowed-hosts", nil, "Optional extra Host names accepted by --listen (IP literals and localhost are always accepted)")
 	cmd.Flags().BoolVar(&requireInit, "require-init", false, "Reject non-initialize calls until initialize completes")
 	cmd.Flags().BoolVar(&sessionBinding, "session-binding", false, "Enforce per-session tools/list baseline binding")
 	cmd.Flags().IntVar(&responseTimeoutS, "timeout", 0, "Per-response timeout seconds (0 = disabled)")
@@ -404,6 +407,7 @@ func runMCPHTTPListener(
 	hdrs http.Header,
 	authTokenFile string,
 	allowedOrigins []string,
+	allowedHosts []string,
 	timeout time.Duration,
 	sc *scanner.Scanner,
 	eng *enforce.Engine,
@@ -411,6 +415,9 @@ func runMCPHTTPListener(
 	sessStore *session.Store,
 	cmd *cobra.Command,
 ) error {
+	if err := validateMCPListenerExposure(listenAddr, authTokenFile); err != nil {
+		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
+	}
 	scanRes := sc.Scan(ctx, upstreamURL)
 	if !scanRes.Allowed {
 		return cliutil.ExitCodeError(cliutil.ExitSecurity, fmt.Errorf("upstream %s denied by scanner (%s): %s", redact.URL(upstreamURL), scanRes.Scanner, scanRes.Reason))
@@ -431,6 +438,7 @@ func runMCPHTTPListener(
 		RequestTimeout:   timeout,
 		RequireAuthToken: authToken,
 		AllowedOrigins:   allowedOrigins,
+		AllowedHosts:     mcpListenerAllowedHosts(listenAddr, allowedHosts),
 		ConnRegistry:     eng.ConnRegistry(),
 	}, ins, sessStore)
 	if err != nil {
@@ -509,6 +517,64 @@ func runMCPUpstreamBridge(
 		DialContext:     dialFn,
 		RequestTimeout:  timeout,
 	}, opts)
+}
+
+func isLoopbackListenHost(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validateMCPListenerExposure(listenAddr, authTokenFile string) error {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(listenAddr))
+	if err != nil {
+		return fmt.Errorf("invalid MCP listen address %q: %w", listenAddr, err)
+	}
+	if isLoopbackListenHost(host) {
+		return nil
+	}
+	if strings.TrimSpace(authTokenFile) == "" {
+		return fmt.Errorf("MCP listener %q is not loopback and requires a bearer token file (--auth-token-file or --mcp-auth-token-file)", listenAddr)
+	}
+	return nil
+}
+
+func mcpListenerAllowedHosts(listenAddr string, extra []string) []string {
+	out := append([]string(nil), extra...)
+	host, _, err := net.SplitHostPort(strings.TrimSpace(listenAddr))
+	if err != nil {
+		return out
+	}
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h != "" && h != "0.0.0.0" && h != "::" {
+		out = append(out, h)
+	}
+	return out
+}
+
+func warnOptionalMCPControls(cmd *cobra.Command, cfg *config.Config) {
+	if cmd == nil || cfg == nil {
+		return
+	}
+	var disabled []string
+	if !cfg.MCPToolPolicy.Enabled {
+		disabled = append(disabled, "mcp_tool_policy")
+	}
+	if !cfg.MCPSessionBinding.Enabled {
+		disabled = append(disabled, "mcp_session_binding")
+	}
+	if !cfg.ToolChainDetection.Enabled {
+		disabled = append(disabled, "tool_chain_detection")
+	}
+	if len(disabled) > 0 {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "watchman mcp warning: optional MCP controls disabled: %s\n", strings.Join(disabled, ", "))
+	}
 }
 
 func parseHeaderFlags(raw []string) (http.Header, error) {

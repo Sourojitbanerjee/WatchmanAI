@@ -14,6 +14,7 @@ media metadata, and sessions.
 | `internal/evidence/remote` | `FuzzParseRecordsAndCompare` | Remote records and local/remote comparison |
 | `internal/config` | `FuzzConfigLoad` | YAML configuration parsing and validation |
 | `internal/enforce` | `FuzzAdminAPIDecoding` | Admin API request bodies |
+| `internal/approval` | `FuzzApprovalBindingDigest` | Approval binding/payload canonical digests |
 | `internal/destination` | `FuzzDestinationParsingAndDomain` | URL/host parsing and IDNA |
 | `internal/normalize` | `FuzzNormalizeForDLPAndMatching` | Normalization before DLP matching |
 | `internal/scanner` | `FuzzScanURLAndResponse` | URL and response scanning |
@@ -22,6 +23,7 @@ media metadata, and sessions.
 | `internal/scanner` | `FuzzKeccak256` | Local legacy Keccak-256 hashing (arbitrary lengths, no panic) |
 | `internal/httpstream` | `FuzzSSEReader` | Bounded SSE parsing |
 | `internal/mcp` | `FuzzInspectMCPAndA2A` | MCP/A2A message inspection |
+| `internal/mcp` | `FuzzMCPListenerInputValidation` | MCP HTTP listener Host/Origin/auth validation helpers |
 | `internal/wsutil` | `FuzzFragmentProcess` | WebSocket fragment reassembly |
 | `internal/seedprotect` | `FuzzDetectSeedPhrase` | Seed-phrase detection |
 | `internal/media` | `FuzzStripMetadata` | Media metadata stripping |

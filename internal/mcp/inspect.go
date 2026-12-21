@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -150,6 +151,39 @@ func (ins *Inspector) UpdateConfig(cfg *config.Config) error {
 	return nil
 }
 
+// EnsureTarget sets the inspector target once when it is still empty. It is
+// safe to call from a transport constructor before requests are served.
+func (ins *Inspector) EnsureTarget(target string) {
+	if ins == nil {
+		return
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return
+	}
+	ins.updateMu.Lock()
+	defer ins.updateMu.Unlock()
+	if ins.Target == "" {
+		ins.Target = target
+	}
+}
+
+// targetHost returns the hostname portion of Target for host-scoped scanner
+// exemptions and suppressions. Target may be a full upstream URL.
+func (ins *Inspector) targetHost() string {
+	if ins == nil {
+		return ""
+	}
+	t := strings.TrimSpace(ins.Target)
+	if t == "" {
+		return ""
+	}
+	if u, err := url.Parse(t); err == nil && u.Host != "" {
+		return u.Hostname()
+	}
+	return t
+}
+
 // EnablePersistentBaseline switches tool drift tracking to a persistent file
 // baseline under mcp_tool_policy.quarantine_dir keyed by server target.
 func (ins *Inspector) EnablePersistentBaseline(target string) error {
@@ -169,9 +203,7 @@ func (ins *Inspector) EnablePersistentBaseline(target string) error {
 		return err
 	}
 	ins.ToolBaseline = b
-	if ins.Target == "" {
-		ins.Target = target
-	}
+	ins.EnsureTarget(target)
 	return nil
 }
 
@@ -555,7 +587,7 @@ func (ins *Inspector) inspectSingleResponse(ctx context.Context, sess *session.S
 			Baseline:         ins.ToolBaseline,
 			ExtraPoison:      ins.ExtraPoison,
 			Suppress:         cfg.Suppress,
-			Target:           ins.Target,
+			Target:           ins.targetHost(),
 		}
 		tres := tools.ScanToolsListResponse(ctx, rawEnv, ins.Scanner, toolCfg)
 		if tres.IsToolsList {
@@ -698,15 +730,16 @@ func (ins *Inspector) scanGenericJSONFields(ctx context.Context, raw json.RawMes
 			if inbound {
 				dlpOpts = append(dlpOpts, scanner.WithInbound())
 			}
-			if ins.Target != "" {
-				dlpOpts = append(dlpOpts, scanner.WithHost(ins.Target))
+			host := ins.targetHost()
+			if host != "" {
+				dlpOpts = append(dlpOpts, scanner.WithHost(host))
 			}
 			dlpRes := ins.Scanner.ScanTextForDLP(ctx, allText, dlpOpts...)
 			if !dlpRes.Clean || dlpRes.InspectionIncomplete {
 				stages = append(stages, decision.FromTextDLP(dlpRes, layer, "mcp:"+layer, transport, action))
 			}
 
-			respRes := ins.Scanner.ScanResponseWithSuppress(ctx, allText, ins.Target, cfg.Suppress)
+			respRes := ins.Scanner.ScanResponseWithSuppress(ctx, allText, host, cfg.Suppress)
 			if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
 				dResp := decision.FromResponseScan(respRes, action, "mcp:"+layer, transport)
 				stages = append(stages, dResp)
@@ -762,7 +795,7 @@ func (ins *Inspector) stripTextBlocks(ctx context.Context, rawResult json.RawMes
 		if tr.Content[i].Text == "" {
 			continue
 		}
-		res := ins.Scanner.ScanResponseWithSuppress(ctx, tr.Content[i].Text, ins.Target, ins.effectiveConfig().Suppress)
+		res := ins.Scanner.ScanResponseWithSuppress(ctx, tr.Content[i].Text, ins.targetHost(), ins.effectiveConfig().Suppress)
 		if res.TransformedContent != "" && res.TransformedContent != tr.Content[i].Text {
 			tr.Content[i].Text = res.TransformedContent
 			changed = true

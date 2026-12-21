@@ -41,6 +41,8 @@ jobs:
         run: make fmt-check
       - name: Go vet
         run: make vet
+      - name: Reproducible builds
+        run: make verify-repro
       - name: Install Staticcheck
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
@@ -88,6 +90,7 @@ jobs:
             "./internal/evidence/remote FuzzParseRecordsAndCompare"
             "./internal/config FuzzConfigLoad"
             "./internal/enforce FuzzAdminAPIDecoding"
+            "./internal/approval FuzzApprovalBindingDigest"
             "./internal/destination FuzzDestinationParsingAndDomain"
             "./internal/normalize FuzzNormalizeForDLPAndMatching"
             "./internal/scanner FuzzScanURLAndResponse"
@@ -96,6 +99,7 @@ jobs:
             "./internal/scanner FuzzKeccak256"
             "./internal/httpstream FuzzSSEReader"
             "./internal/mcp FuzzInspectMCPAndA2A"
+            "./internal/mcp FuzzMCPListenerInputValidation"
             "./internal/wsutil FuzzFragmentProcess"
             "./internal/seedprotect FuzzDetectSeedPhrase"
             "./internal/media FuzzStripMetadata"

@@ -170,6 +170,7 @@ jobs:
           set -euo pipefail
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
+            --metadata-file "dist/watchman_${VERSION}_container-metadata.json" \
             --build-arg VERSION="$VERSION" \
             --build-arg GIT_COMMIT="$RELEASE_COMMIT" \
             --build-arg BUILD_DATE="$(git show -s --format=%cI "$RELEASE_COMMIT")" \
@@ -184,13 +185,17 @@ jobs:
       - name: Container digests
         run: |
           set -euo pipefail
-          ( cd dist && sha256sum "watchman_${VERSION}_container_multiarch.oci.tar" > "watchman_${VERSION}_container-digests.txt" )
+          ( cd dist && sha256sum \
+            "watchman_${VERSION}_container_multiarch.oci.tar" \
+            "watchman_${VERSION}_container.cdx.json" \
+            "watchman_${VERSION}_container-metadata.json" > "watchman_${VERSION}_container-digests.txt" )
       - name: Container provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # actions/attest-build-provenance v4.2.2
         with:
           subject-path: |
             dist/watchman_*_container_multiarch.oci.tar
             dist/watchman_*_container.cdx.json
+            dist/watchman_*_container-metadata.json
             dist/watchman_*_container-digests.txt
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # sigstore/cosign-installer v4.1.4

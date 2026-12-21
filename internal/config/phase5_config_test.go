@@ -18,7 +18,7 @@ func TestPhase5EvidenceConfigDefaultsValidationAndConflictRejection(t *testing.T
 	eff := def.EffectiveEvidence()
 	if !eff.Enabled || eff.RecordingPolicy != config.EvidenceRecordingAll ||
 		eff.RetentionDays != 30 || eff.MaxStorageBytes != 100*1024*1024 ||
-		eff.FsyncPolicy != config.EvidenceFsyncEveryEntry || eff.FailPolicy != config.EvidenceFailWarn {
+		eff.FsyncPolicy != config.EvidenceFsyncEveryEntry || eff.FailPolicy != config.EvidenceFailClosed {
 		t.Fatalf("unexpected default EffectiveEvidence: %+v", eff)
 	}
 

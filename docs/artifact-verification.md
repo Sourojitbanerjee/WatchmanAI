@@ -6,13 +6,17 @@ an artifact whose verification fails.
 ## 1. Download
 
 Download the archive for your platform, the checksum file, the checksum
-signature bundle, and the SBOM from the release page.
+signature bundle, the SBOM, build metadata, dependency inventory, and release
+manifest from the release page.
 
 ```text
 watchman_1.2.3_linux_amd64.tar.gz
 watchman_1.2.3_linux_amd64.cdx.json
 watchman_1.2.3_checksums.txt
 watchman_1.2.3_checksums.txt.bundle
+watchman_1.2.3_build-info.txt
+watchman_1.2.3_dependencies.txt
+watchman_1.2.3_release-manifest.json
 ```
 
 ## 2. Check integrity (all platforms)
@@ -24,7 +28,13 @@ shasum -a 256 -c watchman_1.2.3_checksums.txt
 ```
 
 A checksum proves the file matches the list. It does **not** prove who made the
-list.
+list. The checksum list covers the platform archives, per-target SBOMs, release
+manifest, dependency inventory, and build-info file.
+
+The release manifest records the version, full source commit, build date, Go
+toolchain, dirty-tree flag, and the SHA-256 of each archive, SBOM, and
+dependency inventory. Compare those values with the downloaded files. A real
+release must have `"dirty_tree": false`.
 
 ## 3. Verify signatures and provenance (strict)
 
@@ -42,10 +52,17 @@ Install `cosign` (v2.2 or newer) and the GitHub CLI (`gh`), then run:
 Strict mode fails closed when any of these is missing or invalid:
 
 - checksum file or a listed artifact;
+- build-info fields, release manifest fields, or dependency inventory hash;
 - cosign bundle, or a signature that does not match the expected identity and
   issuer;
 - GitHub attestation for any archive or SBOM;
 - SBOM structure, version, or source revision.
+
+Without `--strict`, the script checks checksums, build-info, release manifest,
+dependency inventory, and SBOM structure. It does not verify signatures or
+provenance. Local release-candidate validation in this repository ran without
+`--strict` because `cosign` and `gh` were not installed; do not treat that as
+signature or provenance verification.
 
 Without `--strict`, only checksums and SBOM structure are checked and the tool
 says so.
@@ -74,16 +91,21 @@ gh attestation verify watchman_1.2.3_linux_amd64.tar.gz \
 Confirm the reported source commit and workflow match the release notes and
 `watchman_1.2.3_build-info.txt`.
 
-## 6. Inspect the SBOM
+## 6. Inspect the manifest, dependency inventory, and SBOM
 
 ```bash
+python3 -m json.tool watchman_1.2.3_release-manifest.json | less
+cat watchman_1.2.3_dependencies.txt
 python3 -m json.tool watchman_1.2.3_linux_amd64.cdx.json | less
 # or with jq:
 jq '.metadata.component, (.components | length)' watchman_1.2.3_linux_amd64.cdx.json
 ```
 
-Confirm the version, `watchman:source_revision`, and the dependency list. SBOM
-contents show dependencies; they do not certify them as safe.
+Confirm the version, `source_revision`, `go_toolchain`, and per-artifact hashes
+in the manifest. Confirm the dependency inventory is non-empty and matches the
+SBOM dependency set where expected. Per-target SBOMs list dependencies and
+detected licenses; the inventory lists the Go module graph with versions and
+module sums. These show dependencies; they do not certify them as safe.
 
 ## 7. Install and smoke test
 
@@ -96,11 +118,14 @@ tar -xzf watchman_1.2.3_linux_amd64.tar.gz
 
 ## 8. Container images
 
-This stage exports a multi-architecture OCI archive instead of pushing to a
-registry:
+The release workflow exports a multi-architecture OCI archive instead of
+pushing to a registry. It creates the OCI archive, container SBOM, Buildx
+container metadata JSON, and a digest file covering those files:
 
 ```bash
-sha256sum watchman_1.2.3_container_multiarch.oci.tar
+sha256sum -c watchman_1.2.3_container-digests.txt
+# Container metadata contains the image/config digests reported by Buildx:
+cat watchman_1.2.3_container-metadata.json
 gh attestation verify watchman_1.2.3_container_multiarch.oci.tar \
   --repo Sourojitbanerjee/WatchmanAI
 cosign verify-blob \
@@ -111,8 +136,11 @@ cosign verify-blob \
   watchman_1.2.3_container-digests.txt
 ```
 
-Load the archive with `docker load` only after verification. When registry
-publication is added, pull by digest and verify the digest signature:
+Container metadata generation and verification were not run locally because no
+Docker daemon or `cosign`/`gh` tools were available. Do not treat this section
+as a locally verified result. Load the archive with `docker load` only after
+verification. When registry publication is added, pull by digest and verify the
+digest signature:
 
 ```bash
 cosign verify \
@@ -133,6 +161,7 @@ cosign verify \
 | cosign identity mismatch | Signed by a different workflow | Do not use; report it |
 | Attestation not found | No provenance for this file | Treat as untrusted |
 | SBOM revision mismatch | Wrong release bundle | Check the download |
+| Manifest or dependency hash mismatch | Metadata does not match the files | Do not use; verify the download |
 | Missing `gh`/`cosign` in strict mode | Cannot verify | Verification fails; install the tools |
 
 ## Trust limits

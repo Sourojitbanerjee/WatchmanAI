@@ -6,6 +6,8 @@ package mcp
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +52,7 @@ type HTTPOptions struct {
 	MaxBodyBytes     int64
 	RequestTimeout   time.Duration
 	AllowedOrigins   []string
+	AllowedHosts     []string
 	RequireAuthToken string
 	ConnRegistry     *killswitch.ConnRegistry
 }
@@ -66,6 +69,7 @@ func RunHTTPBridge(
 	if proxyOpts.Inspector == nil {
 		return errors.New("mcp: Inspector is required")
 	}
+	proxyOpts.Inspector.EnsureTarget(httpOpts.UpstreamURL)
 	if logW == nil {
 		logW = io.Discard
 	}
@@ -241,7 +245,7 @@ func inspectBridgeSSECrossEvent(ctx context.Context, ins *Inspector, sess *sessi
 	if action == config.ActionStrip {
 		action = config.ActionBlock
 	}
-	host := ins.Target
+	host := ins.targetHost()
 	var stages []decision.Decision
 	respRes := ins.Scanner.ScanResponseWithSuppress(ctx, combined, host, cfg.Suppress)
 	if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
@@ -274,6 +278,7 @@ type HTTPHandler struct {
 	timeout      time.Duration
 	authToken    string
 	origins      map[string]struct{}
+	allowedHosts map[string]struct{}
 	conns        *killswitch.ConnRegistry
 
 	upstreamMu      sync.RWMutex
@@ -321,6 +326,14 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 		}
 	}
 
+	allowedHosts := map[string]struct{}{"localhost": {}}
+	for _, host := range httpOpts.AllowedHosts {
+		if norm := normalizeAllowedHost(host); norm != "" {
+			allowedHosts[norm] = struct{}{}
+		}
+	}
+	inspector.EnsureTarget(httpOpts.UpstreamURL)
+
 	return &HTTPHandler{
 		upstreamURL:     u,
 		upstreamRaw:     httpOpts.UpstreamURL,
@@ -332,9 +345,61 @@ func NewHTTPHandler(httpOpts HTTPOptions, inspector *Inspector, sessStore *sessi
 		timeout:         timeout,
 		authToken:       httpOpts.RequireAuthToken,
 		origins:         originSet,
+		allowedHosts:    allowedHosts,
 		conns:           httpOpts.ConnRegistry,
 		upstreamSessMap: make(map[string]string),
 	}, nil
+}
+
+func normalizeAllowedHost(hostport string) string {
+	h := strings.TrimSpace(hostport)
+	if h == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	return strings.ToLower(strings.TrimSuffix(h, "."))
+}
+
+// hostAllowed reports whether a request Host is safe for this listener.
+// IP literals and localhost are allowed; other hostnames must be explicitly listed.
+func (h *HTTPHandler) hostAllowed(hostport string) bool {
+	host := normalizeAllowedHost(hostport)
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || net.ParseIP(host) != nil {
+		return true
+	}
+	if h == nil || h.allowedHosts == nil {
+		return false
+	}
+	_, ok := h.allowedHosts[host]
+	return ok
+}
+
+func sameOriginHost(origin, requestHost string) bool {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSuffix(u.Host, "."), strings.TrimSuffix(strings.TrimSpace(requestHost), "."))
+}
+
+func extractBearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
+func constantTimeTokenEqual(got, want string) bool {
+	gotDigest := sha256.Sum256([]byte(got))
+	wantDigest := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(gotDigest[:], wantDigest[:]) == 1
 }
 
 // ServeHTTP handles incoming MCP HTTP requests safely without logging raw credentials.
@@ -344,18 +409,25 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http_protocol").WithRequestID(reqID), http.StatusBadRequest, "malformed or ambiguous MCP HTTP request rejected by Watchman")
 		return
 	}
-	if len(h.origins) > 0 {
-		origin := strings.ToLower(strings.TrimSpace(r.Header.Get("Origin")))
-		if origin != "" {
-			if _, ok := h.origins[origin]; !ok {
-				blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http").WithRequestID(reqID), http.StatusForbidden, "origin not allowed")
-				return
-			}
+	if !h.hostAllowed(r.Host) {
+		blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http").WithRequestID(reqID), http.StatusForbidden, "request Host header is not allowed")
+		return
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		allowed := false
+		if len(h.origins) > 0 {
+			_, allowed = h.origins[strings.ToLower(origin)]
+		} else {
+			allowed = sameOriginHost(origin, r.Host)
+		}
+		if !allowed {
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.BadRequest, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http").WithRequestID(reqID), http.StatusForbidden, "origin not allowed")
+			return
 		}
 	}
 	if h.authToken != "" {
-		got := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		if got != h.authToken {
+		got := extractBearerToken(r.Header.Get("Authorization"))
+		if !constantTimeTokenEqual(got, h.authToken) {
 			blockreason.WriteJSONError(w, blockreason.New(blockreason.MCPSessionBinding, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("mcp_http").WithRequestID(reqID), http.StatusUnauthorized, "missing or invalid MCP listener authorization")
 			return
 		}
@@ -721,12 +793,13 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		}
 		if h.inspector != nil && h.inspector.Scanner != nil {
 			combined := string(rolling.Add(sseInspectionText(evData)))
-			host := ""
-			if h.inspector.Target != "" {
-				host = h.inspector.Target
+			host := h.inspector.targetHost()
+			var suppress []config.SuppressEntry
+			if cfg := h.inspector.effectiveConfig(); cfg != nil {
+				suppress = cfg.Suppress
 			}
 			var stages []decision.Decision
-			respRes := h.inspector.Scanner.ScanResponseWithSuppress(sseCtx, combined, host, nil)
+			respRes := h.inspector.Scanner.ScanResponseWithSuppress(sseCtx, combined, host, suppress)
 			if !respRes.Clean || respRes.InspectionIncomplete || len(respRes.WarnedMatches) > 0 {
 				stages = append(stages, decision.FromResponseScan(respRes, streamAction, "mcp:"+h.upstreamRaw, "mcp_http_sse"))
 			}

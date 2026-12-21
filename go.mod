@@ -2,6 +2,8 @@ module github.com/Sourojitbanerjee/WatchmanAI
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/gobwas/ws v1.5.0
 	github.com/spf13/cobra v1.10.2

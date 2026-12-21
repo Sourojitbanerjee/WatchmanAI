@@ -20,6 +20,18 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+require_cmd() {
+	if ! command -v "$1" >/dev/null 2>&1; then
+		echo "release-build: required command '$1' not found" >&2
+		exit 2
+	fi
+}
+require_cmd python3
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+	echo "release-build: required command 'sha256sum' or 'shasum' not found" >&2
+	exit 2
+fi
+
 VERSION="${VERSION:-}"
 if [[ -z "$VERSION" ]]; then
 	echo "release-build: VERSION is required (for example VERSION=1.2.3)" >&2
@@ -43,8 +55,8 @@ if [[ -n "$(git status --porcelain 2>/dev/null || true)" ]]; then
 fi
 
 COMMIT="${RELEASE_COMMIT:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
-if [[ ! "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then
-	echo "release-build: RELEASE_COMMIT '$COMMIT' is not a git revision" >&2
+if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+	echo "release-build: RELEASE_COMMIT '$COMMIT' must be a full 40-character lowercase git commit" >&2
 	exit 2
 fi
 
@@ -183,6 +195,19 @@ PY
 	rm -rf "$DIST_DIR/$name"
 done
 
+dependencies="watchman_${VERSION}_dependencies.txt"
+{
+	echo "# Watchman dependency inventory"
+	echo "version: ${VERSION}"
+	echo "source_revision: ${COMMIT}"
+	echo "go_toolchain: go${expected_go}"
+	echo "format: module_path version replacement module_sum"
+	echo
+	LC_ALL=C go list -m -f '{{if not .Main}}{{.Path}} {{.Version}} {{if .Replace}}{{.Replace.Path}}@{{.Replace.Version}}{{else}}-{{end}} {{.Sum}}{{end}}' all \
+		| sed '/^[[:space:]]*$/d' | LC_ALL=C sort
+} >"$DIST_DIR/$dependencies"
+
+dirty_state="$([[ -n "$(git status --porcelain 2>/dev/null || true)" ]] && echo yes || echo no)"
 {
 	echo "version: ${VERSION}"
 	echo "source_revision: ${COMMIT}"
@@ -191,8 +216,65 @@ done
 	echo "go_toolchain: go${expected_go}"
 	echo "build_flags: -trimpath -buildvcs=false -ldflags=\"${ldflags}\""
 	echo "sbom: $([[ "$SBOM" == "1" ]] && echo 'cyclonedx-1.6-json' || echo 'omitted')"
-	echo "dirty_tree: $([[ -n "$(git status --porcelain 2>/dev/null || true)" ]] && echo yes || echo no)"
+	echo "dirty_tree: ${dirty_state}"
 } >"$DIST_DIR/watchman_${VERSION}_build-info.txt"
+
+python3 - "$DIST_DIR" "$VERSION" "$COMMIT" "$build_date" "$epoch" "go${expected_go}" "$SBOM" "$dirty_state" <<'PY'
+import hashlib, json, os, sys
+
+(dist_dir, version, commit, build_date, epoch, toolchain, sbom_enabled, dirty) = sys.argv[1:9]
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+targets = [
+    ("darwin", "arm64"),
+    ("darwin", "amd64"),
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("windows", "amd64"),
+]
+artifacts = []
+for goos, goarch in targets:
+    base = f"watchman_{version}_{goos}_{goarch}"
+    archive = base + (".zip" if goos == "windows" else ".tar.gz")
+    sbom_name = base + ".cdx.json"
+    entry = {
+        "os": goos,
+        "arch": goarch,
+        "archive": archive,
+        "archive_sha256": sha256(os.path.join(dist_dir, archive)),
+        "sbom": sbom_name if sbom_enabled == "1" else None,
+    }
+    if sbom_enabled == "1":
+        entry["sbom_sha256"] = sha256(os.path.join(dist_dir, sbom_name))
+    artifacts.append(entry)
+
+deps_file = f"watchman_{version}_dependencies.txt"
+manifest = {
+    "schema_version": 1,
+    "project": "WatchmanAI",
+    "version": version,
+    "source_revision": commit,
+    "build_date_utc": build_date,
+    "source_date_epoch": int(epoch),
+    "go_toolchain": toolchain,
+    "dirty_tree": dirty == "yes",
+    "build_info_file": f"watchman_{version}_build-info.txt",
+    "dependencies_file": deps_file,
+    "dependencies_sha256": sha256(os.path.join(dist_dir, deps_file)),
+    "checksums_file": f"watchman_{version}_checksums.txt",
+    "artifacts": artifacts,
+}
+path = os.path.join(dist_dir, f"watchman_{version}_release-manifest.json")
+with open(path, "w") as fh:
+    json.dump(manifest, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+PY
 
 (
 	cd "$DIST_DIR"

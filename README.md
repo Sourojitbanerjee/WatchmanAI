@@ -358,6 +358,8 @@ The example balanced configuration listens on `127.0.0.1:8888`.
 
 Configure supported agent integrations to route their traffic through Watchman. Starting the proxy alone does not automatically intercept every process or network request on the host.
 
+For a local MCP demonstration that shows ALLOW, WARN, BLOCK, signed evidence, and offline verification, see the [MCP demonstration](examples/demo/README.md).
+
 ---
 
 ## CLI Reference
@@ -575,7 +577,7 @@ Understanding its limitations is essential to deploying it correctly.
 
 For host-level egress enforcement, pair Watchman with appropriate operating-system firewall rules, container isolation or Kubernetes NetworkPolicies.
 
-For the complete limitations register, see [Known Limitations](docs/known-limitations.md).
+For the complete limitations register, see [Known Limitations](docs/known-limitations.md). For target status and release metadata rules, see [Platform Support](docs/platform-support.md) and [Versioning](docs/versioning.md).
 
 For the detailed security assessment, see:
 

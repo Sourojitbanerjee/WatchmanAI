@@ -406,6 +406,8 @@ func applySecurityDefaults(data []byte, cfg *Config) {
 	setDefaultTrueIfAbsent(&cfg.RequestBodyScanning.ScanHeaders, "request_body_scanning", "scan_headers")
 	setDefaultTrueIfAbsent(&cfg.RequestBodyScanning.ContentEntropyEnabled, "request_body_scanning", "content_entropy_enabled")
 	setDefaultTrueIfAbsent(&cfg.ResponseScanning.Enabled, "response_scanning", "enabled")
+	setDefaultTrueIfAbsent(&cfg.MCPInputScanning.Enabled, "mcp_input_scanning", "enabled")
+	setDefaultTrueIfAbsent(&cfg.MCPToolScanning.Enabled, "mcp_tool_scanning", "enabled")
 	setDefaultTrueIfAbsent(&cfg.Rules.TrustEmbeddedKeys, "rules", "trust_embedded_keys")
 	setDefaultTrueIfAbsent(&cfg.Rules.AllowUnversionedBundleLoad, "rules", "allow_unversioned_bundle_load")
 	setDefaultTrueIfAbsent(&cfg.AdaptiveEnforcement.CooperativeToolDownweight, "adaptive_enforcement", "cooperative_tool_downweight")

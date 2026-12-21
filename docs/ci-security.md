@@ -63,10 +63,11 @@ table, and run the workflows.
 ## Toolchain
 
 CI uses Go `1.26.12`, the same patch as the Docker builder. The value lives in
-the workflow `env.GO_VERSION` and is checked against `Dockerfile` and `go.mod`
-by `scripts/check-toolchain-consistency.sh` on every run. `go.mod` requires
-`go 1.26.0` because the current `golang.org/x/net` release declares it; this is
-a patch-level directive, not a language change.
+the workflow `env.GO_VERSION`, `go.mod` `toolchain go1.26.12`, `Makefile`
+`GO_TOOLCHAIN`, and `Dockerfile` `GO_IMAGE`; `scripts/check-toolchain-consistency.sh`
+checks them on every run. `go.mod` keeps `go 1.26.0` as the minimum language
+version because the current `golang.org/x/net` release declares it; the exact
+patch is pinned by the `toolchain` directive and build scripts.
 
 ## Untrusted pull requests
 

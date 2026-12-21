@@ -30,6 +30,7 @@ jobs:
           - { pkg: ./internal/evidence/remote, target: FuzzParseRecordsAndCompare }
           - { pkg: ./internal/config, target: FuzzConfigLoad }
           - { pkg: ./internal/enforce, target: FuzzAdminAPIDecoding }
+          - { pkg: ./internal/approval, target: FuzzApprovalBindingDigest }
           - { pkg: ./internal/destination, target: FuzzDestinationParsingAndDomain }
           - { pkg: ./internal/normalize, target: FuzzNormalizeForDLPAndMatching }
           - { pkg: ./internal/scanner, target: FuzzScanURLAndResponse }
@@ -38,10 +39,16 @@ jobs:
           - { pkg: ./internal/scanner, target: FuzzKeccak256 }
           - { pkg: ./internal/httpstream, target: FuzzSSEReader }
           - { pkg: ./internal/mcp, target: FuzzInspectMCPAndA2A }
+          - { pkg: ./internal/mcp, target: FuzzMCPListenerInputValidation }
           - { pkg: ./internal/wsutil, target: FuzzFragmentProcess }
           - { pkg: ./internal/seedprotect, target: FuzzDetectSeedPhrase }
           - { pkg: ./internal/media, target: FuzzStripMetadata }
           - { pkg: ./internal/session, target: FuzzSessionStore }
+          - { pkg: ./internal/network, target: FuzzHostnameValidation }
+          - { pkg: ./internal/network, target: FuzzIPClassification }
+          - { pkg: ./internal/network, target: FuzzDNSAnswerProcessing }
+          - { pkg: ./internal/network, target: FuzzPolicyEvaluation }
+          - { pkg: ./internal/proxy, target: FuzzRedirectDestinationValidation }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:

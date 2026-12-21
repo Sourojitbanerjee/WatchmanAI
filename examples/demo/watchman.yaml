@@ -1,0 +1,64 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+#
+# Demonstration policy for examples/demo/agent.py and examples/local-mcp/server.py.
+# The inputs are benign fixtures. The API key in agent.py is synthetic.
+
+version: 1
+mode: balanced
+enforce: true
+
+fetch_proxy:
+  listen: 127.0.0.1:8888
+
+# The local fixture runs on 127.0.0.1. Allow loopback only for this demo.
+# Do not copy this SSRF setting to a production policy.
+ssrf:
+  allow_private_ips: true
+  ip_allowlist:
+    - "127.0.0.0/8"
+
+mcp_input_scanning:
+  enabled: true
+  action: block
+  on_parse_error: block
+
+mcp_tool_scanning:
+  enabled: true
+  action: warn
+  detect_drift: true
+
+mcp_tool_policy:
+  enabled: true
+  default_action: allow
+  rules:
+    - tool: "^dangerous_tool$"
+      action: block
+      reason: "the demo policy blocks dangerous_tool"
+    - tool: "^suspicious_tool$"
+      action: warn
+      reason: "the demo policy warns on suspicious_tool"
+
+response_scanning:
+  enabled: true
+  action: block
+
+dlp:
+  enabled: true
+  scan_env: false
+  include_defaults: true
+
+evidence:
+  enabled: true
+  storage_path: ./evidence
+  signing_key_path: ./receipt.key.json
+  recording_policy: all
+  fsync_policy: every_entry
+  fail_policy: fail_closed
+
+logging:
+  format: json
+  output: stdout
+  level: info
+  include_allowed: true
+  include_blocked: true

@@ -336,6 +336,24 @@ func TestPhase5RecordingPoliciesAndFailPolicy(t *testing.T) {
 		}
 	})
 
+	t.Run("default_fail_policy_blocks_evidence_failure", func(t *testing.T) {
+		t.Parallel()
+		eng, _, _, _, _ := setupPhase5TestEngine(t, func(c *config.Config) {
+			// Empty uses EffectiveEvidence() default, which must be fail_closed.
+			c.Evidence.FailPolicy = ""
+		})
+		_ = eng.Recorder.Close()
+		err := eng.RecordDecision(context.Background(), decision.EvidenceInput{
+			EventType: "mcp_request",
+			Operation: "tools/call:read_file",
+			Target:    "read_file",
+			Decision:  decision.Allow("mcp_stdio", "mcp"),
+		})
+		if err == nil || !strings.Contains(err.Error(), string(blockreason.EvidenceFailure)) {
+			t.Fatalf("expected evidence_failure error under default fail policy, got %v", err)
+		}
+	})
+
 	t.Run("fail_closed_vs_warn_on_storage_failure", func(t *testing.T) {
 		t.Parallel()
 

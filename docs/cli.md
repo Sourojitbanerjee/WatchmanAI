@@ -133,6 +133,13 @@ watchman run --mcp-listen 127.0.0.1:8889 --mcp-upstream http://127.0.0.1:3000/mc
   --mcp-auth-token-file /path/to/token
 ```
 
+Non-loopback MCP listeners require a bearer token file (`--mcp-auth-token-file` /
+`--auth-token-file`). The listener accepts `Host: localhost`, IP literals, and
+explicit host names passed with `--mcp-allowed-hosts` / `--allowed-hosts`.
+Unconfigured cross-origin browser requests are rejected. Non-loopback fetch or
+forward listeners emit validation warnings; protect them with firewall rules or
+Kubernetes NetworkPolicy.
+
 ### `watchman mcp scan`
 
 Scans newline-delimited MCP JSON-RPC responses read from `stdin` for prompt injection, inbound DLP secrets, tool poisoning, and drift:

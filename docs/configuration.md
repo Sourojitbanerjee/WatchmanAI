@@ -34,7 +34,7 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`fetch_proxy.monitoring`**: `max_data_per_minute`, `max_requests_per_minute`, `entropy_threshold`, `subdomain_entropy_threshold`, `query_entropy_exclusions`, `path_entropy_exclusions`, `blocklist`.
 - **`dlp`**: `min_env_secret_length` (default `16`), `secrets_file`, `card_bare_action`, `github_enterprise_hosts`, `gitlab_hosts`, and custom `patterns` with `keywords`, `keyword_window`, `validator` (`luhn`, `mod97`, `aba`, `wif`, `dea`, `npi`, `bech32`, `base58check`, `eip55`, `solana`), and local-only `exempt_domains`.
 - **`canary_tokens`**: Synthetic tripwire decoys (`tokens[].name`, `value`, `env_var`); token secret values are excluded (`json:"-"`) from status/diagnostic exports.
-- **`response_scanning`**: Prompt-injection regexes, `include_defaults`, `max_scan_bytes`, `action` (`block`, `warn`, `strip`), and local `exempt_domains`.
+- **`response_scanning`**: Prompt-injection regexes, `include_defaults`, `max_scan_bytes`, `action` (`block`, `warn`, `strip`), and local `exempt_domains` (exempts only configurable non-core response patterns; immutable core prompt-injection rules still run).
 - **`rules`**: `rules_dir`, `min_confidence`, `include_experimental`, `allow_degraded`, `trust_embedded_keys`, `allow_unversioned_bundle_load`, `disabled`, and `trusted_keys` (64-char lowercase hex Ed25519 keys with optional `tier` binding).
 
 ## Phase 3 Mediation & Proxy Configuration
@@ -42,7 +42,7 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 - **`forward_proxy`**: `enabled`, `listen`, `max_tunnel_seconds`, `idle_timeout_seconds`, `sni_verification` (default `true`), `sni_require_tls`, `connect_ports` (allowlisted TCP ports for `CONNECT`).
 - **`tls_interception`**: Optional local-CA MITM inspection (`enabled`, `ca_cert_path`, `ca_key_path`, `passthrough_domains`, `cert_ttl`, `cert_cache_size`, `max_response_bytes`).
 - **`websocket_proxy`**: `enabled`, `max_message_bytes`, `max_concurrent_connections`, `scan_text_frames` (default `true`), `allow_binary_frames`, `forward_cookies`, `strip_compression` (default `true`), `origin_policy` (`rewrite` or `forward`).
-- **`mcp_input_scanning` / `mcp_tool_scanning` / `mcp_tool_policy` / `mcp_session_binding` / `tool_chain_detection`**: Argument/response scanning, tool poisoning + rug-pull drift detection (`detect_drift`, `new_tool_admission`), deterministic tool/arg/shell-normalized policy rules, isolated per-session tool inventory binding, and multi-step attack chain detection.
+- **`mcp_input_scanning` / `mcp_tool_scanning` / `mcp_tool_policy` / `mcp_session_binding` / `tool_chain_detection`**: Argument/response scanning, tool poisoning + rug-pull drift detection (`detect_drift`, `new_tool_admission`), deterministic tool/arg/shell-normalized policy rules, isolated per-session tool inventory binding, and multi-step attack chain detection. `mcp_input_scanning.enabled` and `mcp_tool_scanning.enabled` default to `true` when omitted; `mcp_tool_policy`, `mcp_session_binding` and `tool_chain_detection` stay opt-in and the MCP runtime warns when they are disabled.
 - **`a2a_scanning` / `browser_shield` / `media_policy` / `request_policy`**: A2A Agent Card & message scanning, HTML/SVG hidden-trap stripping, JPEG/PNG metadata stripping + audio/video gating, and declarative HTTP route/GraphQL/discriminator policies.
 
 ## Phase 4 Enforcement, Containment, Approval & Supervision Fields
@@ -55,7 +55,7 @@ Note that `mode: audit` does **not** disable blocking automatically if `enforce`
 
 ## Phase 5 Evidence & Flight Recorder Fields
 
-- **`evidence`**: Canonical Phase 5 configuration (`enabled` defaulting `true` with no silent auto-directory creation when `storage_path` is empty, `storage_path`, `signing_key_path`, `public_key_path`, `trusted_public_keys`, `recording_policy`: `all` | `blocks_only` | `security_events` | `none`, `retention_days` default `30`, `maximum_storage_bytes` default `100 MiB`, `fsync_policy`: `every_entry` | `checkpoint` | `none`, `export_directory`, `verification_required`, and `fail_policy`: `warn` | `fail_closed`).
+- **`evidence`**: Canonical Phase 5 configuration (`enabled` defaulting `true` with no silent auto-directory creation when `storage_path` is empty, `storage_path`, `signing_key_path`, `public_key_path`, `trusted_public_keys`, `recording_policy`: `all` | `blocks_only` | `security_events` | `none`, `retention_days` default `30`, `maximum_storage_bytes` default `100 MiB`, `fsync_policy`: `every_entry` | `checkpoint` | `none`, `export_directory`, `verification_required`, and `fail_policy`: `warn` | `fail_closed`, default `fail_closed`).
 - **`flight_recorder`**: Retained for backward compatibility (`enabled`, `dir`, `signing_key_path`, `require_receipts`, `checkpoint_interval` default `1000`, `redact` default `true`, `sign_checkpoints` default `true`, `max_entries_per_file` default `10000`). `Config.EffectiveEvidence()` reconciles `evidence` and `flight_recorder` cleanly and rejects conflicting definitions across both blocks at validation time.
 
 ## Phase 6 Remote Evidence Delivery Fields

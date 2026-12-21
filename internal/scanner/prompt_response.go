@@ -107,9 +107,7 @@ func (s *Scanner) scanResponseInternal(ctx context.Context, content, host string
 		return ResponseScanResult{Clean: true}
 	}
 	normHost := destination.NormalizeHost(host)
-	if normHost != "" && destination.MatchesDomainList(normHost, s.responseExemptDomains) {
-		return ResponseScanResult{Clean: true}
-	}
+	responseHostExempt := normHost != "" && destination.MatchesDomainList(normHost, s.responseExemptDomains)
 	if s.responseMaxScanBytes > 0 && int64(len(content)) > s.responseMaxScanBytes {
 		return ResponseScanResult{
 			Clean:                false,
@@ -231,7 +229,7 @@ func (s *Scanner) scanResponseInternal(ctx context.Context, content, host string
 	// Immutable core injection patterns ALWAYS evaluate regardless of response_scanning.enabled,
 	// with block enforcement unless the caller explicitly strips/handles it.
 	runPatternSet(s.core.responsePatterns, true)
-	if s.responseEnabled {
+	if s.responseEnabled && !responseHostExempt {
 		runPatternSet(s.responsePatterns, false)
 	}
 

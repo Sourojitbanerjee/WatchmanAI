@@ -8,7 +8,7 @@ Container images are not claimed to be reproducible; see the end of this page.
 
 | Input | Source | Why it matters |
 |-------|--------|----------------|
-| Go toolchain | `Dockerfile` `GO_IMAGE` (`1.26.12`), enforced by `scripts/release-build.sh` and `make check-toolchain` | Different toolchains emit different code |
+| Go toolchain | `go.mod` `toolchain`, `Makefile` `GO_TOOLCHAIN`, `Dockerfile` `GO_IMAGE` (`1.26.12`), enforced by `scripts/release-build.sh`, `scripts/check-reproducibility.sh`, and `make check-toolchain` | Different toolchains emit different code |
 | Module content | `go.mod`, `go.sum` | `go.sum` pins module hashes |
 | Compiler flags | `-trimpath -buildvcs=false -ldflags "-s -w -X …"` | Removes machine paths and VCS-derived metadata |
 | Version | `VERSION` | Injected by ldflags |
@@ -34,8 +34,9 @@ go build -trimpath -buildvcs=false -o watchman-debug ./cmd/watchman
 make verify-repro
 ```
 
-This builds `linux/amd64` twice, in two temporary source trees with separate
-`GOCACHE` directories, and compares SHA-256 hashes. It fails on any difference.
+This builds all five release targets twice, in two temporary source trees with
+separate `GOCACHE` directories, and compares SHA-256 hashes for each target. It
+fails on any difference.
 
 For the full artifact set (archives, SBOMs, checksums):
 
@@ -51,24 +52,33 @@ diff /tmp/rel-a/watchman_0.0.0-test_checksums.txt \
 
 Environment: macOS arm64, Go 1.26.12 (downloaded via `GOTOOLCHAIN`), same tree.
 
-- Binary reproducibility (`make verify-repro`, linux/amd64): both builds produced
-  `eda0c0aa04ef72f00eafd63df3c68afb63e5f9fb7b4ecd03bda31cedecaf4502`
-  (the hash changes when the source tree changes; equality between the two
-  builds is the property being tested).
-- Full artifact set: two builds with the same `VERSION`, `RELEASE_COMMIT`, and
-  commit timestamp produced identical `checksums.txt` contents, so every
-  archive, binary, and SBOM matched.
-- Archives are deterministic: GNU tar is not used; a Python packer fixes entry
-  order, owner/group, mode, and mtime; gzip uses `mtime` from
-  `SOURCE_DATE_EPOCH` with no filename. ZIP entries use a fixed 1980 timestamp.
+`make verify-repro` passed for all five targets (two independent builds per
+target, identical SHA-256 hashes):
+
+- darwin/arm64: `8d06f13e8097a0ba47d68fba2339a0bd108be998847af663a6909e053ea57913`
+- darwin/amd64: `21420efddb0335279115ec47727292737c4b0395775ecfc5077360181e698022`
+- linux/amd64: `9f680eeb6254bdbd08e387d8a602293b7c57705bbbba1589206b8c8a624205b1`
+- linux/arm64: `b38566919a5d3d0c349e21c5535dcedc54bd0cfd614712b3f97b91f93dbf349b`
+- windows/amd64: `4c3a98d0651283fe6b4d61859e142d86576064b75b0bae9e66d28101c3ca60e3`
+
+These hashes change when the source tree changes; equality between the two
+builds is the property being tested. Two full release test builds with the same
+`VERSION`, `RELEASE_COMMIT`, and commit timestamp also produced identical
+`checksums.txt` contents, so every archive, binary, SBOM, release manifest, and
+dependency inventory matched.
+
+Archives are deterministic: GNU tar is not used; a Python packer fixes entry
+order, owner/group, mode, and mtime; gzip uses `mtime` from
+`SOURCE_DATE_EPOCH` with no filename. ZIP entries use a fixed 1980 timestamp.
 
 ## Cross-platform note
 
-Reproducibility was checked for `linux/amd64` locally. The release script uses
-the same flags for all five targets. Comparing artifacts across different OSes
-is meaningless; compare builds of the same target on different machines. A
-third-party verifier should rebuild with the recorded `VERSION`,
-`RELEASE_COMMIT`, and `SOURCE_DATE_EPOCH` from `watchman_<VERSION>_build-info.txt`.
+The reproducibility script compares all five supported targets locally. The
+release script uses the same flags for every target. Comparing artifacts across
+different OSes is meaningless; compare builds of the same target on different
+machines. A third-party verifier should rebuild with the recorded `VERSION`,
+`RELEASE_COMMIT`, `SOURCE_DATE_EPOCH`, and pinned Go toolchain from
+`watchman_<VERSION>_build-info.txt`.
 
 ## Container images
 

@@ -39,6 +39,38 @@ implemented.
 
 - Watchman enforces at traffic boundaries it controls. Code that bypasses the
   proxy, MCP mediation, or supervised execution path is not mediated.
+- **Direct subprocess and unproxied network bypass:** a child process started by
+  `watchman exec` or an MCP stdio proxy, and any application that does not route
+  through Watchman, can open sockets directly. Watchman has no kernel driver,
+  network namespace or firewall hook. Process supervision, kill switch,
+  containment and OS limits still apply to tracked children, but SSRF, DNS
+  pinning, DLP, prompt-injection, policy and approval controls do not cover
+  their direct sockets. For untrusted children, deploy OS network isolation
+  (network namespace/container egress policy or host firewall) that allows
+  egress only through Watchman.
+- **Opaque CONNECT/HTTPS without TLS interception:** with the default
+  `tls_interception.enabled: false`, CONNECT tunnels expose only destination,
+  port and (when enabled) SNI metadata. Payload is not inspected for DLP or
+  prompt injection. Enable TLS interception with a locally trusted CA for
+  payload inspection, or terminate TLS at a trusted egress gateway.
+- **Local MCP listener access:** a loopback MCP HTTP listener started without a
+  bearer token accepts requests from local processes. Non-loopback binds now
+  require a token file. The listener rejects `Host` headers that are not
+  `localhost`, an IP literal or an explicit allowed host, and rejects
+  cross-origin browser requests unless `--allowed-origins` is configured.
+- **Evidence failure policy:** the built-in default is now
+  `evidence.fail_policy: fail_closed`. Setting it to `warn` explicitly keeps
+  enforcement decisions authoritative when evidence storage fails; that choice
+  weakens audit durability.
+- **Optional MCP controls:** `mcp_input_scanning` and `mcp_tool_scanning`
+  default to enabled. `mcp_tool_policy`, `mcp_session_binding` and
+  `tool_chain_detection` stay opt-in and the MCP runtime prints a startup
+  warning when they are disabled.
+- **Non-loopback listener warnings:** `fetch_proxy.listen` and
+  `forward_proxy.listen` on a non-loopback address emit a validation warning,
+  not an error, because container/Kubernetes deployments bind `0.0.0.0` inside
+  a protected pod network. Mediation listeners have no client authentication;
+  protect them with firewall rules or NetworkPolicy.
 - Prompt-injection and DLP detection are pattern- and heuristic-based. They can
   miss novel payloads.
 - `enforce: false` downgrades mutable BLOCK decisions to WARN. Safety-floor
@@ -112,8 +144,7 @@ implemented.
 - Content entropy and taint analysis can produce false positives. UUIDs, hash
   digests near digest keywords, and prose are filtered, but operators should use
   `warn` action or exclusions for known benign high-entropy tokens.
-- Ethereum EIP-55 and Solana public address checksum validation are not
-  implemented. BTC Bech32 and Base58Check addresses are validated.
+- BTC Bech32 and Base58Check addresses are validated. Ethereum addresses validate mixed-case EIP-55 checksums; uniform-case addresses are accepted by EIP-55 convention. Solana addresses have no checksum and use 32-byte Base58 format validation, keyword-scoped by default.
 - Persistent tool baselines identify tools by operator-supplied target string and
   canonical SHA-256 hashes. This is not cryptographic server identity and does not
   verify a remote server certificate or binary provenance automatically.

@@ -60,6 +60,13 @@ Watchman is built across six phases. **Phases 1–5 implement Watchman's strict 
    - **MCP (7C)**: Tool schema checks (`$ref`/`$schema` external URLs, sensitive property names, malformed/oversized schemas), secret-in-definition detection, persistent canonical-hash baselines with explicit CLI approval, and salted hash-only taint tracking with TTL and session isolation extend existing poisoning, drift, policy and chain checks. No cryptographic server identity is claimed.
    - **Bounds**: entropy input 8 MiB, JSON fragment window 1024 bytes, SSE window `[32,65536]` bytes, event/total/event-count/idle limits in `streaming_inspection`, taint TTL and session/token caps.
 
+9. **Phase 9.2 Security Remediation Defaults**:
+   - **MCP HTTP listener hardening**: non-loopback binds require a bearer token file; `Host` must be `localhost`, an IP literal, or an explicit `--allowed-hosts`/`--mcp-allowed-hosts` entry; cross-origin browser requests without configured `allowed-origins` are rejected. Bearer token comparison uses SHA-256 plus constant-time compare.
+   - **MCP inspector context**: the HTTP handler and bridge set the upstream target; host-scoped suppressions use the target hostname and apply consistently in SSE cross-event scanning.
+   - **Secure defaults**: `evidence.fail_policy` defaults to `fail_closed`; `mcp_input_scanning.enabled` and `mcp_tool_scanning.enabled` default to `true` (explicit `false` respected in YAML). Optional MCP controls print a startup warning when disabled.
+   - **Listener exposure warnings**: non-loopback `fetch_proxy.listen` and `forward_proxy.listen` emit validation warnings; protect mediation listeners with firewall/network policy.
+   - **Unchanged boundaries**: direct subprocess/unproxied network access and opaque HTTPS via CONNECT without TLS interception are architectural limits, not fixed by code. See `docs/security/phase-9.2-remediation.md`.
+
 ### Honest limits
 
 Signing and provenance prove which workflow built which commit and artifact; they

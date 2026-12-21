@@ -50,7 +50,7 @@ func (c *Config) ValidateWithWarnings() ([]Warning, error) {
 	if err := c.validateHostsAndCIDRs(&warnings); err != nil {
 		return warnings, err
 	}
-	if err := c.validateProxies(); err != nil {
+	if err := c.validateProxies(&warnings); err != nil {
 		return warnings, err
 	}
 	if err := c.validateDetection(&warnings); err != nil {
@@ -159,10 +159,11 @@ func validateHostPattern(pat string) error {
 	return nil
 }
 
-func (c *Config) validateProxies() error {
+func (c *Config) validateProxies(warnings *[]Warning) error {
 	if err := validateListenAddr(c.FetchProxy.Listen, "fetch_proxy.listen", true); err != nil {
 		return err
 	}
+	warnNonLoopbackListener(warnings, "fetch_proxy.listen", c.FetchProxy.Listen)
 	if c.FetchProxy.TimeoutSeconds <= 0 {
 		return fmt.Errorf("fetch_proxy.timeout_seconds must be positive")
 	}
@@ -194,6 +195,7 @@ func (c *Config) validateProxies() error {
 	if err := validateListenAddr(c.ForwardProxy.Listen, "forward_proxy.listen", false); err != nil {
 		return err
 	}
+	warnNonLoopbackListener(warnings, "forward_proxy.listen", c.ForwardProxy.Listen)
 	if c.ForwardProxy.MaxTunnelSeconds <= 0 || c.ForwardProxy.IdleTimeoutSeconds <= 0 {
 		return fmt.Errorf("forward_proxy timeouts must be positive")
 	}
@@ -805,6 +807,20 @@ func (c *Config) validateKillSwitchTokenSource() error {
 		return fmt.Errorf("kill_switch.api_token and kill_switch.api_token_file are mutually exclusive")
 	}
 	return nil
+}
+
+func warnNonLoopbackListener(warnings *[]Warning, field, addr string) {
+	if warnings == nil || strings.TrimSpace(addr) == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || isLoopbackHost(host) {
+		return
+	}
+	*warnings = append(*warnings, Warning{
+		Field:   field,
+		Message: fmt.Sprintf("%s %q is not a loopback address; mediation listeners do not authenticate clients and must be protected by host firewall or network policy", field, addr),
+	})
 }
 
 func validateListenAddr(addr, field string, required bool) error {

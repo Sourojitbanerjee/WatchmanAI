@@ -29,9 +29,10 @@ ARG VERSION=0.0.0-dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_DATE=unknown
 
-ENV CGO_ENABLED=0
+ENV CGO_ENABLED=0 GOFLAGS=
 RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build \
       -trimpath \
+      -buildvcs=false \
       -ldflags "-s -w \
         -X github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil.Version=${VERSION} \
         -X github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil.GitCommit=${GIT_COMMIT} \

@@ -126,12 +126,12 @@ func Defaults() *Config {
 			IdleTimeoutSeconds: 60,
 		},
 		MCPInputScanning: MCPInputScanning{
-			Enabled:      false,
+			Enabled:      true,
 			Action:       ActionWarn,
 			OnParseError: ActionBlock,
 		},
 		MCPToolScanning: MCPToolScanning{
-			Enabled:          false,
+			Enabled:          true,
 			Action:           ActionWarn,
 			NewToolAdmission: NewToolAdmit,
 		},
@@ -240,7 +240,7 @@ func Defaults() *Config {
 			MaxStorageBytes:      100 * 1024 * 1024,
 			FsyncPolicy:          EvidenceFsyncEveryEntry,
 			VerificationRequired: ptrBool(false),
-			FailPolicy:           EvidenceFailWarn,
+			FailPolicy:           EvidenceFailClosed,
 			Remote: RemoteEvidenceConfig{
 				DeliveryPolicy:        "best_effort",
 				MaxQueueDepth:         10000,
@@ -368,11 +368,7 @@ func (c *Config) EffectiveEvidence() EffectiveEvidencePolicy {
 	}
 	failPolicy := c.Evidence.FailPolicy
 	if failPolicy == "" {
-		if verReq {
-			failPolicy = EvidenceFailClosed
-		} else {
-			failPolicy = EvidenceFailWarn
-		}
+		failPolicy = EvidenceFailClosed
 	}
 	ckptInterval := c.FlightRecorder.CheckpointInterval
 	if ckptInterval == 0 {
@@ -794,11 +790,7 @@ func (c *Config) ApplyDefaults() {
 		c.Evidence.FsyncPolicy = def.Evidence.FsyncPolicy
 	}
 	if c.Evidence.FailPolicy == "" {
-		if c.EffectiveEvidence().VerificationRequired {
-			c.Evidence.FailPolicy = EvidenceFailClosed
-		} else {
-			c.Evidence.FailPolicy = def.Evidence.FailPolicy
-		}
+		c.Evidence.FailPolicy = def.Evidence.FailPolicy
 	}
 
 	if c.Evidence.Remote.DeliveryPolicy == "" && c.Evidence.Remote.Enabled {

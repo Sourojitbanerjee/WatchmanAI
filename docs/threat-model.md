@@ -18,6 +18,18 @@ with root on the host, or with write access to the signing key, defeats local
 evidence guarantees by design; remote evidence reduces, but does not remove,
 that impact.
 
+**Explicit boundaries (Phase 9.2):** Watchman cannot mediate raw sockets opened
+directly by a child process (`watchman exec`, MCP stdio child) or by any process
+that does not route through a Watchman listener. Without TLS interception,
+CONNECT payloads remain opaque and only destination/SNI metadata is checked.
+MCP HTTP listeners require a bearer token on non-loopback binds, reject
+unapproved `Host` headers (IP literals and `localhost` are allowed; extra names
+need `--allowed-hosts`/`--mcp-allowed-hosts`), and reject cross-origin browser
+requests unless origins are configured. Evidence failure policy now defaults to
+`fail_closed`, and MCP input/tool scanning default to enabled; `mcp_tool_policy`,
+`mcp_session_binding` and `tool_chain_detection` remain opt-in and print a
+startup warning when disabled.
+
 ## Threats
 
 | # | Threat | Capability needed | Boundary | Main mitigation | Tests | Residual risk |
@@ -37,6 +49,7 @@ that impact.
 | 13 | Compromised artifact distribution | Replace release files | Distribution channel | Checksums, keyless signature over checksums, provenance attestations, `verify-release.sh --strict` | Local tamper and strict tests; GitHub attestations not run locally | A user who skips verification is unprotected |
 | 14 | Malicious or malformed configuration | Supply config file | Startup validation | Strict YAML, unknown-field rejection, range checks, secret file permissions | `internal/config` tests, `FuzzConfigLoad` | A valid but permissive policy is the operator's choice |
 | 15 | Resource-exhaustion attacker | Send large or many requests | All transports | Body/frame limits, queue caps, series caps, timeouts, rate limits, retention/storage ceilings | Unit tests, fuzz targets | Limits are configuration-dependent; misconfiguration weakens them |
+| 16 | Child process or unproxied process using direct network access | Run a process on the host | None (OS socket boundary) | Process supervision, kill switch, containment, OS limits; deployment network isolation | `internal/process`, `internal/cli/runtime` tests; docs | Direct egress bypasses Watchman inspection entirely; isolate untrusted child processes with network namespace/firewall rules |
 
 ## Threat-by-threat notes
 
@@ -60,7 +73,8 @@ skip-verify switch. Content inspection is pattern-based.
 
 **5. DNS rebinding.** Resolved addresses are checked and pinned for dialing in
 the proxy path. Cloud metadata and link-local addresses are always refused.
-Private networks need explicit authorization.
+Private networks need explicit authorization. MCP HTTP listeners also reject
+non-listener `Host` headers and unconfigured cross-origin browser requests.
 
 **6. Malformed WebSocket peer.** Frame size, UTF-8, and JSON structure are
 checked. Connection teardown happens through the shared connection registry.
@@ -98,6 +112,12 @@ unsafe combinations such as non-loopback metrics without a token.
 **15. Resource exhaustion.** Every queue, body, frame, series count, retention
 window, and storage budget has a configured bound. The bound is only as strong
 as the configuration.
+
+**16. Direct child or unproxied network use.** Watchman cannot mediate a socket
+opened by a child process or an unproxied application. Kill switch, containment
+and process controls still apply to tracked children, but egress policy does
+not. Force untrusted traffic through Watchman with host firewall rules or an
+isolated network namespace; do not claim mediation for unconverted traffic.
 
 ## Out of scope
 

@@ -31,8 +31,10 @@ This is a structural check. It is not a full CycloneDX schema validation and
 does not prove completeness. Review components whose license is missing or
 unexpected before publishing.
 
-Local validation in this stage passed for all five platform SBOMs (structural
-checks, version and revision match).
+Local release-candidate validation in this stage passed for all five platform
+SBOMs (structural checks, version and revision match), the release manifest,
+and the dependency inventory. This was non-strict verification; no GitHub
+attestation or cosign signature was available locally.
 
 ## Provenance
 
@@ -44,7 +46,14 @@ Attested subjects:
 
 - every `.tar.gz` and `.zip` release archive;
 - every `.cdx.json` platform SBOM;
-- the multi-architecture OCI archive, container SBOM, and container digest file.
+- the multi-architecture OCI archive, container SBOM, container metadata file, and container digest file.
+
+The release build also writes a release manifest
+(`watchman_<VERSION>_release-manifest.json`) and a dependency inventory
+(`watchman_<VERSION>_dependencies.txt`). The manifest records the source commit,
+build date, Go toolchain, dirty-tree flag, and actual SHA-256 hashes for every
+archive, SBOM, and the dependency inventory. Both files are covered by the
+signed checksum file.
 
 The attestation records the repository, commit, workflow identity, workflow
 invocation, and subject digest. Jenkins-style local builds have no attestation;
@@ -98,12 +107,13 @@ and records:
 
 - `watchman_<VERSION>_container_multiarch.oci.tar` (image content);
 - `watchman_<VERSION>_container.cdx.json` (SBOM);
-- `watchman_<VERSION>_container-digests.txt` (SHA-256 of the archive).
+- `watchman_<VERSION>_container-metadata.json` (Buildx metadata);
+- `watchman_<VERSION>_container-digests.txt` (SHA-256 of archive, SBOM, and metadata).
 
-The archive and digest file carry provenance attestations and a keyless cosign
-signature over the digest file. No registry push happens in this stage, so there
-is no registry manifest digest yet. When publication is added, the manifest
-digest must be signed and pinned by digest, not by tag.
+The workflow attests the archive, SBOM, metadata, and digest file, and signs the
+digest file with keyless cosign. No registry push happens in this stage, so
+there is no published registry manifest digest yet. When publication is added,
+the manifest digest must be signed and pinned by digest, not by tag.
 
 ## Limitations
 

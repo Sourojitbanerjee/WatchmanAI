@@ -1,0 +1,91 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height);
+  padding-inline: var(--space-lg);
+  border: var(--rule-hair) solid transparent;
+  border-radius: var(--radius-control);
+  font-family: var(--font-body);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: var(--dur-micro);
+  transition-timing-function: var(--ease-out);
+}
+
+.button:active:not(:disabled):not([aria-disabled='true']) {
+  transform: scale(0.985);
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+}
+
+.compact {
+  min-height: var(--control-height-compact);
+  padding-inline: var(--space-md);
+}
+
+@media (pointer: coarse) {
+  .compact {
+    min-height: 2.75rem;
+  }
+}
+
+.primary {
+  background-color: var(--color-ink);
+  border-color: var(--color-ink);
+  color: var(--color-accent-ink);
+}
+
+.primary:hover:not(:disabled):not([aria-disabled='true']) {
+  background-color: var(--color-ink-2);
+  border-color: var(--color-ink-2);
+}
+
+.secondary {
+  background-color: var(--color-paper-3);
+  border-color: var(--color-rule-strong);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-edge-top);
+}
+
+.secondary:hover:not(:disabled):not([aria-disabled='true']) {
+  background-color: var(--color-paper-4);
+  border-color: var(--color-ink-2);
+}
+
+.quiet {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--color-ink-2);
+  padding-inline: var(--space-sm);
+}
+
+.quiet:hover:not(:disabled):not([aria-disabled='true']) {
+  background-color: var(--color-paper-3);
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition-property: background-color, border-color, color;
+  }
+
+  .button:active:not(:disabled):not([aria-disabled='true']) {
+    transform: none;
+  }
+}

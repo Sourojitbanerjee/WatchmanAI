@@ -1,0 +1,120 @@
+.header {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: var(--z-sticky-nav);
+  height: var(--nav-height);
+  border-bottom: var(--rule-hair) solid transparent;
+  background-color: transparent;
+  transition-property: background-color, border-color;
+  transition-duration: var(--dur-short);
+  transition-timing-function: var(--ease-out);
+}
+
+.scrolled {
+  border-bottom-color: var(--color-rule-subtle);
+  background-color: var(--color-glass-nav);
+  -webkit-backdrop-filter: blur(16px) saturate(110%);
+  backdrop-filter: blur(16px) saturate(110%);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .scrolled {
+    background-color: var(--color-paper);
+  }
+}
+
+.inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-ink);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-block: var(--space-2xs);
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-size: var(--text-wordmark);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.desktopNav {
+  display: none;
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.linkList {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.navLink {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  padding-block: var(--space-xs);
+  transition-property: color;
+  transition-duration: var(--dur-micro);
+  transition-timing-function: var(--ease-out);
+}
+
+.navLink:hover {
+  color: var(--color-ink);
+}
+
+.navLinkActive {
+  color: var(--color-ink);
+}
+
+.menuToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background-color: var(--color-paper-2);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition-property: background-color, border-color;
+  transition-duration: var(--dur-micro);
+  transition-timing-function: var(--ease-out);
+}
+
+.menuToggle:hover {
+  background-color: var(--color-paper-3);
+  border-color: var(--color-rule-strong);
+}
+
+@media (min-width: 60rem) {
+  .desktopNav {
+    display: flex;
+  }
+
+  .menuToggle {
+    display: none;
+  }
+}

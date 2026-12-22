@@ -1,0 +1,131 @@
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: min(100svh, 55rem);
+  padding-top: calc(var(--nav-height) + var(--space-xl));
+  padding-bottom: var(--space-2xl);
+  overflow-x: clip;
+  overflow-y: clip;
+  background-color: var(--color-paper);
+}
+
+.backdropLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-base);
+}
+
+.inner {
+  position: relative;
+  z-index: var(--z-raised);
+  align-items: center;
+}
+
+.copyColumn {
+  grid-column: span 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.headline {
+  font-family: var(--font-display);
+  font-size: var(--text-display);
+  font-weight: var(--weight-medium);
+  line-height: 1.03;
+  letter-spacing: -0.032em;
+  color: var(--color-ink);
+  max-width: 15ch;
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.lead {
+  font-family: var(--font-body);
+  font-size: var(--text-lead);
+  font-weight: var(--weight-regular);
+  line-height: 1.52;
+  color: var(--color-ink-2);
+  max-width: 44ch;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-top: var(--space-2xs);
+}
+
+.factRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  padding-top: var(--space-xs);
+  list-style: none;
+}
+
+.factItem {
+  font-family: var(--font-body);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-regular);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.factItem + .factItem {
+  padding-inline-start: var(--space-md);
+  border-inline-start: var(--rule-hair) solid var(--color-rule);
+}
+
+.visualColumn {
+  grid-column: span 7;
+  min-width: 0;
+}
+
+@media (max-width: 63.99rem) {
+  .hero {
+    min-height: auto;
+    padding-top: calc(var(--nav-height) + var(--space-xl));
+    padding-bottom: var(--space-2xl);
+  }
+
+  .copyColumn,
+  .visualColumn {
+    grid-column: span 6;
+  }
+
+  .headline {
+    max-width: 18ch;
+  }
+
+  .lead {
+    max-width: 48ch;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .hero {
+    padding-top: calc(var(--nav-height) + var(--space-lg));
+    padding-bottom: var(--space-xl);
+  }
+
+  .copyColumn,
+  .visualColumn {
+    grid-column: span 1;
+  }
+
+  .factRow {
+    gap: var(--space-sm);
+  }
+
+  .factItem + .factItem {
+    padding-inline-start: var(--space-sm);
+  }
+}

@@ -28,16 +28,16 @@ not a goal.
 
 ## Fuzz targets
 
-See `docs/fuzzing.md`. Every target is bounded and runs on pull requests (10 s)
-and nightly (180 s).
+See `docs/fuzzing.md`. All 32 targets are bounded and run on pull requests
+(10 s) and nightly (180 s).
 
 ## Dependency and secret scanning
 
 - `govulncheck` fails CI on reachable vulnerabilities in the module graph and
   standard library. Run it locally with the production toolchain:
   `GOTOOLCHAIN=go1.26.12 go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...`
-- `gitleaks` scans the working tree and history with default rules plus one
-  narrow allowlist for a synthetic DLP fixture (`.gitleaks.toml`).
+- `gitleaks` scans the working tree and history with default rules plus narrow
+  allowlists for synthetic test fixtures (`.gitleaks.toml`).
 - Scanners reduce risk; they do not prove security. A clean scan is not evidence
   that the engine is correct.
 
@@ -77,7 +77,9 @@ exercised in CI.
 
 - A live Kubernetes cluster: probes, DNS, NetworkPolicy, and storage are
   schema-checked and statically reviewed only.
-- Release signing, publishing, or registry pushes. That belongs to Stage 6E.
+- Release signing, provenance attestations, publishing, or registry pushes in
+  normal CI. The release workflow handles signing and attestation on release
+  tags; it still does not publish a release or push an image.
 - Runtime behavior on Windows or macOS.
 - Full cross-version upgrade paths.
 

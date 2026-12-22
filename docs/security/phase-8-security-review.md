@@ -1,4 +1,4 @@
-# Phase 8 — Independent Security Review
+# Phase 8 — Security Self-Review
 
 Date: 2026-12-17
 

@@ -1,8 +1,7 @@
 # Threat model
 
-This is the Stage 6F review of the threats Watchman is designed to resist. It
-states what is enforced, what is only detected, and what is outside the trust
-boundary.
+This is the current Watchman threat model. It states what is enforced, what is
+only detected, and what is outside the trust boundary.
 
 ## Trust boundary
 

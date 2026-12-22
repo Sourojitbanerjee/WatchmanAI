@@ -1,8 +1,8 @@
-# Watchman Security Model (Phases 1–6)
+# Watchman Security Model
 
 ## Current Scope & Honest Boundaries
 
-Watchman is built across six phases. **Phases 1–5 implement Watchman's strict configuration foundation, detection engine, runtime mediation boundary across MCP/HTTP/CONNECT/WebSocket/A2A, unified enforcement & process supervision layer, and verifiable signed evidence & flight-recorder infrastructure. Phase 6 adds remote evidence, telemetry, deployment, CI security, and release engineering.**
+Watchman is developed in phases. This document describes the implemented security boundary across configuration, detection, runtime mediation, enforcement, evidence, deployment, streaming and MCP intelligence, and security remediation. Phase reports and [Known Limitations](known-limitations.md) record historical and remaining boundaries.
 
 ### Enforced Security Controls (Phases 1–2)
 
@@ -54,13 +54,13 @@ Watchman is built across six phases. **Phases 1–5 implement Watchman's strict 
    - **Deployment**: Distroless non-root image (uid 65532, read-only rootfs, dropped capabilities), Compose limits, Kubernetes single-replica Deployment, default-deny NetworkPolicy, ClusterIP-only service, and secret copies at `0600`.
    - **CI and release**: SHA-pinned Actions, least-privilege permissions, scheduled fuzzing, govulncheck, gitleaks, reproducible builds, CycloneDX SBOMs, GitHub artifact attestations, keyless cosign bundles, and `scripts/verify-release.sh` with fail-closed strict mode.
 
-8. **Phase 7A–7C Content, Streaming & MCP Intelligence Controls**:
+9. **Phase 7A–7C Content, Streaming & MCP Intelligence Controls**:
    - **Content inspection (7A)**: Bounded multi-pass decoding is retained; content entropy now tokenizes JSON/assignments and guards UUIDs, digest context and prose (`internal/scanner/content_entropy.go`); adjacent JSON string reassembly is bounded; Bitcoin Bech32 and Base58Check, Ethereum EIP-55 and Solana (format-only, keyword-scoped) address patterns use validators; MCP arguments/results run the same entropy and DLP scanner.
    - **Streaming (7B)**: `internal/httpstream/sse.go` adds a bounded SSE parser and rolling overlap window. Forward-proxy SSE, MCP SSE and WebSocket messages use rolling cross-boundary inspection with event/total/byte/window/time limits. Blocks stop forwarding and record the valid outcome `blocked` with `partial_forwarded` evidence when earlier content was sent. Truncation, oversize, idle timeout and evidence failures fail closed. WARN stays WARN and is not reported as BLOCK.
    - **MCP (7C)**: Tool schema checks (`$ref`/`$schema` external URLs, sensitive property names, malformed/oversized schemas), secret-in-definition detection, persistent canonical-hash baselines with explicit CLI approval, and salted hash-only taint tracking with TTL and session isolation extend existing poisoning, drift, policy and chain checks. No cryptographic server identity is claimed.
    - **Bounds**: entropy input 8 MiB, JSON fragment window 1024 bytes, SSE window `[32,65536]` bytes, event/total/event-count/idle limits in `streaming_inspection`, taint TTL and session/token caps.
 
-9. **Phase 9.2 Security Remediation Defaults**:
+10. **Phase 9.2 Security Remediation Defaults**:
    - **MCP HTTP listener hardening**: non-loopback binds require a bearer token file; `Host` must be `localhost`, an IP literal, or an explicit `--allowed-hosts`/`--mcp-allowed-hosts` entry; cross-origin browser requests without configured `allowed-origins` are rejected. Bearer token comparison uses SHA-256 plus constant-time compare.
    - **MCP inspector context**: the HTTP handler and bridge set the upstream target; host-scoped suppressions use the target hostname and apply consistently in SSE cross-event scanning.
    - **Secure defaults**: `evidence.fail_policy` defaults to `fail_closed`; `mcp_input_scanning.enabled` and `mcp_tool_scanning.enabled` default to `true` (explicit `false` respected in YAML). Optional MCP controls print a startup warning when disabled.

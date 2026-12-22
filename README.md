@@ -12,7 +12,9 @@ As AI agents gain the ability to browse the internet, execute commands, access c
 
 **Watchman is built to make that boundary observable, enforceable, and auditable.**
 
-[GitHub Repository](https://github.com/Sourojitbanerjee/WatchmanAI) · [Architecture](docs/architecture.md) · [Security Model](docs/security-model.md) · [Documentation](docs/)
+[GitHub Repository](https://github.com/Sourojitbanerjee/WatchmanAI) · [Installation](docs/installation.md) · [Quick Start](docs/quick-start.md) · [Architecture](docs/architecture.md) · [Security Model](docs/security-model.md) · [Contributing](CONTRIBUTING.md) · [Documentation](docs/)
+
+**Release status:** Watchman is pre-release. No versioned release or published binary artifacts exist yet. See the [Public Launch Readiness Audit](docs/launch-readiness-audit.md) for current status.
 
 ---
 
@@ -266,6 +268,12 @@ See [Continuous Security Assurance](.github/workflows/security-continuous.yml).
 | Phase 6 | Remote evidence, deployment and release engineering | Implemented in repository; see individual deployment and release limitations |
 | Phase 7 | Extended security capabilities and hardening | Implemented; see Phase 7 reports |
 | Phase 8 | Network boundary audit, protocol hardening, adversarial testing and continuous assurance | Implementation and phase reports present |
+| Phase 9 | Security audit, remediation, adversarial validation and closure | Reports present; two High architectural risks remain open and need owner acceptance |
+| Phase 10 | Release engineering and release candidate validation | Build, signing and verification tooling present; validation blockers recorded; no release tag exists |
+| Phase 11 | Installation, integration, troubleshooting and behavior documentation | Implemented |
+| Phase 12 | Framework mapping, disclosure policy and independent review package | Documentation present; no independent audit has been performed |
+| Phase 13 | Open-source governance and repository maintenance | Governance documents, maintenance review, and documentation validation report present |
+| Phase 14.1 | Public launch readiness audit | Audit complete; NOT READY pending owner approval and open launch blockers |
 
 Phase 8 includes architecture auditing, network-path classification, DNS and network enforcement, protocol hardening, resource resilience, policy integrity, end-to-end testing, adversarial testing, performance assessment and continuous security assurance.
 
@@ -369,6 +377,8 @@ Watchman provides a command-line interface for security inspection, runtime medi
 | Command | Purpose |
 |---|---|
 | `watchman version` | Display build and toolchain information |
+| `watchman presets` | List built-in configuration presets |
+| `watchman generate config` | Generate a configuration file from a preset |
 | `watchman check` | Validate configuration and optionally scan a URL |
 | `watchman health` | Perform liveness and readiness checks |
 | `watchman test` | Execute deterministic security test vectors |
@@ -381,6 +391,8 @@ Watchman provides a command-line interface for security inspection, runtime medi
 | `watchman run` | Start the network mediation runtime |
 | `watchman mcp scan` | Inspect MCP JSON-RPC responses |
 | `watchman mcp proxy` | Mediate supported MCP transports |
+| `watchman mcp baseline` | Show or approve the persistent MCP tool baseline |
+| `watchman telemetry status` | Show metrics binding and exporter configuration |
 | `watchman tls` | Manage the local TLS interception CA |
 | `watchman killswitch` | Manage emergency kill switches |
 | `watchman contain` | Manage runtime containment |
@@ -392,6 +404,22 @@ Watchman provides a command-line interface for security inspection, runtime medi
 Full command syntax and examples:
 
 [CLI Reference](docs/cli.md)
+
+More guides:
+
+- [Installation](docs/installation.md)
+- [Quick Start](docs/quick-start.md)
+- [Configuration Reference](docs/configuration.md)
+- [MCP Integration](docs/mcp-integration.md)
+- [Integration Examples](docs/integration-examples.md)
+- [Security Behavior Examples](docs/security-behavior-examples.md)
+- [Common Failure Explanations](docs/common-failure-explanations.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Security Control Mapping](docs/security-control-mapping.md)
+- [Independent Security Review Readiness Package](docs/security-review/README.md)
+- [Repository Maintenance Report](docs/maintenance-report.md)
+- [Documentation Validation Report](docs/documentation-validation-report.md)
+- [Public Launch Readiness Audit](docs/launch-readiness-audit.md)
 
 ---
 
@@ -449,7 +477,7 @@ logging:
   level: info
 ```
 
-This is an illustrative excerpt, not a complete standalone configuration file. Use one of the supplied presets as the starting point.
+This is a minimal standalone configuration example. It validates with `watchman check`. Use one of the supplied presets for a full starting policy.
 
 **Configuration documentation:** [docs/configuration.md](docs/configuration.md)
 
@@ -550,6 +578,8 @@ make staticcheck
 
 Some targets require additional tools, including Staticcheck and the Go toolchain specified by the repository.
 
+For local development setup, contribution standards, and the full check list, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 For the full testing strategy, see [Security Testing](docs/security-testing.md) and [Fuzzing](docs/fuzzing.md).
 
 ---
@@ -631,9 +661,16 @@ WatchmanAI/
 ├── scripts/                  # Validation and security tooling
 │
 ├── .github/
-│   └── workflows/            # CI, fuzzing and continuous assurance
+│   ├── workflows/            # CI, fuzzing, continuous assurance and release
+│   ├── ISSUE_TEMPLATE/       # Bug and feature request forms
+│   ├── CODEOWNERS            # Repository ownership
+│   └── pull_request_template.md
 │
+├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
 ├── Dockerfile
+├── SECURITY.md
 ├── compose.yaml
 ├── Makefile
 ├── go.mod
@@ -644,21 +681,19 @@ WatchmanAI/
 
 ---
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test commands, bug reports, feature proposals, pull request standards, and security-sensitive contribution rules. All participants must follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
 ## Security Disclosure
 
 Security vulnerabilities should not be disclosed through public issues containing sensitive exploit details.
 
-Please use a private security disclosure channel associated with the repository or contact the project maintainer directly.
+See [SECURITY.md](SECURITY.md) for the vulnerability disclosure and response process. It covers the reporting channel, information to include, triage, severity assessment, remediation, coordinated disclosure, public advisories, and supported versions.
 
-When reporting a vulnerability, include:
+The repository does not publish a dedicated security email address. Use the repository private vulnerability reporting route when it is enabled. If that route is unavailable, ask the maintainer for a private channel without sharing technical details in public.
 
-- Affected component and version or commit.
-- Preconditions and deployment context.
-- Reproduction steps or a minimal proof of concept.
-- Expected and actual security behavior.
-- Potential impact and relevant logs, with credentials and secrets removed.
-
-Do not include live credentials, private keys or sensitive production data.
+Do not include live credentials, private keys, or sensitive production data in a report.
 
 ---
 
@@ -722,9 +757,9 @@ See:
 - [LICENSE](LICENSE)
 - [NOTICE](NOTICE)
 
-Watchman is an independent implementation and maintains its own architecture, codebase, branding and security components. Its development acknowledges the open-source Pipelock project as an architectural reference. Relevant attribution and licensing information is documented in `NOTICE` and `docs/architecture.md`.
+Watchman is an independently developed security boundary for AI agents and maintains its own architecture, codebase, branding, and security components. Third-party attribution and licensing notices are in `NOTICE`.
 
-No Elastic License 2.0 enterprise components are included as Watchman dependencies or product features.
+No non-Apache-licensed enterprise components are included as Watchman dependencies or product features.
 
 ---
 

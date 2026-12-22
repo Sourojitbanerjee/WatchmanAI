@@ -1,7 +1,7 @@
 # Known limitations
 
-This list is part of the Stage 6F production-readiness record. Each item states
-what Watchman does not do, so operators do not infer guarantees that are not
+This page lists the current known limitations of Watchman. Each item states what
+Watchman does not do, so operators do not infer guarantees that are not
 implemented.
 
 ## Evidence and remote persistence

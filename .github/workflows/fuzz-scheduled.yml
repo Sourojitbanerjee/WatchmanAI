@@ -49,6 +49,14 @@ jobs:
           - { pkg: ./internal/network, target: FuzzDNSAnswerProcessing }
           - { pkg: ./internal/network, target: FuzzPolicyEvaluation }
           - { pkg: ./internal/proxy, target: FuzzRedirectDestinationValidation }
+          - { pkg: ./internal/jsonscan, target: FuzzRejectDuplicateKeys }
+          - { pkg: ./internal/mcp/jsonrpc, target: FuzzValidateAndParseJSONRPC }
+          - { pkg: ./internal/mcp/transport, target: FuzzTransportSSEReader }
+          - { pkg: ./internal/protocol, target: FuzzValidateRequestSemantics }
+          - { pkg: ./internal/protocol, target: FuzzValidateResponseSemantics }
+          - { pkg: ./internal/proxy, target: FuzzParseClientHelloSNI }
+          - { pkg: ./internal/responseencoding, target: FuzzDecodeRequestBody }
+          - { pkg: ./internal/wsutil, target: FuzzValidateFrameHeader }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:

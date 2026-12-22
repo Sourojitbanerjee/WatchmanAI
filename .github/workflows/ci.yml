@@ -109,6 +109,14 @@ jobs:
             "./internal/network FuzzDNSAnswerProcessing"
             "./internal/network FuzzPolicyEvaluation"
             "./internal/proxy FuzzRedirectDestinationValidation"
+            "./internal/jsonscan FuzzRejectDuplicateKeys"
+            "./internal/mcp/jsonrpc FuzzValidateAndParseJSONRPC"
+            "./internal/mcp/transport FuzzTransportSSEReader"
+            "./internal/protocol FuzzValidateRequestSemantics"
+            "./internal/protocol FuzzValidateResponseSemantics"
+            "./internal/proxy FuzzParseClientHelloSNI"
+            "./internal/responseencoding FuzzDecodeRequestBody"
+            "./internal/wsutil FuzzValidateFrameHeader"
           )
           for entry in "${targets[@]}"; do
             read -r pkg target <<<"$entry"

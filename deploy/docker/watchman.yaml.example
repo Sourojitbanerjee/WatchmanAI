@@ -35,7 +35,7 @@ kill_switch:
   # Authenticated admin API. Keep this port private (loopback publish or
   # NetworkPolicy) and mount the token from a secret file.
   listen: 0.0.0.0:8081
-  api_token_file: /run/secrets/watchman_admin_token
+  api_token_file: /run/secrets/admin_token
 
 logging:
   format: json
@@ -49,7 +49,7 @@ evidence:
   # Persistent volume owned by uid/gid 65532, mode 0700.
   storage_path: /var/lib/watchman/evidence
   # Ed25519 receipt signing key, mounted read-only from a secret file.
-  signing_key_path: /run/secrets/watchman_signing_key
+  signing_key_path: /run/secrets/signing_key
   # fail_closed blocks protected operations when evidence cannot be persisted.
   # Emergency KILL_SWITCH and CONTAIN are never blocked. Set to warn only for
   # temporary local bring-up if an evidence volume is not yet attached.
@@ -76,14 +76,14 @@ evidence:
       - name: primary
         type: https
         url: https://evidence.example.invalid/v1/records
-        token_file: /run/secrets/watchman_remote_token
+        token_file: /run/secrets/remote_token
         require_ack: true
 
 # Metrics are disabled unless a listener is set. When bound off loopback the
 # endpoint requires bearer authentication (metrics_token_file) and explicit
 # opt-in (metrics_allow_remote). Never expose this port without protection.
 metrics_listen: 0.0.0.0:9090
-metrics_token_file: /run/secrets/watchman_metrics_token
+metrics_token_file: /run/secrets/metrics_token
 metrics_allow_remote: true
 
 # Optional SIEM exporters. Leave disabled until an endpoint exists.
@@ -94,7 +94,7 @@ emit:
   webhook:
     enabled: false
     url: https://siem.example.invalid/ingest/watchman
-    token_file: /run/secrets/watchman_siem_token
+    token_file: /run/secrets/siem_token
   syslog:
     enabled: false
     network: tls
@@ -103,10 +103,10 @@ emit:
   splunk:
     enabled: false
     url: https://splunk.example.invalid:8088/services/collector/event
-    token_file: /run/secrets/watchman_hec_token
+    token_file: /run/secrets/splunk_token
     index: watchman
   elastic:
     enabled: false
     url: https://elastic.example.invalid:9200/_bulk
-    token_file: /run/secrets/watchman_elastic_token
+    token_file: /run/secrets/elastic_token
     index: watchman-telemetry

@@ -19,9 +19,12 @@ entry point. There is no Helm chart; see section 10 for the decision.
 
 ## 2. Create the Secret
 
-Never commit real values. Create the Secret from files:
+Never commit real values. Create the Secret from files. The namespace must
+exist before you create the Secret:
 
 ```bash
+kubectl apply -f deploy/kubernetes/namespace.yaml
+
 kubectl -n watchman create secret generic watchman-secrets \
   --from-file=admin_token=./secrets/admin_token \
   --from-file=signing_key=./secrets/signing_key \
@@ -29,6 +32,12 @@ kubectl -n watchman create secret generic watchman-secrets \
   --from-file=metrics_token=./secrets/metrics_token \
   --from-file=siem_token=./secrets/siem_token
 ```
+
+Prepare the files under `./secrets` as described in
+[docs/deployment-docker.md](deployment-docker.md), section 2. Use one value
+per file and mode `0600`. The secret names must be `admin_token`,
+`signing_key`, `remote_token`, `metrics_token`, and `siem_token` to match
+the ConfigMap paths.
 
 The Secret must contain a key for every file referenced by the ConfigMap
 (`admin_token`, `signing_key`, `remote_token`, `metrics_token`; `siem_token`
@@ -59,11 +68,17 @@ Edit `configmap.yaml` before applying:
 - Remote sink URL and token file names.
 - `metrics_listen` and `metrics_token_file`.
 
-Validate the embedded config offline:
+Validate the embedded config offline. Extract the ConfigMap value with `awk`:
 
 ```bash
-kubectl kustomize deploy/kubernetes > /tmp/watchman.yaml
-# extract the configmap value with your YAML tool, or after apply:
+awk '/watchman.yaml: \|/{f=1;next} f && /^  [^ ]/{f=0} f{sub(/^    /,"");print}' \
+  deploy/kubernetes/configmap.yaml > /tmp/watchman-runtime.yaml
+watchman check -c /tmp/watchman-runtime.yaml
+```
+
+After you apply the manifests, you can also read the value from the cluster:
+
+```bash
 kubectl -n watchman get configmap watchman-config \
   -o jsonpath='{.data.watchman\.yaml}' > /tmp/watchman-runtime.yaml
 watchman check -c /tmp/watchman-runtime.yaml
@@ -168,9 +183,11 @@ packaging, chart repositories, or release lifecycle hooks.
 
 ## 11. Validation status
 
-- `kubectl kustomize deploy/kubernetes`: passes.
-- `kubeconform -strict -kubernetes-version 1.31.0`: 8 resources, 0 invalid.
-- The embedded ConfigMap configuration passes `watchman check`.
+- `kubectl kustomize deploy/kubernetes`: passes and renders 8 resources.
+- The extracted ConfigMap configuration passes `watchman check`.
+- Earlier validation used `kubeconform -strict -kubernetes-version 1.31.0`
+  and reported 8 resources, 0 invalid. The `kubeconform` tool was not installed
+  in the current environment, so this check was not repeated here.
 - No live cluster was used. Apply, rollout, probe, and storage behaviour are
   not runtime-tested here.
 

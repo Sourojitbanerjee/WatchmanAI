@@ -1,4 +1,6 @@
-# WatchmanAI Phase 8.10 — Independent Security Review, Assurance & Final Phase 8 Assessment
+# WatchmanAI Phase 8.10 — Security Review, Assurance & Final Phase 8 Assessment
+
+> **Scope note:** This is a project-authored internal assessment, not an external independent audit or certification. It records the Phase 8.10 assessment; some roadmap items may be superseded by later work. See [Known Limitations](../known-limitations.md) and [Security Review Readiness Package](../security-review/README.md) for current status.
 
 **Final Verdict: CONDITIONAL PASS**
 
@@ -48,7 +50,7 @@ No unresolved Critical or High findings remain within the assessed Phase 8 scope
 
 ---
 
-## 4. Independent Verification Results
+## 4. Verification Results
 
 - `go test -race -count=1 ./...` — **all 62 packages passed**
 - `go vet ./...` — **passed**

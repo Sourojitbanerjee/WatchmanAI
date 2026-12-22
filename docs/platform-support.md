@@ -32,9 +32,9 @@ works on a platform.
   toolchain requirement.
 - **Make targets:** `make build` builds the host binary; `make cross-build`
   builds all five supported targets under `build/cross/<os>_<arch>/`;
-  `make release-artifacts` invokes `scripts/release-build.sh` for archives,
-  checksums, build metadata, and SBOMs; `make verify-repro` runs the
-  cross-platform reproducibility check.
+  `VERSION=<semver> make release-artifacts` invokes `scripts/release-build.sh`
+  for archives, checksums, build metadata, and SBOMs; `make verify-repro` runs
+  the cross-platform reproducibility check.
 - **Release script tools on Unix-like hosts:** Bash, Python 3, `git`, and either
   `sha256sum` or `shasum`. SBOM generation with `SBOM=1` (default) downloads
   `cyclonedx-gomod@v1.12.0` through Go and needs module/tool access. Use

@@ -1,8 +1,10 @@
-# WatchmanAI Phase 8.8 — Independent Red-Team Adversarial Validation Report
+# WatchmanAI Phase 8.8 — Red-Team Adversarial Validation Report
+
+> **Scope note:** This is a project-authored internal red-team report, not an external independent audit or certification. It records the Phase 8.8 assessment; some limitation notes may be superseded by later work. See [Known Limitations](../known-limitations.md) and [Security Review Readiness Package](../security-review/README.md) for current status.
 
 ## 1. Executive Summary
 
-An independent adversarial assessment was conducted across all nine attack surfaces (A–I) covering network egress enforcement, prompt-injection detection, secret detection & DLP, protocol security, session isolation, resource exhaustion, policy & control-plane integrity, evidence integrity, and deployment/platform security.
+A project-internal adversarial assessment was conducted across all nine attack surfaces (A–I) covering network egress enforcement, prompt-injection detection, secret detection & DLP, protocol security, session isolation, resource exhaustion, policy & control-plane integrity, evidence integrity, and deployment/platform security.
 
 - **Confirmed bypasses / weaknesses identified and fixed**: 2
   1. **RTM-001 (Medium)**: `BrowserShield` `ShieldOversizeScanHead` silently discarded sanitized HTML output when response body length exceeded `browser_shield.max_shield_bytes`, allowing tracking pixels and hidden traps in the head to reach clients unsanitized (`internal/proxy/pipeline.go`).
@@ -67,7 +69,7 @@ An independent adversarial assessment was conducted across all nine attack surfa
 
 ---
 
-## 4. Security Coverage Matrix (Final Independent Assessment)
+## 4. Security Coverage Matrix (Final Internal Assessment)
 
 1. **Supported network paths**: HTTP `/fetch`, HTTP forward proxy, `CONNECT` (non-MITM & TLS MITM), WebSocket, SSE, MCP stdio/HTTP/SSE all pass through `protocol.ValidateRequest`/`ValidateResponse`, `Scanner`, `enforce.Engine`, and `SafeDialContext`/`PinnedDialer`.
 2. **Malicious instructions**: Direct, hidden HTML, JSON-embedded, and SSE split-event instructions are detected; `ShieldOversizeScanHead` now applies sanitized head content (RTM-001 fixed).

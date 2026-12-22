@@ -1,41 +1,58 @@
-# Watchman Architecture & Reference Analysis
+# Watchman Architecture
 
-Watchman is an independent, Apache License 2.0 AI-agent security firewall inspired by the open-source core architecture of [Pipelock](https://github.com/pipelab-org/pipelock).
+Watchman is an independently developed, Apache License 2.0 security boundary for AI agents. It mediates supported network, MCP, A2A, file, and process paths, enforces policy, and produces verifiable evidence.
 
-## 1. Reference Snapshot Baseline
+## 1. Scope
 
-All detection engine behavior aligns with upstream `pipelock` commit `83b846fe853c2a661a6d3797a4446d72ee916dd2` (`Downloads/pipelock-main (1).zip`), including per-view `seen`/`seenClean` segment deduplication (`core.go`, `text_dlp.go`, `reassembly_large_json_test.go`), rather than earlier snapshots.
-
----
-
-## 2. Licensing & Legal Boundaries
-
-| Reference Component | Reference License | Watchman Policy |
-|---|---|---|
-| Core CLI, config, presets, normalizer, destination/SSRF, DLP, seed-phrase, response scan, filescan, skillscan, jsonscan, signing, rules, future proxy/sandbox/receipts | Apache License 2.0 | Independently designed and implemented in Watchman under Apache License 2.0 with `NOTICE` attribution |
-| `enterprise/` (Conductor fleet control plane, multi-agent registry, Fleet sinks, OIDC dashboard, counterparty verification, SIEM) | Elastic License 2.0 (ELv2) | **Excluded.** Not copied into Watchman. |
-| `cmd/license-service/` & `//go:build enterprise` files | Elastic License 2.0 (ELv2) | **Excluded.** Not copied into Watchman. |
-| Commercial license gating | Proprietary | **Excluded.** Watchman does not enforce commercial license keys. |
-
-Watchman maintains clean product branding (`watchman`, `Watchman`, `X-Watchman-*`, `WATCHMAN_*`, `watchman-ed25519-*-v1`, `watchman-skill-lock.yaml`, `~/.watchman`, `/etc/watchman/watchman.yaml`) and carries no Pipelock trademarks or logos outside attribution in `NOTICE`.
+Watchman is organized into separate components for configuration, detection, mediation, enforcement, evidence, and deployment. All shipped components use the Apache License 2.0. Third-party attribution notices are in [NOTICE](../NOTICE).
 
 ---
 
-## 3. Architecture Map (Phases 1–6)
+## 2. Licensing and Included Scope
 
-| Layer | Implemented Watchman Packages | Phase |
+Watchman is distributed under the Apache License 2.0. All shipped Watchman components use that license and include the attribution in `NOTICE`. Non-Apache-licensed enterprise components are not included.
+
+Watchman uses its own product names, header prefixes, configuration paths, and key domains (`watchman`, `Watchman`, `X-Watchman-*`, `WATCHMAN_*`, `watchman-ed25519-*-v1`, `watchman-skill-lock.yaml`, `~/.watchman`, `/etc/watchman/watchman.yaml`).
+
+---
+
+## 3. Architecture Map
+
+| Layer | Implemented Watchman Packages | Status |
 |---|---|---|
-| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*`, `internal/cliutil` | Phases 1–5 |
-| Filesystem & JSON Safety | `internal/secperm`, `internal/securefile`, `internal/atomicfile`, `internal/jsonscan` | Phases 1–2 |
-| Configuration & Presets | `internal/config`, `configs/*.yaml` | Phases 1–2 |
-| Normalization, Destination & Seeds | `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/finding` | Phase 2 |
-| Core Detection Engine | `internal/scanner` (`url`, `dnsresolver`, `decode`, `validators`, `entropy`, `env_secrets`, `sigv4`, `canary`, `core`, `dlp_text`, `prompt_response`, `ratelimit`, `databudget`, `remediation`) | Phase 2 |
-| Static Supply-Chain & Bundles | `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules` | Phase 2 |
-| Network & MCP Mediation | `internal/proxy`, `internal/mcp` (`a2amethods`, `chains`, `jsonrpc`, `policy`, `tools`, `transport`), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/decision`, `internal/blockreason`, `internal/redact`, `internal/audit`, `internal/session`, `internal/cli/runtime` | Phase 3 (Complete) |
-| Enforcement & Isolation | `internal/enforce`, `internal/killswitch`, `internal/containment`, `internal/approval`, `internal/process` | Phase 4 (Complete) |
-| Evidence & Flight Recorder | `internal/receipt`, `internal/flightrecorder`, `internal/evidence`, `internal/cli/evidence` | Phase 5 (Complete) |
-| Remote Evidence | `internal/evidence/sink`, `internal/evidence/remote`, `internal/cli/evidence` (`sinks`, `delivery-status`) | Phase 6A (Complete) |
-| Operations, Release & Hardening | `Dockerfile`, `deploy/`, `.github/workflows/`, telemetry exporters | Phase 6B–6E (Pending) |
+| Entrypoint & CLI | `cmd/watchman`, `internal/cli/*` (`diag`, `evidence`, `generate`, `presets`, `rules`, `runtime`, `scan`, `signing`, `telemetry`), `internal/cliutil` | Implemented |
+| Filesystem & JSON Safety | `internal/secperm`, `internal/securefile`, `internal/atomicfile`, `internal/jsonscan` | Implemented |
+| Configuration & Presets | `internal/config`, `configs/*.yaml` | Implemented |
+| Normalization, Destination & Seeds | `internal/normalize`, `internal/destination`, `internal/seedprotect`, `internal/finding`, `internal/blockreason`, `internal/decision` | Implemented |
+| Core Detection Engine | `internal/scanner` (URL, DNS resolver, decode, validators, entropy, env secrets, SigV4, canary, DLP text, prompt response, rate limit, data budget, remediation) | Implemented |
+| Static Supply-Chain & Bundles | `internal/filescan`, `internal/skillscan`, `internal/signing`, `internal/rules` | Implemented |
+| Network & MCP Mediation | `internal/proxy`, `internal/network`, `internal/egress`, `internal/protocol`, `internal/mcp` (A2A methods, chains, JSON-RPC, policy, tools, transport), `internal/wsutil`, `internal/certgen`, `internal/shield`, `internal/media`, `internal/httpstream`, `internal/responseencoding`, `internal/reqpolicy`, `internal/redact`, `internal/audit`, `internal/session`, `internal/integration` | Implemented |
+| Enforcement & Isolation | `internal/enforce`, `internal/killswitch`, `internal/containment`, `internal/approval`, `internal/process` | Implemented |
+| Evidence & Flight Recorder | `internal/receipt`, `internal/flightrecorder`, `internal/evidence`, `internal/evidence/sink`, `internal/evidence/remote`, `internal/cli/evidence` | Implemented |
+| Operations & Telemetry | `internal/telemetry`, `watchman health`, `watchman telemetry status`, Docker and Compose assets, Kubernetes manifests, CI workflows | Implemented |
+| Deployment & Release | `Dockerfile`, `compose.yaml`, `deploy/docker/`, `deploy/kubernetes/`, `.github/workflows/`, release scripts | Implemented in repository; runtime checks depend on the target environment |
+| Documentation & Demonstration | `docs/`, `examples/local-mcp/`, `examples/demo/`, `examples/quickstart/` | Implemented |
+
+Project phases:
+
+- Phase 1: configuration foundation and CLI.
+- Phase 2: detection engine and security scanning.
+- Phase 3: network, MCP, and agent communication mediation.
+- Phase 4: enforcement, approvals, and runtime isolation.
+- Phase 5: cryptographic evidence and flight recorder.
+- Phase 6: remote evidence, deployment, and release engineering.
+- Phase 7: extended security capabilities and hardening.
+- Phase 8: network boundary audit, protocol hardening, adversarial testing, and continuous assurance.
+- Phase 9: security audit, remediation, adversarial validation, and closure.
+- Phase 10: release engineering and release candidate validation.
+- Phase 11: installation, integration, troubleshooting, and behavior documentation.
+- Phase 12: framework mapping, disclosure policy, and independent review readiness.
+- Phase 13: open-source governance and repository maintenance.
+
+Some deployment behaviors need a Docker daemon or a Kubernetes cluster. The
+repository marks these separately from local code tests. See
+[Known Limitations](known-limitations.md) and
+[Production Readiness](production-readiness.md).
 
 ---
 
@@ -64,6 +81,30 @@ For Phase 3–4 runtime dialing, `Scanner.ValidateDialTarget` validates every co
 
 ---
 
-## 5. Toolchain Requirement (`go 1.26` & `gobwas/ws v1.5.0`)
+## 5. Runtime Request Flow
 
-`go.mod` specifies `go 1.26.0` because `github.com/gobwas/ws v1.5.0` declares `go 1.26` in its upstream `go.mod`. Watchman retains `v1.5.0` intentionally over `v1.4.0` to preserve WebSocket handshake timeout binding (`Dialer.Timeout` across TLS/HTTP upgrade via `dialctx`), bounded pre-allocation (`internal/saferio`), `wsutil.MaxMessageSize`, stdlib `http.NewResponseController.Hijack()`, and elimination of `gobwas/pool`. Hosts running Go 1.25.4 with default `GOTOOLCHAIN=auto` resolve Go 1.26.0 automatically, whereas strictly offline `GOTOOLCHAIN=local` builds require Go `>= 1.26`.
+```text
+  Agent or tool
+      │
+      ├── HTTP /fetch or forward proxy ──▶ URL scan, SSRF, DLP, response scan
+      ├── WebSocket proxy ───────────────▶ frame scan, compression strip, limits
+      ├── MCP proxy or listener ─────────▶ input scan, tool scan, tool policy, response scan
+      └── Admin API ─────────────────────▶ kill switch, containment, approvals
+      │
+      ▼
+  Policy decision (ALLOW / WARN / BLOCK / REQUIRE_APPROVAL)
+      │
+      ├── Enforcement and containment
+      └── Signed receipt and hash-chained evidence
+              │
+              └── Optional remote delivery queue
+```
+
+Evidence verification runs offline with `watchman evidence verify`. Remote
+delivery does not prove that a remote system retains evidence immutably.
+
+---
+
+## 6. Toolchain Requirement (`go 1.26` & `gobwas/ws v1.5.0`)
+
+`go.mod` requires Go 1.26.0 and pins `toolchain go1.26.12`. CI, release, and container builds use the same patch version. `github.com/gobwas/ws v1.5.0` requires Go 1.26 and is kept at `v1.5.0` for bounded WebSocket handling (`wsutil.MaxMessageSize`), handshake timeout binding, and pre-allocation safeguards. Local builds use the toolchain directive; release checks require Go 1.26.12.

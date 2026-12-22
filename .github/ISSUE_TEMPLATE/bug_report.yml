@@ -1,0 +1,106 @@
+name: Bug report
+description: Report a reproducible bug that is not a security vulnerability.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities in a public issue. Follow
+        [SECURITY.md](https://github.com/Sourojitbanerjee/WatchmanAI/blob/main/SECURITY.md)
+        and use the private reporting route.
+
+        Remove credentials, tokens, private keys, real evidence, hostnames, and
+        production data before you submit this form.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and its impact.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give a minimal, repeatable sequence of commands or steps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect Watchman to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and logs
+      description: What happened? Include redacted logs or block details if useful.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Watchman version or commit
+      description: Paste `watchman version` output or the commit SHA if known.
+      placeholder: "v0.0.0-dev or commit SHA"
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Container or Kubernetes
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Affected area
+      description: Select all that apply.
+      multiple: true
+      options:
+        - "/fetch proxy"
+        - Forward proxy or CONNECT
+        - TLS interception
+        - WebSocket
+        - MCP stdio
+        - MCP HTTP or SSE
+        - MCP WebSocket
+        - A2A
+        - CLI or configuration
+        - Evidence or verification
+        - Container or Kubernetes
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant configuration
+      description: Paste only the relevant redacted settings.
+      render: yaml
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and did not find the same bug.
+          required: true
+        - label: I removed credentials, tokens, private keys, real evidence, and production data.
+          required: true
+        - label: This report is not a security vulnerability.
+          required: true

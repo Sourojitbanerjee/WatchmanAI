@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-15
 **Baseline Watchman Commit:** `4133088` (Phases 1–6 implemented; Apache-2.0)
-**Reference Snapshot Inspected:** Local Pipelock Community archive structure (`~/Downloads/pipelock-main.zip`), strictly excluding `enterprise/`, `cmd/license-service/`, and proprietary ELv2 components.
+**Reference Snapshot Inspected:** Local Pipelock Community archive (zip), strictly excluding `enterprise/`, `cmd/license-service/`, and proprietary ELv2 components.
 **Audit Scope:** Read-only code audit of `cmd/`, `internal/`, `configs/`, `deploy/`, `.github/`, `scripts/`, and `docs/` with zero application-code modifications.
 
 ---
@@ -21,7 +21,7 @@
 
 ### 1.1 Credential, API Key, Cloud Secret, DB Connection String, & Private Key Detection
 - **Status:** `IMPLEMENTED`
-- **Existing Watchman Implementation:** Built-in pattern set (`defaultDLPPatternSet` + immutable `coreDLPPatternSet`) in [dlp_patterns.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/config/dlp_patterns.go), compiled and scanned via [dlp_text.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/scanner/dlp_text.go), backed by [validators.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/scanner/validators.go) and [env_secrets.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/scanner/env_secrets.go).
+- **Existing Watchman Implementation:** Built-in pattern set (`defaultDLPPatternSet` + immutable `coreDLPPatternSet`) in [dlp_patterns.go](../internal/config/dlp_patterns.go), compiled and scanned via [dlp_text.go](../internal/scanner/dlp_text.go), backed by [validators.go](../internal/scanner/validators.go) and [env_secrets.go](../internal/scanner/env_secrets.go).
 - **Pipelock Community Capability:** Built-in DLP registry + validator-backed secret detection + keyword window scoping.
 - **Missing Functionality:** Connection strings without URL userinfo syntax (e.g., ADO.NET / ODBC `Password=...;Server=...`), SSH/Age/PEM private key edge variants without canonical ASCII headers, and broader SaaS/AI provider prefixes (e.g., Stripe restricted keys/Cloudflare/Linear/Resend coverage completeness check).
 - **Security Implications:** Lower risk; existing immutable core patterns (`AWS`, `GitHub`, `GitLab`, `Slack`, `Private Key`, `GCP Service Account`) cannot be weakened by config. False-negative gaps mainly affect non-URL DB DSNs and newer provider tokens.
@@ -43,7 +43,7 @@
 
 ### 1.3 Cryptocurrency Public Address Protection
 - **Status:** `MISSING`
-- **Existing Watchman Implementation:** Only *private keys* (`Bitcoin WIF`, `xprv`, `Ethereum 0x...` private keys) are in [dlp_patterns.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/config/dlp_patterns.go). No public address detector or address-substitution policy exists.
+- **Existing Watchman Implementation:** Only *private keys* (`Bitcoin WIF`, `xprv`, `Ethereum 0x...` private keys) are in [dlp_patterns.go](../internal/config/dlp_patterns.go). No public address detector or address-substitution policy exists.
 - **Pipelock Community Capability:** `internal/addressprotect` (`base58.go`, `bech32.go`, `chains.go`, `checker.go`, `compare.go`).
 - **Missing Functionality:** Base58Check (`BTC P2PKH/P2SH`), Bech32/Bech32m (`bc1...`), EIP-55 `Ethereum 0x` checksummed addresses, and Solana Base58 detection, plus outbound/response address substitution / unallowlisted destination crypto address policies.
 - **Security Implications:** Prompt injection or compromised MCP tool results can rewrite payment/wallet destination addresses silently without exfiltrating a private key.
@@ -54,7 +54,7 @@
 
 ### 1.4 Content-Level High-Entropy Secret Detection
 - **Status:** `PARTIALLY IMPLEMENTED` (`NEEDS SECURITY REVIEW`)
-- **Existing Watchman Implementation:** URL subdomain/path/query entropy (`CalculateSubdomainEntropy`, `ShannonEntropy`) lives in [entropy.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/scanner/entropy.go); HTTP body entropy exists inline in [pipeline.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/proxy/pipeline.go#L215-L240) using `strings.Fields(joined)` against `ContentEntropyThreshold`.
+- **Existing Watchman Implementation:** URL subdomain/path/query entropy (`CalculateSubdomainEntropy`, `ShannonEntropy`) lives in [entropy.go](../internal/scanner/entropy.go); HTTP body entropy exists inline in [pipeline.go](../internal/proxy/pipeline.go) using `strings.Fields(joined)` against `ContentEntropyThreshold`.
 - **Pipelock Community Capability:** Dedicated `internal/contententropy` scanner across bodies, headers, and MCP tool arguments/results with charset/UUID/hash/URL-slug false-positive guards.
 - **Missing Functionality:**
   1. **Bypass risk in JSON/structured text:** `strings.Fields` does not split on `=`, `:`, `"`, `'`, or `,` when adjacent to base64/hex tokens (`{"secret":"<token>"}` stays merged with quotes/keys, lowering or skewing entropy).
@@ -163,7 +163,7 @@
 ## 5. Stage 7E — Host-Level Containment
 
 ### 5.1 Linux Landlock, Seccomp, User Namespaces, Network Namespaces & nftables
-- **Status:** `MISSING` (currently only Sysfs/Procfs capability probing in [supervisor_linux.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/process/supervisor_linux.go))
+- **Status:** `MISSING` (currently only Sysfs/Procfs capability probing in [supervisor_linux.go](../internal/process/supervisor_linux.go))
 - **Existing Watchman Implementation:** `internal/process` runs `Setpgid`, `PR_SET_PDEATHSIG=SIGTERM`, and `prlimit64` (`RLIMIT_CORE=0`, `RLIMIT_NOFILE`, `RLIMIT_FSIZE`, optional `RLIMIT_AS`), and reports `landlock_lsm`/`userns_sysctl` probes accurately in `watchman sandbox probe` while documenting that kernel containment is not yet applied.
 - **Pipelock Community Capability:** `internal/sandbox` (`landlock_linux.go`, `seccomp_linux.go`, `launch_gate_linux.go`, `loopback_linux.go`, netns/nftables integration via `internal/cli/contain`).
 - **Missing Functionality:**
@@ -178,7 +178,7 @@
 
 ### 5.2 macOS Hardened Seatbelt Containment
 - **Status:** `PARTIALLY IMPLEMENTED` (`NEEDS SECURITY REVIEW`)
-- **Existing Watchman Implementation:** [supervisor_darwin.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/process/supervisor_darwin.go) wraps child commands with `/usr/bin/sandbox-exec -f watchman.sb` using `(allow default)`, denying reads to only 4 home dotdirs (`.ssh`, `.aws`, `.gnupg`, `.kube`) and restricting writes to `workspace` and `sandboxTmp`.
+- **Existing Watchman Implementation:** [supervisor_darwin.go](../internal/process/supervisor_darwin.go) wraps child commands with `/usr/bin/sandbox-exec -f watchman.sb` using `(allow default)`, denying reads to only 4 home dotdirs (`.ssh`, `.aws`, `.gnupg`, `.kube`) and restricting writes to `workspace` and `sandboxTmp`.
 - **Pipelock Community Capability:** Hardened macOS Seatbelt profile restricting network egress (loopback proxy only / denying direct remote sockets), denying broader credential stores (`~/.config`, `~/.netrc`, `~/.git-credentials`, browser/keychain/cloud creds, `$WATCHMAN_HOME`), and limiting IPC/process escape paths.
 - **Missing Functionality / Security Review Gap:** Because `(allow default)` permits all reads except 4 directories AND permits arbitrary direct TCP/UDP egress, a macOS sandboxed agent subprocess can still exfiltrate source code or `~/.netrc`/`~/.npmrc`/`~/.watchman` keys directly over the network, bypassing Watchman HTTP/MCP proxies!
 - **Proposed Independent Implementation:** Add configurable hardened Seatbelt network + sensitive-read isolation in `internal/process/supervisor_darwin.go` (optionally `(deny network-outbound)` except Watchman proxy localhost socket, expanded sensitive credential read-deny list including `$WATCHMAN_HOME`, `.npmrc`, `.netrc`, `.docker`, `.git-credentials`, `.env*`, plus strict flag controls preserving compatibility).
@@ -191,8 +191,8 @@
 ## 6. Stage 7F — Workspace Integrity Monitoring
 
 ### 6.1 Runtime File Integrity Baselines, Change Monitoring & Git Protection (`FileSentry`)
-- **Status:** `MISSING` (config struct `config.FileSentry` defined in [schema.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/config/schema.go#L604) with zero runtime code)
-- **Existing Watchman Implementation:** Offline `watchman scan` ([filescan.go](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/filescan/filescan.go)) and `watchman skill-scan --baseline` ([skillscan](file:///Users/sourojitbanerjee/Desktop/WatchmanAI/internal/skillscan)).
+- **Status:** `MISSING` (config struct `config.FileSentry` defined in [schema.go](../internal/config/schema.go) with zero runtime code)
+- **Existing Watchman Implementation:** Offline `watchman scan` ([filescan.go](../internal/filescan/filescan.go)) and `watchman skill-scan --baseline` ([skillscan](../internal/skillscan)).
 - **Pipelock Community Capability:** `internal/filesentry`, `internal/gitprotect`, `internal/projectscan`, `internal/sentry`.
 - **Missing Functionality:**
   - Runtime workspace integrity monitor covering `file_sentry.watch_paths`, `ignore_patterns`, `scan_content`, `action`, and `max_file_bytes`:

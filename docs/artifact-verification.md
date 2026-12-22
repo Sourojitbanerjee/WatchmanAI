@@ -5,25 +5,32 @@ an artifact whose verification fails.
 
 ## 1. Download
 
-Download the archive for your platform, the checksum file, the checksum
-signature bundle, the SBOM, build metadata, dependency inventory, and release
-manifest from the release page.
+Download all release assets from the release page. The checksum list, release
+manifest, and verification script cover the complete five-platform set: Linux
+amd64/arm64, Windows amd64, and macOS amd64/arm64.
 
 ```text
-watchman_1.2.3_linux_amd64.tar.gz
-watchman_1.2.3_linux_amd64.cdx.json
 watchman_1.2.3_checksums.txt
 watchman_1.2.3_checksums.txt.bundle
 watchman_1.2.3_build-info.txt
 watchman_1.2.3_dependencies.txt
 watchman_1.2.3_release-manifest.json
+watchman_1.2.3_<os>_<arch>.tar.gz          (all Unix targets)
+watchman_1.2.3_windows_amd64.zip
+watchman_1.2.3_<os>_<arch>.cdx.json       (all five targets)
 ```
+
+The archive for your platform is the one you install. The other platform
+archives and SBOMs are still needed for full checksum and `verify-release.sh`
+verification. If you download only one platform, remove the other lines from a
+copy of the checksum file before using `shasum -c`. `verify-release.sh` requires
+the full release directory.
 
 ## 2. Check integrity (all platforms)
 
 ```bash
 sha256sum --ignore-missing -c watchman_1.2.3_checksums.txt
-# macOS:
+# macOS (download all release assets first; shasum has no --ignore-missing):
 shasum -a 256 -c watchman_1.2.3_checksums.txt
 ```
 
@@ -63,9 +70,6 @@ dependency inventory, and SBOM structure. It does not verify signatures or
 provenance. Local release-candidate validation in this repository ran without
 `--strict` because `cosign` and `gh` were not installed; do not treat that as
 signature or provenance verification.
-
-Without `--strict`, only checksums and SBOM structure are checked and the tool
-says so.
 
 ## 4. Manual signature check
 

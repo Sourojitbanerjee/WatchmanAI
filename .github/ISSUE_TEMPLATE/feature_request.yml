@@ -1,0 +1,71 @@
+name: Feature request
+description: Propose a new feature, integration, or behavioral change.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution. For a large design change,
+        discuss the scope here before you write code. A feature request is a
+        proposal, not approval.
+
+        Do not report security vulnerabilities in a public issue. Follow
+        [SECURITY.md](https://github.com/Sourojitbanerjee/WatchmanAI/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or limitation
+      description: What problem are you trying to solve? What is missing or difficult today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or design you want.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What workarounds or other designs did you consider?
+
+  - type: dropdown
+    id: security-impact
+    attributes:
+      label: Security impact
+      description: Select all areas the change may affect.
+      multiple: true
+      options:
+        - No expected security impact
+        - Network mediation or dialing
+        - Detection or scanning
+        - Policy, approvals, containment, or kill switch
+        - MCP or A2A
+        - Evidence, signatures, or verification
+        - Configuration defaults or compatibility
+        - Process isolation or filesystem handling
+        - Deployment, CI, or release
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: security-details
+    attributes:
+      label: Security and compatibility details
+      description: Explain any effect on trust boundaries, defaults, compatibility, or documented limitations.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and documentation and did not find the same request.
+          required: true
+        - label: I did not include credentials, private keys, real evidence, or production data.
+          required: true

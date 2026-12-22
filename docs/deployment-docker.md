@@ -141,6 +141,11 @@ Validated commands:
 docker compose config        # passes
 ```
 
+The example config uses these secret file names: `admin_token`,
+`signing_key`, `remote_token`, `metrics_token`, and `siem_token`. Optional
+SIEM exporters use `splunk_token` and `elastic_token`. The files under
+`./secrets` must use the same names as the paths in `watchman.yaml`.
+
 The Compose file publishes all ports on `127.0.0.1` only. Do not change the
 admin or metrics mapping to `0.0.0.0` without a network control in front.
 
@@ -185,7 +190,8 @@ Restore into an empty volume with the same `65532:65532` ownership and `0700`
 mode, then verify:
 
 ```bash
-watchman evidence verify --dir /path/to/evidence --public-key <pub>
+watchman evidence verify /path/to/evidence --pub <pub> \
+  --require-signature --strict-permissions
 ```
 
 ## 9. Known limitations
@@ -197,5 +203,6 @@ watchman evidence verify --dir /path/to/evidence --public-key <pub>
 - The image contains no shell. Use `docker exec` with the Watchman binary for
   diagnostics, or copy evidence out and inspect it on the host.
 - The Docker build and container runtime were not executed in the environment
-  where these files were authored (no Docker daemon). Compose configuration
-  parsing was validated; treat image build as an operator check.
+  where these files were authored (no Docker daemon). `docker compose config`
+  and `watchman check -c deploy/docker/watchman.yaml.example` were validated.
+  Treat the image build and a full container run as operator checks.

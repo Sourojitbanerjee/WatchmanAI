@@ -42,14 +42,19 @@ Probe output never prints tokens, key material, or absolute paths.
   persisted under `fail_closed`. Restore storage; do not silence the probe.
 - Emergency controls: `KILL_SWITCH` and `CONTAIN` are never blocked by evidence
   or telemetry failure. Trigger them through the authenticated admin API
-  (`POST /killswitch`, `POST /contain`) or `SIGUSR1` for kill-switch toggle.
+  (`POST /api/v1/killswitch`, `POST /api/v1/containment/contain`; other
+  endpoints are `/api/v1/killswitch/status`,
+  `/api/v1/containment/release`, `/api/v1/approvals`, and
+  `/api/v1/approvals/{id}`) or `SIGUSR1` for kill-switch toggle.
 
 ## Routine checks
 
 ```bash
 watchman check -c /etc/watchman/watchman.yaml
 watchman health --json
-watchman evidence verify --dir /var/lib/watchman/evidence --public-key <pub>
+watchman evidence verify /var/lib/watchman/evidence --pub <pub> \
+  --require-signature --strict-permissions
+watchman evidence status --config /etc/watchman/watchman.yaml --pub <pub>
 watchman evidence delivery-status --config /etc/watchman/watchman.yaml
 watchman telemetry status --config /etc/watchman/watchman.yaml --json
 ```
@@ -91,10 +96,16 @@ object lock or retention is configured and verified.
 Docker Compose:
 
 ```bash
-docker compose pull
+docker compose build
 docker compose up -d
 docker compose logs --tail=50 watchman
 ```
+
+The default Compose service builds the local `watchman:local` image from this
+checkout. It does not pull a published Watchman image because the release
+workflow does not push to a registry. If you set `WATCHMAN_IMAGE` to a registry
+image that your organization publishes, run `docker compose pull` instead of
+`docker compose build`.
 
 Kubernetes:
 

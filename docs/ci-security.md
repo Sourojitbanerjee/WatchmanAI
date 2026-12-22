@@ -1,8 +1,9 @@
 # CI security model
 
-Watchman uses two GitHub Actions workflows. Neither workflow can write to the
-repository, publish artifacts, or read repository secrets beyond the automatic
-read-only token.
+Watchman uses four GitHub Actions workflows. CI, scheduled fuzzing, and
+continuous security assurance use read-only repository permissions. The release
+workflow uses narrow write permissions only in its build and optional draft
+release jobs.
 
 ## Workflows
 
@@ -10,19 +11,25 @@ read-only token.
 |----------|------|----------|---------|
 | CI | `.github/workflows/ci.yml` | `pull_request`, push to `main`, manual | Validation, tests, race, fuzz smoke, cross-builds, deployment checks, scanners, container smoke |
 | Scheduled fuzzing | `.github/workflows/fuzz-scheduled.yml` | daily 03:00 UTC, manual | One 180 s run per fuzz target |
+| Continuous Security Assurance | `.github/workflows/security-continuous.yml` | daily 04:00 UTC, manual | Module integrity, govulncheck, Phase 8 security regressions, and deployment/configuration drift checks |
 | Release build | `.github/workflows/release.yml` | semver tag push, manual with an existing tag | Reproducible artifacts, SBOMs, provenance, keyless signatures. No registry push, no tag creation, no automatic release |
 
-Both use `concurrency` groups. The CI group cancels superseded runs; the fuzz
-group never cancels a running job.
+All four use `concurrency` groups. CI cancels superseded runs; the fuzz,
+continuous assurance, and release groups do not cancel in-progress runs.
 
 ## Permissions
 
 - Workflow default: `contents: read` only.
-- The dependency/secret scan job adds `pull-requests: read` so gitleaks can read
-  PR metadata.
+- The CI dependency/secret scan job adds `pull-requests: read` so gitleaks can
+  read PR metadata.
+- The release build and container jobs add `id-token: write` and
+  `attestations: write`. The optional manual draft-release job adds
+  `contents: write`. No workflow creates a tag, pushes an image, or publishes a
+  package.
 - No job uses `pull_request_target`.
 - Fork pull requests get no repository secrets. The workflows do not reference
-  `secrets.*` except the automatic `GITHUB_TOKEN` for gitleaks.
+  `secrets.*` except the automatic `GITHUB_TOKEN` for gitleaks and the optional
+  manual draft release.
 
 `actions/checkout` runs with `persist-credentials: false`, so the token is not
 left in `.git/config` for later steps.
@@ -98,9 +105,10 @@ patch is pinned by the `toolchain` directive and build scripts.
   and standard library. A failure blocks CI. Findings are real call paths, but
   reachability analysis can still miss risky code that is only called through
   reflection or generated code.
-- **gitleaks** (`v2.3.9`, default rules plus `.gitleaks.toml`): one allowlist
-  entry for a synthetic DLP test fixture. No broad path exclusions. A finding
-  must be fixed or explicitly, narrowly allowlisted with a reason.
+- **gitleaks** (`v2.3.9`, default rules plus `.gitleaks.toml`): narrow
+  allowlists for synthetic DLP and content-entropy test fixtures. No broad path
+  exclusions. A finding must be fixed or explicitly, narrowly allowlisted with
+  a reason.
 - No overlapping scanners are added. Dependabot or CodeQL can be enabled in
   repository settings; they are not configured here.
 
@@ -110,7 +118,8 @@ patch is pinned by the `toolchain` directive and build scripts.
    block force pushes.
 2. Allow GitHub Actions to run from the repository only.
 3. Enable secret scanning and push protection for the repository.
-4. Enable private vulnerability reporting.
+4. Enable private vulnerability reporting. This is required for the route in
+   [`SECURITY.md`](../SECURITY.md).
 5. If the organisation uses gitleaks-action, set `GITLEAKS_LICENSE` as an
    organisation secret. Personal and public repositories do not need it.
 6. Keep the default workflow token read-only (Settings → Actions → General).

@@ -97,7 +97,15 @@ fuzz-smoke:
 		"./internal/network FuzzIPClassification" \
 		"./internal/network FuzzDNSAnswerProcessing" \
 		"./internal/network FuzzPolicyEvaluation" \
-		"./internal/proxy FuzzRedirectDestinationValidation" ; do \
+		"./internal/proxy FuzzRedirectDestinationValidation" \
+		"./internal/jsonscan FuzzRejectDuplicateKeys" \
+		"./internal/mcp/jsonrpc FuzzValidateAndParseJSONRPC" \
+		"./internal/mcp/transport FuzzTransportSSEReader" \
+		"./internal/protocol FuzzValidateRequestSemantics" \
+		"./internal/protocol FuzzValidateResponseSemantics" \
+		"./internal/proxy FuzzParseClientHelloSNI" \
+		"./internal/responseencoding FuzzDecodeRequestBody" \
+		"./internal/wsutil FuzzValidateFrameHeader" ; do \
 		set -- $$pair; \
 		echo "fuzz: $$2 (10s)"; \
 		go test "$$1" -run '^$$' -fuzz "^$$2$$" -fuzztime=10s; \

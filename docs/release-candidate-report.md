@@ -3,7 +3,7 @@
 - Date: 2026-12-21
 - Candidate version: `0.0.0-rc.1`
 - Candidate source snapshot: `2a39a53d95bb391a6639f98403b527a4fb454033` (local snapshot commit, not a repository commit or tag)
-- Candidate artifact directory: `/tmp/watchman-rc-src/dist`
+- Candidate artifact directory: `dist` directory inside a temporary snapshot
 - Decision: **Not ready for release.** The local macOS arm64 binary candidate passes its build, integrity, SBOM, CLI, configuration, and security smoke checks, but release blockers remain.
 - Actions not taken: no Git tag created, no artifact published, no GitHub release created.
 
@@ -37,7 +37,7 @@ Environment:
 | Configuration loading | Pass | Generated balanced config validated; missing config exit 2; malformed YAML exit 2; group/world-writable config (mode 0666) rejected exit 2. |
 | Security-related commands | Pass for tested cases | `watchman test` passed 12/12 attack/benign vectors. `scan` detected U+202E and exited 1. `explain --text` blocked prompt injection and exited 3. `signing keygen/sign/verify` passed. Signed `evidence record/verify` returned `VALID` and authenticated signature. |
 | Runtime proxy startup | Pass smoke | `watchman run --listen 127.0.0.1:18888 --forward --ws` started and printed listening message; process stayed alive until stopped by test. |
-| Docker image build | **Blocked** | `docker build -t watchman:0.0.0-rc.1 .` failed because `/Users/sourojitbanerjee/.docker/run/docker.sock` does not exist. No image, container SBOM, or container metadata was produced. |
+| Docker image build | **Blocked** | `docker build -t watchman:0.0.0-rc.1 .` failed because the Docker daemon was unavailable (the local Docker socket did not exist). No image, container SBOM, or container metadata was produced. |
 | Deployment manifests | Static pass; runtime and release image blocked | `make check-deploy` exit 0; `kubectl kustomize deploy/kubernetes` exit 0 (368 rendered lines); `docker compose config` exit 0. Manifests use placeholder `watchman:0.0.0-dev`, `watchman:local`, and tag-pinned `busybox:1.38.0`; no live cluster or Compose runtime test. |
 | Existing test suites | Pass | `go test -count=1 ./...` exit 0; `go test -race -count=1 ./...` exit 0; `make vet fmt-check source-header-check check-toolchain check-deploy check-drift` exit 0; `make verify-repro` exit 0 for all five targets. |
 | Installation and verification instructions | **Partial failure** | Full asset download can be verified and installed locally. Documented single-platform download flow fails checksum verification on macOS and fails `verify-release.sh`; README lacks a binary release installation section. Details below. |
@@ -76,7 +76,7 @@ Classification key:
 - `docs/artifact-verification.md` contains a stale duplicate sentence saying non-strict mode checks only checksums and SBOM structure; the script also checks build-info, release manifest, and dependency inventory. Fix with RB-03.
 - SBOM validation is structural and checks identity, revision, and components; it is not full CycloneDX schema validation, license review, or a safety certification.
 - The local RC is unsigned and unattested. It must not be presented as a signed release artifact.
-- The local snapshot commit exists only in `/tmp/watchman-rc-src`; it is not in repository history.
+- The local snapshot commit exists only in the temporary snapshot directory; it is not in repository history.
 - No live remote evidence sink, SIEM, Kubernetes cluster, or non-host platform runtime was tested in this phase.
 - `watchman scan` and `watchman explain` returning nonzero on detected findings is expected security behavior; `watchman test` returned 0 with 12/12 passes.
 

@@ -146,9 +146,15 @@ the rating as it learns more. The project will explain a decision when it closes
 a report as invalid, duplicated, out of scope, or already known.
 
 Reports about documented architectural limits, such as direct child-process
-network bypass and opaque HTTPS without TLS interception, are useful when they
-show a new bypass or a missing mitigation. They may be handled as known risk
-rather than a new vulnerability.
+network bypass (R-01) and opaque HTTPS without TLS interception (R-02), are
+useful when they show a new bypass or a missing mitigation. They may be handled
+as known risk rather than a new vulnerability. Phase 16 adds opt-in,
+fail-closed `sandbox.network_mode: deny` for supervised children (macOS Seatbelt
+`(deny network*)`, Linux `CLONE_NEWNET`; unsupported platforms fail closed) and
+explicit `inspection_scope` / `payload_inspection` labels on CONNECT decisions,
+headers, and evidence. The default remains `inherit` with opaque CONNECT, and
+R-01/R-02 are not accepted on the project owner's behalf; see
+[`docs/phase16-security-remediation-report.md`](docs/phase16-security-remediation-report.md).
 
 ## Remediation workflow
 

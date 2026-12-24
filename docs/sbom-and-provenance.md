@@ -115,12 +115,24 @@ digest file with keyless cosign. No registry push happens in this stage, so
 there is no published registry manifest digest yet. When publication is added,
 the manifest digest must be signed and pinned by digest, not by tag.
 
+Local Stage 17 validation built the same `linux/amd64` + `linux/arm64` OCI
+archive with Buildx, generated a CycloneDX container SBOM with `syft v1.57.0`,
+recorded Buildx metadata and the platform manifests/config digests, and wrote
+the Go module dependency inventory. The SBOM was checked as valid JSON with
+CycloneDX 1.6 structure and dependency components. No registry push, cosign
+signature, or GitHub attestation was produced locally because those tools and
+identities are unavailable outside the GitHub workflow; the local artifacts
+must not be described as signed or attested. See
+[phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
+
 ## Limitations
 
 - The release workflow has not been executed from GitHub-hosted runners here.
   Provenance and keyless signature verification are therefore documented, not
   runtime-tested.
-- The container image was not built locally (no Docker daemon), so its SBOM and
-  digest are not validated in this environment.
+- The container image, OCI archive, SBOM, and digest metadata were validated
+  locally in Stage 17. Release-workflow OCI SBOM generation on GitHub-hosted
+  runners, provenance attestations, and keyless signatures have not been run.
 - SBOM license detection can be wrong or incomplete. Treat it as a starting
-  point, not a legal review.
+  point, not a legal review. The container SBOM is a structural validation, not
+  a full CycloneDX schema validation, vulnerability scan, or license audit.

@@ -214,6 +214,7 @@ func Defaults() *Config {
 			},
 		},
 		Sandbox: Sandbox{
+			NetworkMode:             SandboxNetworkInherit,
 			MaxOpenFiles:            4096,
 			MaxFileSizeMB:           1024,
 			GracefulShutdownSeconds: 5,
@@ -725,6 +726,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Airlock.Timers.DrainMinutes == 0 {
 		c.Airlock.Timers.DrainMinutes = def.Airlock.Timers.DrainMinutes
+	}
+	if c.Sandbox.NetworkMode == "" {
+		c.Sandbox.NetworkMode = def.Sandbox.NetworkMode
 	}
 	if c.Sandbox.MaxOpenFiles == 0 {
 		c.Sandbox.MaxOpenFiles = def.Sandbox.MaxOpenFiles

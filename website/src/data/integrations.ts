@@ -45,9 +45,9 @@ export const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
   },
   {
     id: 'presets',
-    title: 'Configuration presets (not plugins)',
+    title: 'Starter policies (not plugins)',
     caveat:
-      'Built-in YAML policy files with allowlist and action defaults. They are not native IDE plugins or SDKs.',
+      'Built-in YAML policy files with allowlist and action defaults. They are not native editor plugins or SDKs.',
     items: [
       { name: 'strict.yaml', detail: 'Allowlist-only, default block posture.' },
       { name: 'balanced.yaml', detail: 'Blocklist posture, default warn (safety controls enforced).' },

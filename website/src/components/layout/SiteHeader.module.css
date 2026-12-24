@@ -12,10 +12,11 @@
 }
 
 .scrolled {
-  border-bottom-color: var(--color-rule-subtle);
+  border-bottom-color: var(--color-glass-border);
   background-color: var(--color-glass-nav);
-  -webkit-backdrop-filter: blur(16px) saturate(110%);
-  backdrop-filter: blur(16px) saturate(110%);
+  box-shadow: var(--shadow-edge-top);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
 }
 
 @supports not (backdrop-filter: blur(1px)) {

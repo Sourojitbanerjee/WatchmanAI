@@ -78,7 +78,9 @@ and never repairs local or remote data.`,
 				return cliutil.ExitCodeError(cliutil.ExitConfig, fmt.Errorf("use either --remote-dir or --remote-endpoint, not both"))
 			}
 			if remoteDir == "" && remoteEndpoint == "" {
-				return cliutil.ExitCodeError(cliutil.ExitConfig, fmt.Errorf("one of --remote-dir or --remote-endpoint is required"))
+				if strings.TrimSpace(sinkName) == "" || strings.TrimSpace(remoteConfig) == "" {
+					return cliutil.ExitCodeError(cliutil.ExitConfig, fmt.Errorf("one of --remote-dir, --remote-endpoint, or --remote-config with --sink is required"))
+				}
 			}
 
 			report := verifyRemoteReport{}

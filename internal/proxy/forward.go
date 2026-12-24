@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -84,8 +85,31 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	connCtx := withProxyActionContext(r.Context(), r, TransportConnect, scanURL, nil)
+	normHost := destination.NormalizeHost(host)
+	tlsConfigured := cfg.TLSInterception.Enabled
+	passthroughDomain := tlsConfigured && destination.MatchesDomainList(normHost, cfg.TLSInterception.PassthroughDomains)
+	if tlsConfigured && p.CertCache == nil {
+		block := decision.Block(TransportConnect, "tls_interception", blockreason.TLSHandshakeFailed, "TLS interception is enabled but no CA certificate cache is loaded")
+		block.SetMeta("inspection_scope", "unavailable")
+		block.SetMeta("payload_inspection", "unavailable")
+		_ = p.emitDecision(connCtx, "connect_tls_unavailable", r.Method, scanURL, reqID, block, "blocked")
+		blockreason.WriteJSONError(w, block.BlockInfo(reqID), http.StatusServiceUnavailable, "CONNECT blocked: TLS interception is enabled but unavailable")
+		return
+	}
+	shouldIntercept := tlsConfigured && !passthroughDomain
+	inspectionScope := "opaque_connect"
+	inspectionAvailability := "unavailable"
+	if shouldIntercept {
+		inspectionScope = "tls_intercept"
+		inspectionAvailability = "available_after_tls_handshake"
+	} else if passthroughDomain {
+		inspectionScope = "opaque_passthrough"
+	}
+
 	res, _ := p.scanner().ScanConnect(connCtx, scanURL)
 	d := p.applyAdapter(connCtx, decision.FromScannerResult(res, scanURL, TransportConnect))
+	d.SetMeta("inspection_scope", inspectionScope)
+	d.SetMeta("payload_inspection", inspectionAvailability)
 	if eErr := p.emitDecision(connCtx, "connect", r.Method, scanURL, reqID, d, evidenceOutcomeFor(d, false)); eErr != nil && d.Allowed {
 		evBlock := decision.Block(TransportConnect, "evidence", blockreason.EvidenceFailure, eErr.Error())
 		blockreason.WriteJSONError(w, evBlock.BlockInfo(reqID), http.StatusForbidden, "CONNECT blocked: durable evidence persistence failed")
@@ -117,8 +141,6 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Optional TLS MITM interception when enabled and domain not passed through.
-	normHost := destination.NormalizeHost(host)
-	shouldIntercept := cfg.TLSInterception.Enabled && p.CertCache != nil && !destination.MatchesDomainList(normHost, cfg.TLSInterception.PassthroughDomains)
 	sessID, agentID, _ := extractRequestIdentities(r)
 	if shouldIntercept {
 		var closeTarget func()
@@ -138,7 +160,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		closeTarget = func() { _ = clientConn.Close() }
 		defer clientConn.Close()
-		_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+		_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\nX-Watchman-Inspection-Scope: tls_intercept\r\n\r\n"))
 		p.interceptTLSTunnel(r.Context(), clientConn, host, port, snapPtr, reqID, sessID, agentID, r.RemoteAddr)
 		return
 	}
@@ -179,7 +201,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	closeClient = func() { _ = clientConn.Close() }
 	defer clientConn.Close()
-	_, _ = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+	_, _ = fmt.Fprintf(clientConn, "HTTP/1.1 200 Connection Established\r\nX-Watchman-Inspection-Scope: %s\r\n\r\n", inspectionScope)
 	_ = brw
 
 	relayConn := net.Conn(clientConn)
@@ -249,6 +271,10 @@ func (p *Proxy) interceptTLSTunnel(ctx context.Context, clientConn net.Conn, tar
 	err := tlsClient.HandshakeContext(hsCtx)
 	hsCancel()
 	if err != nil {
+		block := decision.Block(TransportConnect, "tls_handshake", blockreason.TLSHandshakeFailed, "TLS client handshake failed")
+		block.SetMeta("inspection_scope", "tls_intercept")
+		block.SetMeta("payload_inspection", "unavailable")
+		_ = p.emitDecision(context.WithoutCancel(ctx), "tls_handshake_failed", http.MethodConnect, net.JoinHostPort(targetHost, targetPort), reqID, block, "blocked")
 		return
 	}
 	defer tlsClient.Close()
@@ -475,6 +501,14 @@ func (p *Proxy) forwardHTTPRequest(
 			blockreason.WriteJSONError(w, blockreason.New(dialBlock.Reason, blockreason.SeverityCritical, blockreason.RetryNever).WithLayer("ssrf").WithRequestID(reqID), http.StatusForbidden, "dial blocked: "+string(dialBlock.Reason))
 			return
 		}
+		if isTLSCertValidationError(err) {
+			block := decision.Block(transportName, "tls_upstream", blockreason.TLSValidationFailed, "upstream TLS certificate validation failed")
+			block.SetMeta("inspection_scope", "tls_intercept")
+			block.SetMeta("payload_inspection", "unavailable")
+			_ = p.emitDecision(r.Context(), "https_upstream_tls_failed", r.Method, targetURL.String(), reqID, block, "blocked")
+			blockreason.WriteJSONError(w, block.BlockInfo(reqID), http.StatusBadGateway, "upstream TLS certificate validation failed")
+			return
+		}
 		blockreason.WriteJSONError(w, blockreason.New(blockreason.ResponseIncomplete, blockreason.SeverityMedium, blockreason.RetryLater).WithLayer("forward_proxy"), http.StatusBadGateway, "upstream HTTP error: "+redact.SanitizeLogString(err.Error()))
 		return
 	}
@@ -572,6 +606,16 @@ func (p *Proxy) inspectRedirectLocation(ctx context.Context, r *http.Request, ba
 		return evBlock, false
 	}
 	return rd, rd.Allowed
+}
+
+func isTLSCertValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid)
 }
 
 func copyProxyHeaders(dst, src http.Header) {

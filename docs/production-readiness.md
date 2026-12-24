@@ -117,18 +117,27 @@ No CRITICAL findings were confirmed. No security control was weakened.
    signatures are designed and statically checked but have never been produced
    or verified by a real GitHub run. Until that happens, no release can be
    called supply-chain verified.
-2. **Container image not built or run.** The image, its SBOM, and its digest
-   path are untested. Build and smoke-test the image on a Docker host before
-   deployment.
-3. **No cluster test.** Manifests validate, but probes, NetworkPolicy, volume
-   ownership, and the single-writer lock have not been exercised on Kubernetes.
+2. **Runtime validation is single-host and single-node.** Stage 17 built and
+   ran the image, Compose deployment, OCI/SBOM path, and Kubernetes manifests,
+   but only on Docker Desktop (macOS arm64) and one kind node with kindnet and
+   local-path storage. Multi-node clusters, other CNI plugins, Linux-host
+   bind-mount ownership, real persistent-volume failure injection, IPv6 egress,
+   and container signature/attestation verification remain unvalidated. See
+   [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
+3. **Single-writer enforcement is operational, not a startup mutex.** The
+   runtime permits a second cooperating process on the same local evidence
+   volume and serializes each append with `flock`; deployments must keep
+   `replicas: 1`, `Recreate`, and one ReadWriteOnce claim. There is no
+   distributed lock for shared network volumes.
 4. **No real remote evidence receiver test.** Delivery, acknowledgement, retry,
    and drain are covered with local TLS test servers. A production receiver
    contract test and retention/immutability configuration are still required.
 5. **Keyless trust root is unexercised.** The documented `cosign` and `gh`
-   verification commands have not been run against a real release.
-6. **Base images are tag-pinned, not digest-pinned.** Release builds must pass
-   digest-pinned builder and runtime images.
+   verification commands have not been run against a real release. Local OCI
+   archive, SBOM, metadata, and dependency inventory were not signed or attested.
+6. **Docker Compose restart semantics need operator awareness.** `docker kill`
+   is treated as a manual stop and does not trigger `unless-stopped`; process
+   failure/SIGTERM does. Pre-created named volumes survive `docker compose down -v`.
 
 Do not treat "tests pass" as proof of production readiness. The blockers above
 are process and environment gaps, not unit-test gaps.

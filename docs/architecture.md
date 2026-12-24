@@ -48,6 +48,7 @@ Project phases:
 - Phase 11: installation, integration, troubleshooting, and behavior documentation.
 - Phase 12: framework mapping, disclosure policy, and independent review readiness.
 - Phase 13: open-source governance and repository maintenance.
+- Phase 16: security architecture remediation and adversarial validation (network isolation mode, explicit CONNECT inspection scope, TLS failure evidence, and test-gap coverage).
 
 Some deployment behaviors need a Docker daemon or a Kubernetes cluster. The
 repository marks these separately from local code tests. See
@@ -89,6 +90,7 @@ For Phase 3–4 runtime dialing, `Scanner.ValidateDialTarget` validates every co
       ├── HTTP /fetch or forward proxy ──▶ URL scan, SSRF, DLP, response scan
       ├── WebSocket proxy ───────────────▶ frame scan, compression strip, limits
       ├── MCP proxy or listener ─────────▶ input scan, tool scan, tool policy, response scan
+      ├── Supervised child ──────────────▶ process supervision; opt-in OS network denial (`sandbox.network_mode: deny`)
       └── Admin API ─────────────────────▶ kill switch, containment, approvals
       │
       ▼
@@ -99,6 +101,27 @@ For Phase 3–4 runtime dialing, `Scanner.ValidateDialTarget` validates every co
               │
               └── Optional remote delivery queue
 ```
+
+Phase 16 details:
+
+- CONNECT decisions are explicitly tagged with `inspection_scope`
+  (`opaque_connect`, `opaque_passthrough`, `tls_intercept`, or `unavailable`)
+  and `payload_inspection` (`unavailable` or
+  `available_after_tls_handshake`). Opaque tunnels never claim payload
+  inspection; the 200 response advertises the scope in
+  `X-Watchman-Inspection-Scope`, and evidence summaries include an
+  `[watchman_inspection: ...]` marker.
+- TLS interception fails closed when enabled without a loaded CA cache. Client
+  handshake failures record blocked `tls_handshake_failed` evidence; upstream
+  certificate validation failures record blocked `tls_validation_failed`
+  evidence and return HTTP 502. Hot reload rejects TLS CA/cache setting changes.
+- Active SSE, WebSocket, CONNECT, and MCP HTTP SSE streams register in the
+  shared `ConnRegistry` so a kill switch tears them down and records partial
+  delivery (`stream_cancelled`, `partial_forwarded`).
+- `sandbox.network_mode: inherit` remains the default. `deny` enforces macOS
+  Seatbelt `(deny network*)` or Linux `CLONE_NEWNET` and fails closed where it
+  cannot be enforced. The architecture still does not claim complete traffic
+  mediation; see `docs/phase16-security-remediation-report.md`.
 
 Evidence verification runs offline with `watchman evidence verify`. Remote
 delivery does not prove that a remote system retains evidence immutably.

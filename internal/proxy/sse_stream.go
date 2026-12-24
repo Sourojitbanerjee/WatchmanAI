@@ -94,7 +94,23 @@ func (p *Proxy) streamHTTPResponseSSE(
 	idleTimeout := time.Duration(streamCfg.IdleTimeoutSeconds) * time.Second
 
 	normHost := destination.NormalizeHost(targetHost)
-	ctx := r.Context()
+	streamCtx, streamCancel := context.WithCancel(r.Context())
+	defer streamCancel()
+	ctx := streamCtx
+	if p.Conns != nil {
+		sessID, agentID, _ := extractRequestIdentities(r)
+		regID, regErr := p.registerTunnelCloseBounded(sessID, agentID, func() {
+			_ = resp.Body.Close()
+			streamCancel()
+		})
+		if regErr != nil {
+			d := decision.Block(transportName, "stream_registry", blockreason.RateLimit, regErr.Error())
+			_ = p.emitDecision(ctx, "http_response", r.Method, targetURL, reqID, d, "blocked")
+			blockreason.WriteJSONError(w, d.BlockInfo(reqID), http.StatusTooManyRequests, "active stream capacity exceeded")
+			return
+		}
+		defer p.unregisterTunnelClose(regID)
+	}
 	var sseBody io.Reader = resp.Body
 	if maxTotal > 0 {
 		sseBody = io.LimitReader(resp.Body, maxTotal+1)

@@ -660,6 +660,14 @@ func (c *Config) validateEnforcement() error {
 	if c.Airlock.Timers.SoftMinutes <= 0 || c.Airlock.Timers.HardMinutes <= 0 || c.Airlock.Timers.DrainMinutes <= 0 {
 		return fmt.Errorf("airlock timer minutes must be positive")
 	}
+	switch c.Sandbox.NetworkMode {
+	case "", SandboxNetworkInherit, SandboxNetworkDeny:
+	default:
+		return fmt.Errorf("sandbox.network_mode %q must be %q or %q", c.Sandbox.NetworkMode, SandboxNetworkInherit, SandboxNetworkDeny)
+	}
+	if c.Sandbox.NetworkMode == SandboxNetworkDeny && !c.Sandbox.Enabled {
+		return fmt.Errorf("sandbox.network_mode %q requires sandbox.enabled=true", SandboxNetworkDeny)
+	}
 	if c.Sandbox.BestEffort && c.Sandbox.Strict {
 		return fmt.Errorf("sandbox.strict and sandbox.best_effort cannot both be true")
 	}

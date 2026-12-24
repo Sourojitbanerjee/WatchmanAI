@@ -726,6 +726,11 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		// Send response headers immediately. A GET SSE stream may stay idle until
+		// a server notification arrives; clients must not block waiting for it.
+		flusher.Flush()
+	}
 
 	bw := bufio.NewWriter(w)
 	windowBytes := streamCfg.WindowBytes
@@ -755,6 +760,12 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 	}
 	var totalBytes int64
 	eventsForwarded := 0
+	recordStreamCancel := func() {
+		d := decision.Allow("mcp_http_sse", "response_stream")
+		d.SetMeta("stream_cancelled", "true")
+		d.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
+		_ = h.emitDecision(context.WithoutCancel(sseCtx), "mcp_sse_cancelled", "SSE", "", "", d, "execution_failed")
+	}
 	limitBlock := func(summary string) {
 		d := decision.Block("mcp_http_sse", "response", blockreason.ResponseSize, summary)
 		d.SetMeta("partial_forwarded", strconv.FormatBool(eventsForwarded > 0))
@@ -768,6 +779,7 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 	}
 	for evCount := 0; ; evCount++ {
 		if sseCtx.Err() != nil {
+			recordStreamCancel()
 			return
 		}
 		if evCount >= maxEvents || (maxTotal > 0 && totalBytes >= maxTotal) {
@@ -776,6 +788,10 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		}
 		evData, err := sse.ReadMessage()
 		if err != nil {
+			if sseCtx.Err() != nil {
+				recordStreamCancel()
+				return
+			}
 			if !errors.Is(err, io.EOF) {
 				errMsg := jsonrpc.BuildErrorResponse(nil, jsonrpc.CodeInternalError, "watchman aborted incomplete SSE stream")
 				_, _ = fmt.Fprintf(bw, "data: %s\n\n", errMsg)
@@ -790,6 +806,24 @@ func (h *HTTPHandler) relaySSEResponse(w http.ResponseWriter, ctx context.Contex
 		if maxTotal > 0 && totalBytes > maxTotal {
 			limitBlock(fmt.Sprintf("MCP SSE stream exceeds %d byte inspection cap", maxTotal))
 			return
+		}
+		// Streamable HTTP servers may send an empty-data SSE priming event to
+		// establish the event ID for resumability. It carries no JSON-RPC payload;
+		// forward it unchanged instead of treating it as malformed JSON-RPC.
+		if len(evData) == 0 {
+			if sse.LastEventType() != "" {
+				_, _ = fmt.Fprintf(bw, "event: %s\n", sse.LastEventType())
+			}
+			if sse.LastEventID() != "" {
+				_, _ = fmt.Fprintf(bw, "id: %s\n", sse.LastEventID())
+			}
+			_, _ = fmt.Fprint(bw, "data: \n\n")
+			_ = bw.Flush()
+			if flusher != nil {
+				flusher.Flush()
+			}
+			eventsForwarded++
+			continue
 		}
 		if h.inspector != nil && h.inspector.Scanner != nil {
 			combined := string(rolling.Add(sseInspectionText(evData)))

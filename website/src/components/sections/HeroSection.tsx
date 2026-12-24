@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { m, useReducedMotion, useScroll, useTransform } from 'motion/react';
-import { DOCS_URL, REPO_URL } from '../../data/navigation';
-import { Button, Reveal } from '../ui';
+import { REPO_URL } from '../../data/navigation';
+import { Button, Reveal, TextReveal } from '../ui';
 import { HeroBoundaryPreview } from './HeroBoundaryPreview';
 import styles from './HeroSection.module.css';
 
@@ -31,19 +31,21 @@ export function HeroSection() {
 
       <div className={`container grid-12 ${styles.inner}`}>
         <div className={styles.copyColumn}>
-          <Reveal immediate offsetY={12}>
-            <h1 id="hero-heading" className={styles.headline}>
-              Your AI agents need a security boundary.
-            </h1>
-          </Reveal>
+          <TextReveal
+            as="h1"
+            id="hero-heading"
+            text="Your AI agents need a security boundary."
+            className={styles.headline}
+            immediate
+          />
 
-          <Reveal immediate delayIndex={1} offsetY={10}>
+          <Reveal immediate delayIndex={2} offsetY={10}>
             <p className={styles.lead}>
-              Watchman inspects agent activity, evaluates policy, and contains unsafe mediated actions.
+              Watchman checks what your AI agents try to do, stops actions that break your rules, and keeps a record you can verify.
             </p>
           </Reveal>
 
-          <Reveal immediate delayIndex={2} offsetY={8}>
+          <Reveal immediate delayIndex={3} offsetY={8}>
             <div className={styles.actions}>
               <Button
                 href={REPO_URL}
@@ -53,18 +55,13 @@ export function HeroSection() {
               >
                 View on GitHub
               </Button>
-              <Button
-                href={DOCS_URL}
-                variant="secondary"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Read the docs
+              <Button href="#demo" variant="secondary">
+                Try the walkthrough
               </Button>
             </div>
           </Reveal>
 
-          <Reveal immediate delayIndex={3} offsetY={6}>
+          <Reveal immediate delayIndex={4} offsetY={6}>
             <ul className={styles.factRow} aria-label="Project overview">
               <li className={styles.factItem}>Built in Go</li>
               <li className={styles.factItem}>Apache-2.0</li>

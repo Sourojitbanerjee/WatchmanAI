@@ -20,7 +20,13 @@ docker build \
   -t watchman:0.1.0 .
 ```
 
-For release builds, pin both base images by digest:
+The Dockerfile defaults pin both base images by multi-architecture index
+digest:
+
+- `golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0`
+- `gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab`
+
+Override them only with a reviewed digest-pinned image:
 
 ```bash
 docker build \
@@ -131,14 +137,26 @@ docker compose up -d --no-start
 docker run --rm -v watchman_watchman-evidence:/e -v watchman_watchman-queue:/q \
   busybox:1.38.0 sh -c 'chown -R 65532:65532 /e /q && chmod 0700 /e /q'
 docker compose up -d
+
 docker compose ps
 docker compose logs -f watchman
+```
+
+The named volumes are pre-created outside Compose so their ownership can be
+fixed before first start. Compose warns about that, and `docker compose down -v`
+skips such externally created volumes. Remove them explicitly only when you
+intend to discard evidence:
+
+```bash
+docker compose down -v
+docker volume rm watchman_watchman-evidence watchman_watchman-queue
 ```
 
 Validated commands:
 
 ```bash
-docker compose config        # passes
+docker compose config -q     # passes
+WATCHMAN_IMAGE=watchman:phase17 docker compose config
 ```
 
 The example config uses these secret file names: `admin_token`,
@@ -196,13 +214,16 @@ watchman evidence verify /path/to/evidence --pub <pub> \
 
 ## 9. Known limitations
 
-- One Watchman instance per evidence directory. The flight recorder uses an
-  exclusive lock; a second writer fails to start. Do not scale this service.
+- One reporter per evidence directory. The flight recorder serializes each
+  write with an advisory `flock`, but a second process on the same local volume
+  is not rejected at startup. Compose's `restart` replaces the container; never
+  run two containers against one volume.
 - Read-only root filesystem assumes TLS interception is disabled. Enabling
   `tls_interception` may need an extra writable volume for its CA material.
 - The image contains no shell. Use `docker exec` with the Watchman binary for
   diagnostics, or copy evidence out and inspect it on the host.
-- The Docker build and container runtime were not executed in the environment
-  where these files were authored (no Docker daemon). `docker compose config`
-  and `watchman check -c deploy/docker/watchman.yaml.example` were validated.
-  Treat the image build and a full container run as operator checks.
+- The Docker image, standalone container, Compose deployment, and OCI archive
+  were validated in Stage 17 on Docker Desktop for macOS arm64; see
+  [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
+  Linux-host bind-mount ownership and real disk-full volumes were not tested on
+  a Linux host; Docker Desktop maps the host file-sharing layer to uid 65532.

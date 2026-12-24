@@ -25,8 +25,8 @@ export function NetworkSecuritySection() {
     <SectionShell
       id="network"
       headingId="network-heading"
-      title="Where the network boundary holds, and where it stops"
-      lead="Watchman validates mediated outbound destinations and pins resolved IPs before dialing. It does not provide operating-system-level isolation for unproxied sockets."
+      title="See which network paths Watchman can actually inspect."
+      lead="Watchman checks routed destinations and locks onto verified IP addresses before connecting. Traffic that skips the proxy stays outside this boundary."
       surface="paper-2"
       ruleTop
       showSeam
@@ -86,7 +86,7 @@ export function NetworkSecuritySection() {
 
       <div className={styles.inventoryHeader}>
         <h3 className={styles.inventoryTitle}>
-          27 registered network paths from internal/egress
+          All 27 documented network paths
         </h3>
         <a
           href="https://github.com/Sourojitbanerjee/WatchmanAI/blob/main/docs/security/phase-8.3-completion-report.md"
@@ -100,17 +100,16 @@ export function NetworkSecuritySection() {
 
       <div className={styles.statsGrid}>
         {NETWORK_INVENTORY_STATS.map((stat) => (
-          <div key={stat.label} className={styles.statCell}>
-            <span
-              className={cn(
-                styles.statValue,
-                stat.tone === 'allow' && styles.statAllow,
-                stat.tone === 'warn' && styles.statWarn,
-                stat.tone === 'block' && styles.statBlock,
-              )}
-            >
-              {stat.count}
-            </span>
+          <div
+            key={stat.label}
+            className={cn(
+              styles.statCell,
+              stat.tone === 'allow' && styles.statRuleAllow,
+              stat.tone === 'warn' && styles.statRuleWarn,
+              stat.tone === 'block' && styles.statRuleBlock,
+            )}
+          >
+            <span className={styles.statValue}>{stat.count}</span>
             <span className={styles.statLabel}>{stat.label}</span>
             <span className={styles.statDetail}>{stat.detail}</span>
           </div>

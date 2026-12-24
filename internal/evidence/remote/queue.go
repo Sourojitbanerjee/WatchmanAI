@@ -516,7 +516,21 @@ func (q *Queue) countLocked(state string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return len(entries), nil
+	n := 0
+	for _, de := range entries {
+		if isAtomicWriteTemp(de.Name()) {
+			continue
+		}
+		n++
+	}
+	return n, nil
+}
+
+// isAtomicWriteTemp reports whether name is a scratch file created by
+// atomicfile.Write in the queue directory. Only the exact atomic-write prefix
+// is ignored; any other unexpected file still fails loudly as corrupt.
+func isAtomicWriteTemp(name string) bool {
+	return strings.HasPrefix(name, ".tmp-watchman-")
 }
 
 func (q *Queue) list(state string) ([]QueueItem, error) {
@@ -534,6 +548,9 @@ func (q *Queue) listLocked(state string) ([]QueueItem, error) {
 	items := make([]QueueItem, 0, len(entries))
 	for _, de := range entries {
 		name := de.Name()
+		if isAtomicWriteTemp(name) {
+			continue
+		}
 		if !strings.HasSuffix(name, ".json") {
 			return nil, fmt.Errorf("%w: unexpected file %q", ErrCorruptQueue, name)
 		}

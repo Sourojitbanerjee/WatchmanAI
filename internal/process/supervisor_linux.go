@@ -40,21 +40,36 @@ func ProbeCapabilities() Capabilities {
 			caps.UserNamespaces = true
 		}
 	}
+	caps.NetworkDeny = true
 	caps.Notes = []string{
 		"Setpgid process-group teardown, PR_SET_PDEATHSIG=SIGTERM, and prlimit64 resource caps are enforced on supervised child PIDs.",
-		"Unprivileged user-namespace/Landlock/seccomp kernel confinement requires container/kernel isolation; Watchman does not fake namespace isolation.",
+		"sandbox.network_mode=deny starts the child in a new network namespace (CLONE_NEWNET) with no external interfaces and loopback down. It requires CAP_SYS_ADMIN/root and fails closed if the namespace cannot be created; the child cannot reach the Watchman proxy in this mode.",
+		"Landlock/seccomp kernel confinement is not applied; Watchman does not fake those controls.",
 	}
-	caps.HonestSummary = fmt.Sprintf("linux/%s: pgroup+pdeathsig+prlimit64 active (landlock_lsm=%v, userns_sysctl=%v; full ns/seccomp external)",
+	caps.HonestSummary = fmt.Sprintf("linux/%s: pgroup+pdeathsig+prlimit64 active; network_mode=deny uses CLONE_NEWNET (requires CAP_SYS_ADMIN, fails closed); landlock_lsm=%v userns_sysctl=%v",
 		caps.Arch, caps.Landlock, caps.UserNamespaces)
 	return caps
 }
 
-func configureProcessAttrs(cmd *exec.Cmd) string {
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid:   true,
-		Pdeathsig: syscall.SIGTERM,
+func configureProcessAttrs(cmd *exec.Cmd, sb config.Sandbox, killTree bool) string {
+	attrs := &syscall.SysProcAttr{}
+	var labels []string
+	if killTree {
+		attrs.Setpgid = true
+		attrs.Pdeathsig = syscall.SIGTERM
+		labels = append(labels, "pgroup+pdeathsig")
 	}
-	return "pgroup+pdeathsig"
+	if sb.NetworkMode == config.SandboxNetworkDeny {
+		// CLONE_NEWNET gives the child only an isolated loopback/network
+		// namespace. It fails closed at Start when the caller lacks permission.
+		attrs.Cloneflags |= syscall.CLONE_NEWNET
+		labels = append(labels, "network_deny=netns")
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	cmd.SysProcAttr = attrs
+	return strings.Join(labels, "+")
 }
 
 func preparePlatformCommand(command string, args []string, _ string, sb config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {

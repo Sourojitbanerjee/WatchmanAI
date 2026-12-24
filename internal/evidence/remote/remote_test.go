@@ -381,6 +381,50 @@ func TestQueueExhaustion(t *testing.T) {
 	}
 }
 
+func TestQueueIgnoresActiveAtomicWriteScratchButRejectsOtherFiles(t *testing.T) {
+	base := t.TempDir()
+	q, err := NewQueue(base, "primary", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := testEntries(t, 1)[0]
+	rec, err := sink.RecordFromEntry(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Enqueue(rec); err != nil {
+		t.Fatal(err)
+	}
+	pendingDir := filepath.Join(q.Root(), statePending)
+	tmp := filepath.Join(pendingDir, ".tmp-watchman-123456")
+	if err := os.WriteFile(tmp, []byte("half-written"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := q.Stats()
+	if err != nil {
+		t.Fatalf("Stats failed while atomic temp file exists: %v", err)
+	}
+	if stats.Pending != 1 || stats.Delivered != 0 || stats.Failed != 0 {
+		t.Fatalf("unexpected stats with atomic temp file: %+v", stats)
+	}
+	peek, err := PeekQueue(base, "primary", 10)
+	if err != nil {
+		t.Fatalf("PeekQueue failed while atomic temp file exists: %v", err)
+	}
+	if peek.Pending != 1 {
+		t.Fatalf("unexpected peeked pending count: %+v", peek)
+	}
+	if err := os.WriteFile(filepath.Join(pendingDir, "unexpected.txt"), []byte("bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Stats(); !errors.Is(err, ErrCorruptQueue) {
+		t.Fatalf("want ErrCorruptQueue for unexpected file, got %v", err)
+	}
+	if _, err := PeekQueue(base, "primary", 10); !errors.Is(err, ErrCorruptQueue) {
+		t.Fatalf("want ErrCorruptQueue from PeekQueue for unexpected file, got %v", err)
+	}
+}
+
 func TestRestartWithPendingEvents(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeAck(t, w, r, decodeRecord(t, r))

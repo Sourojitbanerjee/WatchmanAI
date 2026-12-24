@@ -38,7 +38,7 @@ spec:
         # by 65532, and prepares volume permissions. Watchman rejects token
         # files with group/world access, which projected secret modes can have.
         - name: prepare-runtime
-          image: busybox:1.38.0
+          image: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c"]
           args:
@@ -49,11 +49,15 @@ spec:
                 [ -e "$f" ] || continue
                 dest="/run/secrets/$(basename "$f")"
                 cp "$f" "$dest"
-                chown 65532:65532 "$dest"
+                chown 0:0 "$dest"
                 chmod 0600 "$dest"
+                chown 65532:65532 "$dest"
               done
-              chown 65532:65532 /var/lib/watchman/evidence /var/lib/watchman/queue
-              chmod 0700 /var/lib/watchman/evidence /var/lib/watchman/queue
+              for d in /var/lib/watchman/evidence /var/lib/watchman/queue; do
+                chown 0:0 "$d"
+                chmod 0700 "$d"
+                chown 65532:65532 "$d"
+              done
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -128,7 +132,8 @@ spec:
             failureThreshold: 24
           volumeMounts:
             - name: config
-              mountPath: /etc/watchman
+              mountPath: /etc/watchman/watchman.yaml
+              subPath: watchman.yaml
               readOnly: true
             - name: runtime-secrets
               mountPath: /run/secrets

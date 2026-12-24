@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { TextReveal } from './TextReveal';
 import styles from './SectionShell.module.css';
 
 export type SectionSurface = 'paper' | 'paper-2' | 'deep';
@@ -59,7 +60,7 @@ export function SectionShell({
               <span className={styles.seamMuted} />
             </div>
           )}
-          <h2 id={headingId}>{title}</h2>
+          <TextReveal as="h2" id={headingId} text={title} />
           {lead && <p className={styles.lead}>{lead}</p>}
         </div>
         {children}

@@ -4,7 +4,7 @@ import { ARCHITECTURE_STAGES, ENFORCEMENT_PRECEDENCE } from '../../data/architec
 import type { ArchitectureStage, ArchitectureStageId } from '../../data/architecture';
 import { cn } from '../../lib/cn';
 import { DURATION, EASE_OUT } from '../../lib/motion';
-import { Reveal, SectionShell, VerdictBadge } from '../ui';
+import { Reveal, SectionShell } from '../ui';
 import { ArchitectureDiagram } from './ArchitectureDiagram';
 import styles from './ArchitectureSection.module.css';
 
@@ -22,8 +22,8 @@ export function ArchitectureSection() {
     <SectionShell
       id="architecture"
       headingId="architecture-heading"
-      title="How Watchman enforces a boundary"
-      lead="Six sequential stages separate untrusted agent activity from protected resources, keeping detection, policy evaluation, and evidence distinct."
+      title="One boundary, from request to record."
+      lead="Six clear steps stand between an AI agent and the resources it calls. Watchman separates checking a request, deciding what to do, and recording the result."
       surface="paper-2"
       ruleTop
       showSeam
@@ -37,7 +37,7 @@ export function ArchitectureSection() {
             aria-pressed={mode === 'mediated'}
             onClick={() => setMode('mediated')}
           >
-            <span>Mediated flow</span>
+            <span>Routed through Watchman</span>
             {mode === 'mediated' && (
               <m.span
                 layoutId="arch-mode-line"
@@ -52,7 +52,7 @@ export function ArchitectureSection() {
             aria-pressed={mode === 'bypass'}
             onClick={() => setMode('bypass')}
           >
-            <span>Outside boundary</span>
+            <span>Outside the boundary</span>
             {mode === 'bypass' && (
               <m.span
                 layoutId="arch-mode-line"
@@ -63,7 +63,7 @@ export function ArchitectureSection() {
           </button>
         </fieldset>
         <span className={styles.scopeHint}>
-          Coverage applies only to supported execution and transport paths.
+          Coverage applies only to supported paths routed through Watchman.
         </span>
       </div>
 
@@ -97,7 +97,7 @@ export function ArchitectureSection() {
               <p className={styles.stageSummary}>{activeStage.summary}</p>
               <div className={styles.detailMeta}>
                 <div className={styles.metaBlock}>
-                  <span className={styles.metaLabel}>Repository implementation</span>
+                  <span className={styles.metaLabel}>Implemented in</span>
                   <ul className={styles.packageList}>
                     {activeStage.packages.map((pkg) => (
                       <li key={pkg}>
@@ -112,25 +112,34 @@ export function ArchitectureSection() {
           </AnimatePresence>
         </div>
 
-        <aside className={styles.precedenceCol} aria-labelledby="precedence-heading">
+        <aside className={styles.priorityCol} aria-labelledby="priority-heading">
           <div>
-            <h3 id="precedence-heading" className={styles.precedenceHead}>
-              Enforcement precedence
+            <h3 id="priority-heading" className={styles.priorityHead}>
+              Which rule takes priority
             </h3>
-            <p className={styles.precedenceSub}>
-              Highest matching rule wins across all mediated transports.
+            <p className={styles.prioritySub}>
+              When several rules match at once, Watchman always applies the strictest outcome first.
             </p>
           </div>
-          <ol className={styles.precedenceList}>
-            {ENFORCEMENT_PRECEDENCE.map((item) => (
-              <li key={item.verdict} className={styles.precedenceRow}>
-                <span className={styles.rank}>{item.rank}</span>
-                <div className={styles.precedenceContent}>
-                  <VerdictBadge label={item.verdict} tone={item.tone} />
-                  <p className={styles.precedenceMeaning}>{item.meaning}</p>
-                </div>
-              </li>
-            ))}
+          <ol className={styles.priorityList}>
+            {ENFORCEMENT_PRECEDENCE.map((item) => {
+              const barClass =
+                item.rank <= 3
+                  ? styles.priorityRowStop
+                  : item.rank === 4
+                    ? styles.priorityRowGate
+                    : styles.priorityRowPass;
+              return (
+                <li key={item.verdict} className={cn(styles.priorityRow, barClass)}>
+                  <span className={styles.rank}>{item.rank}</span>
+                  <div className={styles.priorityBody}>
+                    <span className={styles.priorityTitle}>{item.title}</span>
+                    <p className={styles.priorityMeaning}>{item.meaning}</p>
+                  </div>
+                  <code className={styles.priorityCode}>{item.verdict}</code>
+                </li>
+              );
+            })}
           </ol>
         </aside>
       </div>

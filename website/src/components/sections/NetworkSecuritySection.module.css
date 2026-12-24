@@ -138,6 +138,7 @@
 }
 
 .statCell {
+  position: relative;
   padding-block: var(--space-lg);
   padding-inline: var(--space-lg);
   border-inline-start: var(--rule-hair) solid var(--color-rule-subtle);
@@ -146,9 +147,35 @@
   gap: var(--space-2xs);
 }
 
+.statCell::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: var(--space-lg);
+  width: var(--space-xl);
+  height: 2px;
+  background-color: var(--color-rule-strong);
+}
+
 .statCell:first-child {
   padding-inline-start: 0;
   border-inline-start: 0;
+}
+
+.statCell:first-child::before {
+  left: 0;
+}
+
+.statRuleAllow::before {
+  background-color: var(--color-ink);
+}
+
+.statRuleWarn::before {
+  background-color: var(--color-accent);
+}
+
+.statRuleBlock::before {
+  background-color: var(--color-block);
 }
 
 .statValue {
@@ -158,18 +185,6 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--color-ink);
-}
-
-.statAllow {
-  color: var(--color-allow);
-}
-
-.statWarn {
-  color: var(--color-warn);
-}
-
-.statBlock {
-  color: var(--color-block);
 }
 
 .statLabel {
@@ -233,7 +248,7 @@
 }
 
 .pathClassWarn {
-  color: var(--color-warn);
+  color: var(--color-accent);
 }
 
 .pathClassBlock {
@@ -261,6 +276,10 @@
     padding-inline-start: 0;
   }
 
+  .statCell:nth-child(3)::before {
+    left: 0;
+  }
+
   .statCell:nth-child(n + 3) {
     border-top: var(--rule-hair) solid var(--color-rule-subtle);
   }
@@ -279,6 +298,10 @@
     padding-inline: 0;
     border-inline-start: 0;
     border-top: var(--rule-hair) solid var(--color-rule-subtle);
+  }
+
+  .statCell::before {
+    left: 0;
   }
 
   .statCell:first-child {

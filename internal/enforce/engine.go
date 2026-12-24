@@ -832,14 +832,27 @@ func evidenceSummaryWithStreamMeta(summary string, meta map[string]string) strin
 			parts = append(parts, key+"="+v)
 		}
 	}
-	if len(parts) == 0 {
-		return summary
+	if len(parts) > 0 {
+		suffix := "[watchman_stream: " + strings.Join(parts, " ") + "]"
+		if strings.TrimSpace(summary) == "" {
+			summary = suffix
+		} else {
+			summary = summary + " " + suffix
+		}
 	}
-	suffix := "[watchman_stream: " + strings.Join(parts, " ") + "]"
-	if strings.TrimSpace(summary) == "" {
-		return suffix
+	if scope := meta["inspection_scope"]; scope != "" {
+		inspection := "[watchman_inspection: scope=" + redact.SanitizeLogString(scope)
+		if payload := meta["payload_inspection"]; payload != "" {
+			inspection += " payload=" + redact.SanitizeLogString(payload)
+		}
+		inspection += "]"
+		if strings.TrimSpace(summary) == "" {
+			summary = inspection
+		} else {
+			summary = summary + " " + inspection
+		}
 	}
-	return summary + " " + suffix
+	return summary
 }
 
 func shouldRecordEvidence(eff config.EffectiveEvidencePolicy, ev decision.EvidenceInput) bool {

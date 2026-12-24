@@ -25,12 +25,18 @@ func ProbeCapabilities() Capabilities {
 	}
 }
 
-func configureProcessAttrs(cmd *exec.Cmd) string {
+func configureProcessAttrs(cmd *exec.Cmd, _ config.Sandbox, killTree bool) string {
+	if !killTree {
+		return ""
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return "pgroup"
 }
 
 func preparePlatformCommand(command string, args []string, _ string, sb config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
+	if sb.NetworkMode == config.SandboxNetworkDeny {
+		return "", nil, nil, nil, fmt.Errorf("%w: network_mode=deny unavailable on %s", ErrUnsupported, runtime.GOOS)
+	}
 	if sb.Strict && !sb.BestEffort {
 		return "", nil, nil, nil, fmt.Errorf("%w: strict OS containment unavailable on %s", ErrUnsupported, runtime.GOOS)
 	}

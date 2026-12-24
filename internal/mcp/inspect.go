@@ -10,6 +10,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -666,7 +667,12 @@ func (ins *Inspector) scanGenericJSONFields(ctx context.Context, raw json.RawMes
 
 	if ins.Scanner != nil {
 		// 1. Scan all URL-shaped leaves via Phase 2 URL/SSRF pipeline.
+		// MCP icon metadata permits data:image sources; they are not network
+		// destinations and are validated by a narrow image-URI check instead.
 		for _, uv := range fields.URLs {
+			if isSafeMCPIconDataURI(uv.Path, uv.Value) {
+				continue
+			}
 			r := ins.Scanner.Scan(ctx, uv.Value)
 			if !r.Allowed || len(r.WarnMatches) > 0 {
 				stages = append(stages, decision.FromScannerResult(r, uv.Value, transport))
@@ -781,6 +787,48 @@ func (ins *Inspector) scanGenericJSONFields(ctx context.Context, raw json.RawMes
 		return decision.Allow(transport, layer)
 	}
 	return decision.Combine(stages...)
+}
+
+// isSafeMCPIconDataURI recognizes inline image icons (MCP icons[].src). It is
+// deliberately limited to bounded base64/plain image payloads at icon paths so
+// data:, javascript:, file:, and similar schemes stay blocked everywhere else.
+func isSafeMCPIconDataURI(path, value string) bool {
+	p := strings.ToLower(strings.TrimSpace(path))
+	if !strings.HasSuffix(p, ".src") || !strings.Contains(p, "icons[") {
+		return false
+	}
+	v := strings.TrimSpace(value)
+	if len(v) == 0 || len(v) > 64*1024 {
+		return false
+	}
+	lower := strings.ToLower(v)
+	prefixes := []struct {
+		prefix string
+		base64 bool
+	}{
+		{"data:image/png;base64,", true},
+		{"data:image/jpeg;base64,", true},
+		{"data:image/gif;base64,", true},
+		{"data:image/webp;base64,", true},
+		{"data:image/svg+xml;base64,", true},
+		{"data:image/svg+xml;utf8,", false},
+		{"data:image/svg+xml,", false},
+	}
+	for _, candidate := range prefixes {
+		if !strings.HasPrefix(lower, candidate.prefix) {
+			continue
+		}
+		payload := v[len(candidate.prefix):]
+		if payload == "" {
+			return false
+		}
+		if candidate.base64 {
+			_, err := base64.StdEncoding.DecodeString(payload)
+			return err == nil
+		}
+		return true
+	}
+	return false
 }
 
 func (ins *Inspector) stripTextBlocks(ctx context.Context, rawResult json.RawMessage) (json.RawMessage, bool) {

@@ -25,45 +25,45 @@ export interface NetworkPathItem {
 export const NETWORK_MODES: readonly NetworkModeSpec[] = [
   {
     id: 'mediated',
-    label: 'Mediated egress',
-    headline: 'Validated destination, pinned dial, full policy path',
+    label: 'Routed traffic',
+    headline: 'Checked destination, pinned IP, full policy path',
     summary:
-      'Requests entering /fetch, the forward HTTP proxy, WebSocket proxy, or MCP HTTP/SSE/WS bridges pass URL normalization, SSRF checks, DNS resolution validation, and IP-pinned outbound dialing before connect(2).',
+      'Requests sent through /fetch, the forward HTTP proxy, the WebSocket proxy, or MCP bridges go through URL cleanup, SSRF checks, DNS validation, and IP-pinned dialing before connecting.',
     activeChecks: [
-      'DialScanSnapshot pins concrete resolved IPs and re-validates inside net.Dialer.Control.',
-      'Environment proxy chaining is disabled (Proxy: nil) on Watchman outbound transports.',
-      'Redirect hops on /fetch and 3xx Location headers on forward/MITM paths are pre-validated.',
+      'DialScanSnapshot locks onto the validated IP and double-checks it inside net.Dialer.Control.',
+      'Outbound Watchman transports ignore ambient proxy environment variables (Proxy: nil).',
+      'Redirect hops on /fetch and 3xx Location headers on forward and TLS-intercepted calls are checked first.',
     ],
     boundaryNote:
-      'POSIX sockets lack an atomic connect-by-hostname-with-expected-IP syscall, so dialing the validated IP literal directly is Watchman’s TOCTOU mitigation.',
+      'Because standard OS sockets cannot connect by hostname while guaranteeing an IP at the same instant, Watchman dials the verified IP directly to narrow DNS-rebinding windows.',
   },
   {
     id: 'tls',
-    label: 'TLS opaque vs. MITM',
-    headline: 'Encrypted payload inspection depends on TLS interception',
+    label: 'Encrypted HTTPS',
+    headline: 'Inspecting encrypted bodies requires local TLS interception',
     summary:
-      'With default tls_interception.enabled: false, CONNECT tunnels verify destination, port, SSRF floor, and optional SNI metadata only. Encrypted inner bytes are not decrypted or scanned for DLP or prompt injection.',
+      'With default tls_interception.enabled: false, HTTPS CONNECT tunnels check destination, port, the SSRF safety floor, and optional SNI metadata only. Encrypted payloads are not decrypted or scanned.',
     activeChecks: [
-      'Default opaque CONNECT: destination, port, SNI, pinning, and tunnel limits remain enforced.',
-      'With TLS interception and a locally trusted CA: decrypted inner HTTP, SSE, and WebSocket traffic runs the full inspection pipeline.',
-      'Upstream TLS verification is never skipped or downgraded.',
+      'Default opaque CONNECT: host, port, SNI, IP pinning, and tunnel limits stay enforced.',
+      'With TLS interception and a locally trusted CA: decrypted HTTP, SSE, and WebSocket content goes through full scanning.',
+      'Upstream certificate verification is never turned off or downgraded.',
     ],
     boundaryNote:
-      'Risk R-02 remains documented as an architectural boundary when TLS interception or an external terminating gateway is not configured.',
+      'Risk R-02 remains an open architectural boundary whenever TLS interception or an external TLS gateway is off.',
   },
   {
     id: 'bypass',
     label: 'Outside the boundary',
-    headline: 'Direct sockets and unsupported transports fall outside mediation',
+    headline: 'Direct sockets and unsupported protocols skip Watchman',
     summary:
-      'Any process that skips the proxy, or any child spawned by watchman exec or MCP stdio, can open raw TCP, UDP, or Unix domain sockets directly without Watchman observing the traffic.',
+      'Any app that skips the proxy, or any child process started under watchman exec or MCP stdio, can open raw TCP, UDP, or Unix domain sockets directly without Watchman seeing the traffic.',
     activeChecks: [
-      'Tracked children still receive process supervision, kill-switch teardown, and containment where supported.',
-      'SSRF, DNS pinning, DLP, prompt-injection, policy, and approval controls do not inspect direct child sockets.',
-      'Pair untrusted agents with OS firewall rules, container egress policy, or Kubernetes NetworkPolicy allowing egress only through Watchman.',
+      'Tracked child processes still get lifecycle supervision, kill-switch teardown, and containment where supported.',
+      'SSRF, DNS pinning, secret scanning, prompt-injection, policy, and approval rules do not see direct child sockets.',
+      'For untrusted agents, add OS firewall rules, container egress policy, or Kubernetes NetworkPolicy allowing outbound traffic only via Watchman.',
     ],
     boundaryNote:
-      'Risk R-01: Watchman has no kernel driver, eBPF hook, or network-namespace isolation. Starting the proxy alone never intercepts arbitrary host traffic.',
+      'Risk R-01: Watchman has no kernel driver, eBPF hook, or network-namespace isolation. Running the proxy alone never intercepts arbitrary host traffic.',
   },
 ];
 
@@ -71,25 +71,25 @@ export const NETWORK_INVENTORY_STATS: readonly NetworkInventoryStat[] = [
   {
     count: 18,
     label: 'Fully enforced',
-    detail: 'All required controls declared applied in internal/egress',
+    detail: 'All required controls applied in internal/egress',
     tone: 'allow',
   },
   {
     count: 3,
     label: 'Partially enforced',
-    detail: 'Tracked paths with explicit missing control metadata',
+    detail: 'Tracked paths with explicit unlogged or opaque gaps',
     tone: 'warn',
   },
   {
     count: 3,
     label: 'Unprotected',
-    detail: 'Direct process sockets outside Watchman mediation',
+    detail: 'Direct process sockets outside Watchman',
     tone: 'block',
   },
   {
     count: 3,
     label: 'Unsupported',
-    detail: 'Transports Watchman does not implement or relay',
+    detail: 'Protocols Watchman does not implement or relay',
     tone: 'neutral',
   },
 ];

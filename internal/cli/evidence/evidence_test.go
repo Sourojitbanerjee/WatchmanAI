@@ -27,6 +27,65 @@ func runCLI(args ...string) (string, string, error) {
 	return outBuf.String(), errBuf.String(), err
 }
 
+func TestVerifyRemoteResolvesSinkFromRemoteConfig(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	pub, priv, err := signing.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := filepath.Join(tmp, "receipt.key.json")
+	pubFile := filepath.Join(tmp, "receipt.pub")
+	if err := signing.SavePrivateKeyJSON(priv, signing.PurposeReceiptSigning, keyFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := signing.SavePublicKey(pub, pubFile); err != nil {
+		t.Fatal(err)
+	}
+	evDir := filepath.Join(tmp, "evidence")
+	if out, _, err := runCLI("evidence", "record", "--storage-path", evDir, "--key", keyFile, "--operation", "tools/call:echo", "--verdict", "ALLOW", "--json"); err != nil {
+		t.Fatalf("evidence record failed: %v\n%s", err, out)
+	}
+	tokenFile := filepath.Join(tmp, "token")
+	if err := os.WriteFile(tokenFile, []byte("phase18-test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgFile := filepath.Join(tmp, "watchman.yaml")
+	cfg := `version: 1
+mode: balanced
+evidence:
+  enabled: true
+  storage_path: ` + evDir + `
+  signing_key_path: ` + keyFile + `
+  remote:
+    enabled: true
+    queue_dir: ` + filepath.Join(tmp, "queue") + `
+    delivery_policy: best_effort
+    allow_private_networks: true
+    allow_insecure_http: true
+    sinks:
+      - name: primary
+        type: https
+        url: http://127.0.0.1:1/v1/records
+        token_file: ` + tokenFile + `
+`
+	if err := os.WriteFile(cfgFile, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := runCLI("evidence", "verify-remote", "--evidence-dir", evDir, "--remote-config", cfgFile, "--sink", "primary", "--trusted-public-key", pubFile, "--json")
+	if err == nil {
+		t.Fatalf("expected incomplete result for unreachable sink, got success: %s", out)
+	}
+	if cliutil.ExitCodeOf(err) != cliutil.ExitGeneral || strings.Contains(err.Error(), "one of --remote-dir") || strings.Contains(err.Error(), "sink \"primary\" not found") {
+		t.Fatalf("expected sink resolution then incomplete fetch, code=%d err=%v out=%s", cliutil.ExitCodeOf(err), err, out)
+	}
+	if !strings.Contains(out, `"remote_available": false`) || strings.Contains(out, "phase18-test-token") {
+		t.Fatalf("unexpected verify-remote output: %s", out)
+	}
+}
+
 func TestEvidenceCLIRecordVerifyInspectExportStatusAndTamper(t *testing.T) {
 	t.Parallel()
 

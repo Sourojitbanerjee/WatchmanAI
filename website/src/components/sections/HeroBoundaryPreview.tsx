@@ -46,7 +46,7 @@ export function HeroBoundaryPreview() {
     <figure className={styles.figure} data-slot="hero" data-kind="product">
       <GlassSurface variant="panel" className={styles.panel}>
         <div className={styles.topBar}>
-          <span className={styles.panelTitle}>Boundary evaluation</span>
+          <span className={styles.panelTitle}>Inside a single check</span>
           <div
             className={styles.tabs}
             role="tablist"
@@ -163,7 +163,7 @@ export function HeroBoundaryPreview() {
         </div>
 
         <div className={styles.panelFooter}>
-          <span className={styles.disclaimer}>Illustrative preview (no live backend)</span>
+          <span className={styles.disclaimer}>Example preview, not a live backend</span>
           <a
             href={activeCase.sourceUrl}
             className={styles.sourceLink}
@@ -176,7 +176,7 @@ export function HeroBoundaryPreview() {
       </GlassSurface>
 
       <figcaption className={styles.caption}>
-        Documented local fixture responses for allow, block, and single-use approval paths.
+        Three documented outcomes from Watchman’s local examples: allow, block, and one-time approval.
       </figcaption>
     </figure>
   );

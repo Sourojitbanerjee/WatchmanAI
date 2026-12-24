@@ -39,20 +39,44 @@ implemented.
 
 - Watchman enforces at traffic boundaries it controls. Code that bypasses the
   proxy, MCP mediation, or supervised execution path is not mediated.
-- **Direct subprocess and unproxied network bypass:** a child process started by
-  `watchman exec` or an MCP stdio proxy, and any application that does not route
-  through Watchman, can open sockets directly. Watchman has no kernel driver,
-  network namespace or firewall hook. Process supervision, kill switch,
-  containment and OS limits still apply to tracked children, but SSRF, DNS
-  pinning, DLP, prompt-injection, policy and approval controls do not cover
-  their direct sockets. For untrusted children, deploy OS network isolation
-  (network namespace/container egress policy or host firewall) that allows
-  egress only through Watchman.
-- **Opaque CONNECT/HTTPS without TLS interception:** with the default
+- **Direct subprocess and unproxied network bypass (R-01):** with the default
+  `sandbox.network_mode: inherit`, a child process started by `watchman exec` or
+  an MCP stdio proxy, and any application that does not route through Watchman,
+  can open sockets directly. Process supervision, kill switch, containment and
+  OS limits still apply to tracked children, but SSRF, DNS pinning, DLP,
+  prompt-injection, policy and approval controls do not cover their direct
+  sockets. Setting `sandbox.enabled: true` and `sandbox.network_mode: deny`
+  enforces OS-level child network denial: macOS Seatbelt `(deny network*)`
+  blocks TCP, UDP, DNS and loopback; Linux uses `CLONE_NEWNET` and fails closed
+  unless the caller has `CAP_SYS_ADMIN`/root. Windows, other Unix variants and
+  WebAssembly fail closed with `ErrUnsupported` instead of silently inheriting.
+  Deny mode blocks **all** child network access, including the Watchman proxy,
+  so a child that must reach Watchman cannot use deny mode directly. Deny mode
+  does not cover unproxied host processes outside supervision; use host firewall,
+  container egress policy, or namespace isolation for those. R-01 remains an
+  owner decision; see `docs/phase16-security-remediation-report.md`.
+- **Opaque CONNECT/HTTPS without TLS interception (R-02):** with the default
   `tls_interception.enabled: false`, CONNECT tunnels expose only destination,
   port and (when enabled) SNI metadata. Payload is not inspected for DLP or
-  prompt injection. Enable TLS interception with a locally trusted CA for
-  payload inspection, or terminate TLS at a trusted egress gateway.
+  prompt injection. Tunnel decisions and durable evidence now label
+  `inspection_scope` (`opaque_connect`, `opaque_passthrough`, or
+  `tls_intercept`) and `payload_inspection` (`unavailable` or
+  `available_after_tls_handshake`), and the 200 response carries
+  `X-Watchman-Inspection-Scope`. These labels prevent policy/evidence from
+  implying payload inspection; they do not inspect the payload. Enable TLS
+  interception with a locally trusted CA, or terminate TLS at a trusted egress
+  gateway. `passthrough_domains` remain opaque even when interception is on.
+  If interception is enabled but no CA cache is available, CONNECT fails closed;
+  handshake and upstream certificate validation failures produce blocked
+  `tls_handshake_failed` / `tls_validation_failed` evidence. R-02 remains an
+  owner decision.
+- **MCP upstream private-address policy (L-06):** the default MCP transport
+  dialer allows private/loopback addresses so operators can configure local or
+  private MCP servers, while the non-overridable metadata/link-local/multicast/
+  unspecified/zone floor remains blocked. Operators who do not intend private
+  MCP upstreams must enforce that restriction at the network layer or scan the
+  upstream before starting the listener. This is a documented Low residual risk;
+  see `docs/security/phase-9.2-remediation.md`.
 - **Local MCP listener access:** a loopback MCP HTTP listener started without a
   bearer token accepts requests from local processes. Non-loopback binds now
   require a token file. The listener rejects `Host` headers that are not
@@ -88,9 +112,18 @@ implemented.
 - `js/wasm` compiles but cannot spawn subprocesses and does not enforce file
   modes.
 - Linux process isolation depends on kernel features (`prlimit`, process
-  groups). Landlock, seccomp, and user namespaces are not applied by Watchman.
-- macOS uses process groups and optional Seatbelt profiles; Linux rlimits and
-  Landlock do not exist there.
+  groups). `sandbox.network_mode: deny` uses `CLONE_NEWNET` when the process can
+  create network namespaces (normally `CAP_SYS_ADMIN`/root; unprivileged user
+  namespaces are not combined automatically); otherwise launch fails closed.
+  Landlock, seccomp, and user namespaces are not applied by Watchman.
+- macOS uses process groups and optional Seatbelt profiles;
+  `sandbox.network_mode: deny` adds `(deny network*)` and fails closed if
+  `sandbox-exec` is unavailable. Linux rlimits and Landlock do not exist there.
+- Windows uses Job Objects and `network_mode: deny` is unsupported (fails closed
+  with `ErrUnsupported`); use host firewall or container egress policy.
+- Phase 16 tests cover the Linux/macOS/other platform paths at compile and
+  unit/race level where available, but Windows-specific process/ACL behavior
+  (T-14) has not been executed on a native Windows runner and remains open.
 
 ## Deployment
 
@@ -106,6 +139,25 @@ implemented.
   not built or run here.
 - Base images are pinned by tag, not digest, in the repository Dockerfile.
   Release builds should pass digest-pinned `GO_IMAGE` and `RUNTIME_IMAGE`.
+
+## Test coverage status (Phase 16)
+
+- T-06, T-08, T-09, and T-13 now have Phase 16 regression tests under
+  `-race` in the Go test suite (concurrent MCP hot reload, kill switch during
+  active SSE/WebSocket/CONNECT/MCP HTTP streams, real symlink-swap races for
+  config/securefile/evidence verification, and per-transport MCP metadata SSRF
+  floor checks). These test results are local evidence, not an independent
+  audit.
+- T-08 is covered for proxy SSE, WebSocket, CONNECT, and MCP HTTP SSE; MCP SSE
+  cancellation now records `stream_cancelled` and `partial_forwarded` evidence.
+  The signed receipt schema still has no metadata map, so these markers appear
+  in decision metadata and the signed receipt reason marker.
+- T-14 remains **open**: Windows compilation is checked, but Windows runtime
+  process, ACL, symlink, and network behavior has not been tested on a native
+  Windows runner.
+- Cross-platform runtime coverage is still limited to the local host; no
+  native Linux network-namespace runtime, Docker daemon, or Kubernetes cluster
+  test was run in Phase 16.
 
 ## Supply chain and releases
 

@@ -11,13 +11,13 @@ export function IntegrationsSection() {
     <SectionShell
       id="integrations"
       headingId="integrations-heading"
-      title="Supported integrations and explicit exclusions"
-      lead="Only protocols, exporters, presets, and deployment files present in this repository are listed. No native IDE plugins or third-party partnerships are claimed."
+      title="What Watchman connects to today."
+      lead="Every protocol, exporter, starter policy, and deployment file listed here exists in the repository. No native editor plugins or outside partnerships are claimed."
       surface="paper"
       showSeam
     >
       <div className={styles.protocolsBlock}>
-        <h3 className={styles.blockHeading}>Mediation protocols and runtime interfaces</h3>
+        <h3 className={styles.blockHeading}>Protocols and interfaces</h3>
         <ul className={styles.protocolGrid}>
           {MEDIATION_PROTOCOLS.map((item) => (
             <li key={item.name} className={styles.protocolRow}>
@@ -59,9 +59,9 @@ export function IntegrationsSection() {
 
       <div className={styles.exclusionsBand}>
         <div>
-          <h3 className={styles.exclusionsTitle}>Excluded or not implemented</h3>
+          <h3 className={styles.exclusionsTitle}>Explicitly not included</h3>
           <p className={styles.exclusionsSub}>
-            Documented gaps that should not be assumed from related tooling or examples.
+            Gaps worth knowing before you plan a rollout.
           </p>
         </div>
         <ul className={styles.exclusionsGrid}>

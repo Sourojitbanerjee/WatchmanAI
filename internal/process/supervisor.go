@@ -159,10 +159,8 @@ func Start(ctx context.Context, spec Spec) (*ManagedProcess, error) {
 		cmd.Env = append(os.Environ(), spec.Env...)
 	}
 
-	if killTree {
-		if pgLabel := configureProcessAttrs(cmd); pgLabel != "" {
-			applied = append(applied, pgLabel)
-		}
+	if pgLabel := configureProcessAttrs(cmd, spec.Sandbox, killTree); pgLabel != "" {
+		applied = append(applied, pgLabel)
 	}
 
 	mp := &ManagedProcess{

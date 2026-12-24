@@ -87,7 +87,7 @@
   font-family: var(--font-body);
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
-  color: var(--color-allow);
+  color: var(--color-ink-2);
 }
 
 .chainStateBroken {
@@ -351,7 +351,7 @@
 }
 
 .ownerWatchman {
-  color: var(--color-accent);
+  color: var(--color-ink);
   font-weight: var(--weight-medium);
   white-space: nowrap;
 }

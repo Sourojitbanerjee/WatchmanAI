@@ -23,7 +23,7 @@ func ProbeCapabilities() Capabilities {
 	}
 }
 
-func configureProcessAttrs(_ *exec.Cmd) string { return "" }
+func configureProcessAttrs(_ *exec.Cmd, _ config.Sandbox, _ bool) string { return "" }
 
 func preparePlatformCommand(_ string, _ []string, _ string, _ config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
 	return "", nil, nil, nil, ErrUnsupported

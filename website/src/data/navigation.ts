@@ -19,23 +19,23 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     external: false,
   },
   {
-    label: 'Architecture',
+    label: 'Walkthrough',
+    href: '#demo',
+    external: false,
+  },
+  {
+    label: 'How it works',
     href: '#architecture',
     external: false,
   },
   {
-    label: 'Capabilities',
+    label: 'What it covers',
     href: '#capabilities',
     external: false,
   },
   {
-    label: 'Integrations',
-    href: '#integrations',
-    external: false,
-  },
-  {
     label: 'Docs',
-    href: DOCS_URL,
-    external: true,
+    href: '#docs',
+    external: false,
   },
 ];

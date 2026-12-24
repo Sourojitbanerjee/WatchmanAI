@@ -604,9 +604,18 @@ type AirlockTimers struct {
 	DrainMinutes int `yaml:"drain_minutes" json:"drain_minutes"`
 }
 
+// Sandbox network modes. Inherit preserves existing behavior; deny applies an
+// OS-enforced child network block (macOS Seatbelt or Linux network namespace)
+// and fails closed when the platform or privilege does not permit it.
+const (
+	SandboxNetworkInherit = "inherit"
+	SandboxNetworkDeny    = "deny"
+)
+
 // Sandbox configures OS-level child process containment and resource limits.
 type Sandbox struct {
 	Enabled                 bool   `yaml:"enabled" json:"enabled"`
+	NetworkMode             string `yaml:"network_mode,omitempty" json:"network_mode,omitempty"`
 	Strict                  bool   `yaml:"strict" json:"strict"`
 	BestEffort              bool   `yaml:"best_effort" json:"best_effort"`
 	BestEffortReason        string `yaml:"best_effort_reason" json:"-"`

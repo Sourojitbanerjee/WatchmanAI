@@ -42,7 +42,7 @@ export function ArchitectureDiagram({
             className={styles.boundaryEnclosure}
           />
           <text x="204" y="30" className={styles.boundaryLabel}>
-            Watchman mediated boundary (supported listeners, bridges, and stdio pipes)
+            Watchman boundary (supported listeners, bridges, and stdio pipes)
           </text>
 
           {/* Forward pipeline connectors */}
@@ -82,7 +82,7 @@ export function ArchitectureDiagram({
             textAnchor="middle"
             className={cn(styles.bypassLabel, showBypass && styles.bypassLabelActive)}
           >
-            Outside boundary: direct subprocess TCP/UDP/Unix sockets or unproxied traffic bypass Watchman
+            Outside the boundary: direct subprocess TCP, UDP, or Unix sockets skip Watchman
           </text>
 
           {/* Six stage nodes */}

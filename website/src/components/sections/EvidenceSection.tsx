@@ -6,7 +6,7 @@ import {
   VERIFICATION_STATUSES,
 } from '../../data/evidence';
 import { cn } from '../../lib/cn';
-import { Reveal, VerdictBadge } from '../ui';
+import { Reveal, TextReveal, VerdictBadge } from '../ui';
 import styles from './EvidenceSection.module.css';
 
 export function EvidenceSection() {
@@ -25,9 +25,9 @@ export function EvidenceSection() {
             <span className={styles.seam} />
             <span className={styles.seamMuted} />
           </div>
-          <h2 id="evidence-heading">Evidence designed for offline verification</h2>
+          <TextReveal as="h2" id="evidence-heading" text="Records you can check offline." />
           <p className={styles.lead}>
-            Decisions write redacted canonical receipts into an append-only hash-chained flight recorder with optional Ed25519 signatures and signed checkpoints.
+            Every decision writes a redacted receipt to a linked, append-only log. Add optional Ed25519 signing and checkpoints so reviewers can tell whether anything changed later.
           </p>
         </div>
 
@@ -191,9 +191,9 @@ export function EvidenceSection() {
           </div>
 
           <div className={styles.assuranceCol}>
-            <h3 className={styles.subHead}>Local verification vs. remote receiver assurance</h3>
+            <h3 className={styles.subHead}>How much can you verify about evidence sent elsewhere?</h3>
             <p className={styles.subCopy}>
-              Remote forwarding reduces the blast radius of local host compromise, but Watchman can only verify levels 1 through 4. Storage retention and immutability remain the receiver’s responsibility.
+              Sending logs to another server protects against someone rewriting your local machine, but Watchman can only verify levels 1 through 4. Keeping copies safe and locked stays up to the receiver.
             </p>
             <div className={styles.tableWrap}>
               <table className={styles.table}>

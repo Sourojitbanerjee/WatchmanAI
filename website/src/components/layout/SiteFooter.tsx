@@ -1,0 +1,118 @@
+import {
+  CODE_OF_CONDUCT_URL,
+  CONTRIBUTING_URL,
+  INTEGRATION_EXAMPLES_URL,
+  LICENSE_URL,
+  README_URL,
+  SECURITY_POLICY_URL,
+} from '../../data/documentation';
+import { DOCS_URL, REPO_URL } from '../../data/navigation';
+import { WatchmanMark } from '../ui';
+import styles from './SiteFooter.module.css';
+
+const SITE_LINKS = [
+  { label: 'Overview', href: '#top' },
+  { label: 'Walkthrough', href: '#demo' },
+  { label: 'How it works', href: '#architecture' },
+  { label: 'What it covers', href: '#capabilities' },
+  { label: 'Network paths', href: '#network' },
+  { label: 'Evidence', href: '#evidence' },
+] as const;
+
+const DOCS_LINKS = [
+  { label: 'README', href: README_URL },
+  { label: 'All documentation', href: DOCS_URL },
+  { label: 'Integration examples', href: INTEGRATION_EXAMPLES_URL },
+  { label: 'Integrations on page', href: '#integrations' },
+] as const;
+
+const PROJECT_LINKS = [
+  { label: 'GitHub repository', href: REPO_URL },
+  { label: 'Contributing', href: CONTRIBUTING_URL },
+  { label: 'Security policy', href: SECURITY_POLICY_URL },
+  { label: 'Code of conduct', href: CODE_OF_CONDUCT_URL },
+  { label: 'Apache-2.0 License', href: LICENSE_URL },
+] as const;
+
+export function SiteFooter() {
+  return (
+    <footer className={`surface-paper section-rule-top ${styles.footer}`}>
+      <div className="container">
+        <div className={styles.topGrid}>
+          <div className={styles.brandCol}>
+            <a href="#top" className={styles.brand} aria-label="Watchman back to top">
+              <WatchmanMark size={18} />
+              <span className={styles.wordmark}>Watchman</span>
+            </a>
+            <p className={styles.summary}>
+              An open-source security boundary for AI agents, written in Go. Pre-release source code with project-authored reviews only and no independent third-party audit yet.
+            </p>
+          </div>
+
+          <nav className={styles.navCol} aria-label="Site sections">
+            <h2 className={styles.colTitle}>On this page</h2>
+            <ul className={styles.list}>
+              {SITE_LINKS.map((link) => (
+                <li key={link.href}>
+                  <a href={link.href} className={styles.link}>
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <nav className={styles.navCol} aria-label="Documentation">
+            <h2 className={styles.colTitle}>Documentation</h2>
+            <ul className={styles.list}>
+              {DOCS_LINKS.map((link) => {
+                const isExternal = link.href.startsWith('http');
+                return (
+                  <li key={link.label}>
+                    <a
+                      href={link.href}
+                      className={styles.link}
+                      target={isExternal ? '_blank' : undefined}
+                      rel={isExternal ? 'noopener noreferrer' : undefined}
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <nav className={styles.navCol} aria-label="Project links">
+            <h2 className={styles.colTitle}>Project</h2>
+            <ul className={styles.list}>
+              {PROJECT_LINKS.map((link) => (
+                <li key={link.label}>
+                  <a
+                    href={link.href}
+                    className={styles.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+
+        <div className={styles.bottomBar}>
+          <ul className={styles.metaList}>
+            <li>© 2026 Sourojit Banerjee</li>
+            <li>Apache-2.0 License</li>
+            <li>Static site with zero analytics or tracking</li>
+          </ul>
+          <a href="#top" className={styles.topLink}>
+            Back to top
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}

@@ -20,6 +20,7 @@ export interface PrecedenceLevel {
   readonly rank: number;
   readonly verdict: string;
   readonly tone: 'block' | 'warn' | 'approve' | 'allow';
+  readonly title: string;
   readonly meaning: string;
 }
 
@@ -28,67 +29,67 @@ export const ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
     id: 'agent',
     index: '01',
     label: 'Agent',
-    shortRole: 'Client or tool caller',
+    shortRole: 'Where requests start',
     summary:
-      'An AI agent, coding client, or tool runner sends an HTTP request, WebSocket frame, MCP call, or A2A message through a configured Watchman listener or stdio pipe.',
+      'An AI agent, coding assistant, or tool runner sends a web request, WebSocket message, MCP call, or A2A message through a configured Watchman listener or pipe.',
     packages: ['examples/demo/agent.py', 'docs/mcp-integration.md'],
     boundaryNote:
-      'Traffic only enters Watchman when routed through a listener, bridge, or supervised stdio pipe. Unproxied host calls bypass this boundary.',
+      'Watchman only sees traffic routed through its listeners, bridges, or stdio pipes. Calls made straight to the network skip this boundary.',
   },
   {
     id: 'boundary',
     index: '02',
     label: 'Boundary',
-    shortRole: 'Protocol mediation',
+    shortRole: 'Supported connections',
     summary:
-      'Watchman terminates supported transports, validates HTTP framing, strict JSON keys, nesting depth, Host and Origin headers, and bearer auth on non-loopback MCP listeners.',
+      'Watchman receives supported traffic and checks the basics first: clean HTTP framing, valid JSON structure, allowed Host and Origin headers, and bearer tokens when exposed beyond localhost.',
     packages: ['internal/proxy', 'internal/protocol', 'internal/jsonscan', 'internal/mcp'],
     boundaryNote:
-      'Opaque CONNECT tunnels expose destination, port, and optional SNI metadata unless TLS interception is explicitly enabled with a trusted local CA.',
+      'Encrypted HTTPS tunnels only expose host, port, and optional SNI metadata unless TLS interception is turned on with a trusted local CA.',
   },
   {
     id: 'inspection',
     index: '03',
     label: 'Inspection',
-    shortRole: 'Content and target checks',
+    shortRole: 'Checks content and targets',
     summary:
-      'Normalized inputs pass bounded decoding, SSRF and DNS destination validation, secret and canary DLP checks, entropy analysis, prompt-injection heuristics, and MCP tool checks.',
+      'Before anything goes forward, Watchman checks destination addresses for SSRF, looks for secrets or canary values, checks entropy, and scans text for known prompt-injection patterns.',
     packages: ['internal/normalize', 'internal/scanner', 'internal/seedprotect', 'internal/httpstream'],
     boundaryNote:
-      'Heuristic scanners can miss novel or obfuscated payloads. Rolling SSE and WebSocket inspection uses a bounded overlap window (default 512 bytes).',
+      'Pattern-based checks can miss new or disguised attacks. Streaming inspection checks across adjacent chunks inside a bounded window (512 bytes by default).',
   },
   {
     id: 'policy',
     index: '04',
     label: 'Policy',
-    shortRole: 'Deterministic precedence',
+    shortRole: 'Checks against your rules',
     summary:
-      'Findings are evaluated against strict single-document YAML policy and unified decision precedence. Detection and enforcement remain separate responsibilities.',
+      'Watchman compares what it found against your YAML rules and picks one clear outcome. Finding a warning and deciding to block it are kept separate.',
     packages: ['internal/config', 'internal/decision', 'internal/mcp/policy', 'internal/rules'],
     boundaryNote:
-      'Immutable safety-floor protections (metadata SSRF, DNS rebinding, parse errors, core DLP, core prompt-injection floor) cannot be weakened by enforce: false.',
+      'Core protections (cloud metadata SSRF, DNS rebinding, parse errors, core DLP, and core prompt-injection rules) stay active even if enforce is set to false.',
   },
   {
     id: 'enforcement',
     index: '05',
     label: 'Enforcement',
-    shortRole: 'Allow, deny, or contain',
+    shortRole: 'Allows, holds, or stops',
     summary:
-      'Applies the winning decision across mediated transports, rejects unsafe upstream dials before connect(2), enforces single-use approvals, and tears down tracked sessions on kill switch.',
+      'Carries out the final decision: forwards safe calls, stops unsafe dials before connecting, holds approval-gated tools for a single-use grant, or cuts active sessions on a kill switch.',
     packages: ['internal/enforce', 'internal/approval', 'internal/containment', 'internal/killswitch'],
     boundaryNote:
-      'Kill switch and containment stop tracked relays and subprocess trees, but direct sockets opened by untrusted children require OS or container network isolation.',
+      'Emergency stops close tracked streams and supervised child processes, but direct sockets opened by untrusted children need OS or container firewall rules.',
   },
   {
     id: 'evidence',
     index: '06',
     label: 'Evidence',
-    shortRole: 'Signed audit trail',
+    shortRole: 'Writes a signed record',
     summary:
-      'Records redacted canonical receipts into append-only hash-chained JSONL segments with optional Ed25519 signatures, signed checkpoints, and bounded remote delivery queues.',
+      'Saves redacted receipts to an append-only, hash-chained log with optional Ed25519 signatures, signed checkpoints, and a bounded queue for sending copies elsewhere.',
     packages: ['internal/receipt', 'internal/flightrecorder', 'internal/evidence'],
     boundaryNote:
-      'Default evidence.fail_policy is fail_closed. Remote delivery proves transmission, not receiver-side immutability or long-term retention.',
+      'evidence.fail_policy defaults to fail_closed. Sending a copy to another server proves delivery, not that the server kept it locked forever.',
   },
 ];
 
@@ -97,36 +98,42 @@ export const ENFORCEMENT_PRECEDENCE: readonly PrecedenceLevel[] = [
     rank: 1,
     verdict: 'KILL_SWITCH',
     tone: 'block',
-    meaning: 'Global, agent, or session emergency stop; overrides all other decisions.',
+    title: 'Emergency stop',
+    meaning: 'Halts a session, an agent, or the whole runtime. Overrides every other rule.',
   },
   {
     rank: 2,
     verdict: 'CONTAIN',
     tone: 'block',
-    meaning: 'Bounded agent or session isolation enforced across tracked transports.',
+    title: 'Temporary isolation',
+    meaning: 'Contains one session or agent across tracked connections for a bounded time.',
   },
   {
     rank: 3,
     verdict: 'BLOCK',
     tone: 'block',
-    meaning: 'Denies the operation; safety-floor blocks cannot downgrade to warn.',
+    title: 'Deny the action',
+    meaning: 'Stops the request before it proceeds. Core safety blocks cannot downgrade to a warning.',
   },
   {
     rank: 4,
     verdict: 'REQUIRE_APPROVAL',
     tone: 'approve',
-    meaning: 'Fails closed until a single-use, SHA-256-bound operator grant is presented.',
+    title: 'Wait for a human',
+    meaning: 'Holds the action until an authorized operator issues a single-use, bound approval.',
   },
   {
     rank: 5,
     verdict: 'WARN',
     tone: 'warn',
-    meaning: 'Permits the operation while recording a security warning.',
+    title: 'Allow with a warning',
+    meaning: 'Lets the call continue while recording a visible warning for review.',
   },
   {
     rank: 6,
     verdict: 'ALLOW',
     tone: 'allow',
-    meaning: 'Permits the inspected operation under active policy.',
+    title: 'Allow the action',
+    meaning: 'Lets the inspected call pass under the active policy.',
   },
 ];

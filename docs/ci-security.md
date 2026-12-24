@@ -92,7 +92,8 @@ patch is pinned by the `toolchain` directive and build scripts.
 - `setup-go` caches the module cache keyed by `go.sum`. A poisoned cache can
   affect build speed, but every dependency is still checked against `go.sum`,
   and no artifacts are signed or published in this stage.
-- Base images are tag-pinned. Release builds should add digests (see
+- Dockerfile base images are pinned by multi-architecture index digest, and the
+  Kubernetes init container `busybox` is pinned by digest (see
   `docs/deployment-docker.md`).
 - No action uploads source code to a third-party service. gitleaks runs inside
   the runner.

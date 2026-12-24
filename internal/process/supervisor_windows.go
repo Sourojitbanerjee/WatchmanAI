@@ -78,14 +78,20 @@ func ProbeCapabilities() Capabilities {
 	}
 }
 
-func configureProcessAttrs(cmd *exec.Cmd) string {
+func configureProcessAttrs(cmd *exec.Cmd, _ config.Sandbox, killTree bool) string {
+	if !killTree {
+		return ""
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: winCreateNewProcessGroup,
 	}
 	return "win_process_group"
 }
 
-func preparePlatformCommand(command string, args []string, _ string, _ config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
+func preparePlatformCommand(command string, args []string, _ string, sb config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
+	if sb.NetworkMode == config.SandboxNetworkDeny {
+		return "", nil, nil, nil, fmt.Errorf("%w: network_mode=deny is not enforceable on windows; use host firewall or container egress policy", ErrUnsupported)
+	}
 	return command, args, nil, nil, nil
 }
 

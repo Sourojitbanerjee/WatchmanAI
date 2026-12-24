@@ -46,7 +46,16 @@ container copies each key to a memory-backed `/run/secrets` volume with mode
 `0600`, owned by `65532`. This is required because Watchman rejects token files
 with group or world access, and projected secret volumes commonly expose
 mode `0440` when `fsGroup` is set. The same init container fixes evidence and
-queue volume ownership to `65532:65532` and mode `0700`.
+queue volume ownership to `65532:65532` and mode `0700`. Because the init
+container drops all capabilities except `CHOWN` (it does not have `CAP_FOWNER`),
+it resets ownership to root before each `chmod` and then gives the file to
+`65532`; this makes retries on an already prepared PersistentVolume idempotent.
+
+The ConfigMap key is mounted with `subPath: watchman.yaml`. Kubernetes mounts
+ConfigMap volume keys as symlinks, and Watchman rejects symlinked config files;
+the `subPath` bind mount presents a regular read-only file. ConfigMap edits are
+therefore applied only after the pod is recreated (for example with
+`kubectl rollout restart`).
 
 The init container is the only root process. It runs with `drop: ALL`,
 `add: ["CHOWN"]`, no privilege escalation, and a read-only root filesystem.
@@ -188,13 +197,27 @@ packaging, chart repositories, or release lifecycle hooks.
 - Earlier validation used `kubeconform -strict -kubernetes-version 1.31.0`
   and reported 8 resources, 0 invalid. The `kubeconform` tool was not installed
   in the current environment, so this check was not repeated here.
-- No live cluster was used. Apply, rollout, probe, and storage behaviour are
-  not runtime-tested here.
+- Stage 17 applied the Kustomize output to a live single-node kind cluster
+  (Kubernetes v1.38.0, kind v0.34.0-alpha, kindnet CNI, local-path storage).
+  Rollout, probes, security contexts, Secret copy, PVC persistence, Pod
+  deletion/restart, pod restart after an invalid Secret, missing ConfigMap, and
+  actual NetworkPolicy ingress/egress behavior were tested with controlled
+  workloads. See
+  [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
+- The namespace's `baseline` enforce profile admits the root `prepare-runtime`
+  init container; the `restricted` audit/warn labels emit a warning for that
+  init container, as expected. The Watchman container satisfies `restricted`.
+- Real persistent-volume failure injection, IPv6 egress, CNI plugins other than
+  kindnet, and multi-node scheduling were not tested.
 
 ## 12. Known limitations
 
-- One replica per evidence volume. Horizontal scaling is not supported by the
-  flight recorder's single-writer design.
+- One replica per evidence volume. Horizontal scaling is not supported. The
+  runtime does not reject a second cooperating pod on the same local volume at
+  startup: each append takes an advisory `flock`, so writes serialize, but
+  single-writer isolation relies on `replicas: 1`, `Recreate`, and the
+  `ReadWriteOnce` claim. Do not scale the Deployment or mount the volume in
+  other workloads.
 - No PodDisruptionBudget: with one replica, a drain stops the proxy.
 - No automatic backup. Use CSI snapshots or a backup tool.
 - The admin API and metrics are not exposed through a Service by design.

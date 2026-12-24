@@ -1,10 +1,13 @@
+/* Calm monochrome technical chips: alabaster ink on smoked neutral surface, minimal semantic icon only */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: 0.375rem;
   padding: var(--space-2xs) var(--space-xs);
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-xs);
+  background-color: var(--color-paper-3);
+  color: var(--color-ink);
   font-size: var(--text-meta);
   line-height: 1.25;
   white-space: nowrap;
@@ -15,44 +18,33 @@
   font-size: inherit;
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
 }
 
 .icon {
   flex-shrink: 0;
 }
 
-.allow {
+.allow .icon {
   color: var(--color-allow);
-  background-color: var(--color-allow-tint);
-  border-color: var(--color-allow-border);
 }
 
-.warn {
+.warn .icon {
   color: var(--color-warn);
-  background-color: var(--color-warn-tint);
-  border-color: var(--color-warn-border);
 }
 
-.block {
+.block .icon {
   color: var(--color-block);
-  background-color: var(--color-block-tint);
-  border-color: var(--color-block-border);
 }
 
-.approve {
+.approve .icon {
   color: var(--color-approve);
-  background-color: var(--color-approve-tint);
-  border-color: var(--color-approve-border);
 }
 
-.neutral {
-  color: var(--color-ink-2);
-  background-color: var(--color-paper-3);
-  border-color: var(--color-rule);
+.neutral .icon {
+  color: var(--color-muted);
 }
 
-.accent {
+.accent .icon {
   color: var(--color-accent);
-  background-color: var(--color-accent-tint);
-  border-color: var(--color-accent-border);
 }

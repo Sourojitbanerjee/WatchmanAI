@@ -59,6 +59,27 @@ func TestPhase93MCPOversizedAndMalformedInputsFailClosed(t *testing.T) {
 	}
 }
 
+func TestPhase18MCPIconDataURIsAllowedOnlyAtIconPaths(t *testing.T) {
+	t.Parallel()
+
+	ins, _ := newTestInspector(t, nil)
+	icon := `data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==`
+	initResp := []byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1","icons":[{"src":"` + icon + `","mimeType":"image/svg+xml"}]}}}`)
+	if dec, _ := ins.InspectResponse(t.Context(), nil, initResp, nil, "mcp_stdio"); !dec.Allowed {
+		t.Fatalf("valid MCP icon data URI blocked: %+v", dec)
+	}
+
+	badIcon := []byte(`{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"s","version":"1","icons":[{"src":"data:text/html;base64,PHNjcmlwdD48L3NjcmlwdD4="}]}}}`)
+	if dec, _ := ins.InspectResponse(t.Context(), nil, badIcon, nil, "mcp_stdio"); dec.Allowed {
+		t.Fatalf("non-image data URI icon was allowed: %+v", dec)
+	}
+
+	badOtherPath := []byte(`{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"` + icon + `"}]}}`)
+	if dec, _ := ins.InspectResponse(t.Context(), nil, badOtherPath, nil, "mcp_stdio"); dec.Allowed {
+		t.Fatalf("data URI outside icon metadata was allowed: %+v", dec)
+	}
+}
+
 func FuzzMCPListenerInputValidation(f *testing.F) {
 	f.Add("127.0.0.1:8889", "http://127.0.0.1:8889", "Bearer secret")
 	f.Add("localhost:8889", "https://mcp.internal", "bearer")

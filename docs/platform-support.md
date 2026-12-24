@@ -104,14 +104,19 @@ works on a platform.
 
 ### Container and Kubernetes deployments
 
-- Container images are Linux-only (amd64/arm64). Runtime smoke currently runs on
-  Linux amd64 in CI; the release multi-architecture image is not runtime-tested
-  on arm64.
-- Container images are not claimed to be bit-for-bit reproducible. Base images
-  are tag-pinned; release builds should pin digests.
-- Kubernetes manifests are statically validated and rendered with Kustomize.
-  Live cluster, CNI NetworkPolicy, and storage-driver behavior are not yet
-  tested in this environment.
+- Container images are Linux-only (amd64/arm64). The Stage 17 OCI archive was
+  built for both platforms; runtime validation ran on Linux arm64 hosts
+  (Docker Desktop and a kind arm64 node). Linux amd64 runtime was not exercised.
+- Container images are not claimed to be bit-for-bit reproducible. Dockerfile
+  base images are pinned by multi-architecture index digest, and the Kubernetes
+  init container busybox is digest-pinned.
+- Kubernetes manifests were live-tested in Stage 17 on a single-node kind
+  cluster (Kubernetes v1.38.0, kindnet, local-path storage), including actual
+  ingress/egress NetworkPolicy enforcement, probes, Secrets, PVC persistence,
+  pod restart, and failure paths. Multi-node scheduling, other CNI plugins,
+  IPv6 egress, real PV failure injection, and storage drivers other than
+  local-path remain untested. See
+  [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
 
 ### General runtime boundary
 

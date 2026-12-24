@@ -5,10 +5,10 @@
 export const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export const DURATION = {
-  micro: 0.12,
-  short: 0.22,
-  long: 0.42,
-  hero: 0.48,
+  micro: 0.14,
+  short: 0.24,
+  long: 0.48,
+  hero: 0.56,
 } as const;
 
 export const STAGGER = {

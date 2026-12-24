@@ -98,23 +98,39 @@
 }
 
 .statusTag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   font-family: var(--font-body);
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
-  color: var(--color-muted);
+  color: var(--color-ink-2);
   white-space: nowrap;
 }
 
-.statusImplemented {
-  color: var(--color-allow);
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background-color: var(--color-rule-strong);
 }
 
-.statusPartial {
-  color: var(--color-warn);
+.dotImplemented {
+  background-color: var(--color-ink);
 }
 
-.statusConditional {
-  color: var(--color-approve);
+.dotConditional {
+  background-color: var(--color-accent);
+}
+
+.dotPartial {
+  background-color: var(--color-rule-strong);
+}
+
+.dotOptIn {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.25px var(--color-rule-strong);
 }
 
 .chevron {

@@ -1,58 +1,61 @@
-/* Hallmark · shape: Inspection Bench · genre: modern-minimal · theme: custom · job: try · idea: "Watchman presented as a calm, precision security instrument where every surface communicates a real boundary, decision, or limit." · vibe: "natural anodized graphite, warm bone ink, muted steel-blue, restrained" · hero: asymmetric split with interactive boundary evaluation preview · nav: sticky single line, frosted graphite on scroll · footer: structured masthead (Stage E) · imagery: product sample in hero · signature: the boundary seam (1px offset bracket-gate rule)
+/* Hallmark · shape: Inspection Bench · genre: modern-minimal · theme: custom · job: try · idea: "Watchman presented as a quiet smoked-graphite security instrument where material depth, human writing, and exact boundaries build trust." · vibe: "smoked obsidian, alabaster ink, muted silver, cool slate accent" · hero: asymmetric split with Liquid Glass boundary preview · nav: sticky single line, smoked glass on scroll · footer: structured masthead with Apache-2.0 and pre-release disclosures · imagery: product sample in hero, labelled interactive SVG diagrams · signature: the boundary seam (1px offset bracket-gate rule)
  * axes: dark/grotesk-sans/neutral · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · cut electric cyan, grid noise, decorative pills, and coloured button chrome so the graphite surface and bone typography carry the authority. */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · removed yellow-green/ochre badge washes and replaced stacked coloured pills with calm smoked-surface monochrome chips carrying minimal semantic icons so every section reads with Apple-level contrast and restraint. */
 
 :root {
   color-scheme: dark;
 
-  /* Natural anodized graphite ramp (OKLCH in-gamut sRGB, subtle mineral chroma 0.005–0.008) */
-  --color-paper-deep: oklch(14.5% 0.005 250);
-  --color-paper: oklch(16.8% 0.005 250);
-  --color-paper-2: oklch(20.0% 0.005 250);
-  --color-paper-3: oklch(23.6% 0.006 250);
-  --color-paper-4: oklch(27.4% 0.006 250);
+  /* Smoked obsidian and warm neutral graphite ramp (OKLCH in-gamut sRGB, zero green/brown cast) */
+  --color-paper-deep: oklch(12.5% 0.005 260);
+  --color-paper: oklch(15.0% 0.005 260);
+  --color-paper-2: oklch(18.4% 0.005 260);
+  --color-paper-3: oklch(22.4% 0.005 260);
+  --color-paper-4: oklch(26.4% 0.005 260);
 
-  --color-rule: oklch(31.8% 0.006 250);
-  --color-rule-subtle: oklch(26.8% 0.005 250);
-  --color-rule-strong: oklch(52.5% 0.008 250);
+  --color-rule: oklch(31.2% 0.005 260);
+  --color-rule-subtle: oklch(25.8% 0.005 260);
+  --color-rule-strong: oklch(51.5% 0.006 260);
 
-  /* Warm alabaster off-white ink, natural pewter secondary, ash-slate muted */
-  --color-ink: oklch(94.2% 0.005 95);
-  --color-ink-2: oklch(76.8% 0.006 240);
-  --color-muted: oklch(64.2% 0.007 240);
+  /* Refined alabaster off-white, muted silver, and soft warm stone */
+  --color-ink: oklch(95.5% 0.005 85);
+  --color-ink-2: oklch(80.5% 0.005 80);
+  --color-muted: oklch(67.5% 0.005 75);
 
-  /* Single restrained accent: muted mineral steel-blue (hue 238, chroma 0.072) */
-  --color-accent: oklch(71.0% 0.072 238);
-  --color-accent-hi: oklch(78.5% 0.070 236);
-  --color-accent-dim: oklch(56.0% 0.060 240);
-  --color-accent-ink: oklch(15.0% 0.008 248);
-  --color-focus: oklch(76.0% 0.088 236);
+  /* Single restrained cool accent: frosted slate-silver (hue 242, chroma 0.056) */
+  --color-accent: oklch(76.5% 0.056 242);
+  --color-accent-hi: oklch(83.0% 0.052 240);
+  --color-accent-dim: oklch(58.0% 0.048 242);
+  --color-accent-ink: oklch(14.0% 0.006 255);
+  --color-focus: oklch(79.0% 0.072 240);
 
-  /* Desaturated mineral decision colours — strictly for actual security verdicts */
-  --color-allow: oklch(72.0% 0.075 156);
-  --color-warn: oklch(76.5% 0.082 78);
-  --color-block: oklch(66.5% 0.115 22);
-  --color-approve: oklch(72.5% 0.078 252);
+  /* Minimal semantic signal hues (used sparingly on icons, thin rule marks, and diagram lines — never heavy pill washes) */
+  --color-allow: oklch(76.5% 0.056 168);
+  --color-warn: oklch(79.5% 0.068 58);
+  --color-block: oklch(70.5% 0.116 18);
+  --color-approve: oklch(76.5% 0.060 242);
 
-  /* Selective frosted surfaces (3 functional layers only), fine specular edge, quiet grid */
-  --color-glass-nav: oklch(16.8% 0.005 250 / 0.90);
-  --color-glass-panel: oklch(20.0% 0.005 250 / 0.78);
-  --color-glass-inspector: oklch(21.8% 0.006 250 / 0.80);
-  --color-glass-edge: oklch(94.2% 0.005 95 / 0.075);
-  --color-grid-line: oklch(94.2% 0.005 95 / 0.028);
+  /* Liquid Glass material system (strictly 3 functional layers, smoked translucent + crisp specular edge) */
+  --color-glass-nav: oklch(14.5% 0.005 260 / 0.86);
+  --color-glass-panel: oklch(19.0% 0.005 260 / 0.72);
+  --color-glass-inspector: oklch(20.5% 0.005 260 / 0.76);
+  --color-glass-border: oklch(95.5% 0.005 85 / 0.10);
+  --color-glass-edge: oklch(95.5% 0.005 85 / 0.14);
+  --color-glass-sheen: oklch(95.5% 0.005 85 / 0.045);
+  --color-glass-sheen-end: oklch(95.5% 0.005 85 / 0);
+  --color-grid-line: oklch(95.5% 0.005 85 / 0.024);
 
-  --color-accent-tint: oklch(71.0% 0.072 238 / 0.09);
-  --color-accent-border: oklch(71.0% 0.072 238 / 0.28);
-  --color-allow-tint: oklch(72.0% 0.075 156 / 0.08);
-  --color-allow-border: oklch(72.0% 0.075 156 / 0.26);
-  --color-warn-tint: oklch(76.5% 0.082 78 / 0.08);
-  --color-warn-border: oklch(76.5% 0.082 78 / 0.26);
-  --color-block-tint: oklch(66.5% 0.115 22 / 0.09);
-  --color-block-border: oklch(66.5% 0.115 22 / 0.28);
-  --color-approve-tint: oklch(72.5% 0.078 252 / 0.09);
-  --color-approve-border: oklch(72.5% 0.078 252 / 0.28);
+  --color-accent-tint: oklch(76.5% 0.056 242 / 0.08);
+  --color-accent-border: oklch(76.5% 0.056 242 / 0.28);
+  --color-allow-tint: oklch(76.5% 0.056 168 / 0.07);
+  --color-allow-border: oklch(76.5% 0.056 168 / 0.22);
+  --color-warn-tint: oklch(79.5% 0.068 58 / 0.07);
+  --color-warn-border: oklch(79.5% 0.068 58 / 0.22);
+  --color-block-tint: oklch(70.5% 0.116 18 / 0.08);
+  --color-block-border: oklch(70.5% 0.116 18 / 0.24);
+  --color-approve-tint: oklch(76.5% 0.060 242 / 0.08);
+  --color-approve-border: oklch(76.5% 0.060 242 / 0.24);
 
-  --color-shadow-float: oklch(6% 0.005 250 / 0.58);
+  --color-shadow-float: oklch(4% 0.004 260 / 0.56);
 
   /* Typography: 3 families max (display, body, mono strictly for code/wire/enums) */
   --font-display: "Clash Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
@@ -60,10 +63,10 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Type scale (fluid desktop-to-mobile, 16px body floor, 12px meta floor) */
-  --text-display: clamp(2.5rem, 4.3vw, 3.75rem);
-  --text-section: clamp(2rem, 3.1vw, 2.625rem);
+  --text-display: clamp(2.625rem, 4.6vw, 4rem);
+  --text-section: clamp(2rem, 3.2vw, 2.75rem);
   --text-title: clamp(1.25rem, 1.7vw, 1.5rem);
-  --text-lead: clamp(1.0625rem, 1.2vw, 1.125rem);
+  --text-lead: clamp(1.0625rem, 1.2vw, 1.1875rem);
   --text-body: 1rem;
   --text-label: 0.875rem;
   --text-code: 0.8125rem;
@@ -96,14 +99,14 @@
   --gap-columns: var(--space-xl);
 
   /* Concentric radii */
-  --radius-xs: 0.25rem;      /* 4px keycaps, verdict tags */
+  --radius-xs: 0.25rem;      /* 4px keycaps, verdict chips */
   --radius-control: 0.5rem;  /* 8px buttons, controls */
   --radius-card: 0.75rem;    /* 12px cards, diagrams */
-  --radius-panel: 1rem;      /* 16px hero boundary preview */
+  --radius-panel: 1rem;      /* 16px Liquid Glass frames */
 
-  /* Shadows (single neutral offset shadow for floating glass panels; no glow) */
-  --shadow-float: 0 24px 48px -24px var(--color-shadow-float);
+  /* Specular edge highlights (zero wide colored glows) */
   --shadow-edge-top: inset 0 1px 0 var(--color-glass-edge);
+  --shadow-float: 0 24px 48px -28px var(--color-shadow-float);
 
   /* Borders */
   --rule-hair: 1px;
@@ -118,37 +121,37 @@
   --z-toast: 500;
   --z-tooltip: 600;
 
-  /* Motion tokens (single exponential ease-out curve, transform/opacity only) */
+  /* Unified motion language (exponential ease-out, transform/opacity only) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-micro: 120ms;
-  --dur-short: 220ms;
-  --dur-long: 420ms;
+  --dur-micro: 140ms;
+  --dur-short: 240ms;
+  --dur-long: 480ms;
 
-  /* Selective archival bone-paper band tokens (Evidence section only, >= 5.6:1 contrast) */
-  --color-archival-paper: oklch(94.6% 0.005 95);
-  --color-archival-paper-2: oklch(91.6% 0.006 95);
-  --color-archival-paper-3: oklch(88.2% 0.006 95);
-  --color-archival-rule: oklch(80.5% 0.007 95);
-  --color-archival-rule-strong: oklch(54.0% 0.008 250);
-  --color-archival-ink: oklch(18.0% 0.005 250);
-  --color-archival-ink-2: oklch(37.5% 0.006 245);
-  --color-archival-muted: oklch(45.5% 0.007 245);
-  --color-archival-accent: oklch(45.5% 0.075 238);
-  --color-archival-allow: oklch(42.0% 0.085 156);
-  --color-archival-allow-tint: oklch(42.0% 0.085 156 / 0.10);
-  --color-archival-allow-border: oklch(42.0% 0.085 156 / 0.32);
-  --color-archival-warn: oklch(46.0% 0.090 74);
-  --color-archival-warn-tint: oklch(46.0% 0.090 74 / 0.10);
-  --color-archival-warn-border: oklch(46.0% 0.090 74 / 0.32);
-  --color-archival-block: oklch(45.5% 0.130 22);
-  --color-archival-block-tint: oklch(45.5% 0.130 22 / 0.09);
-  --color-archival-block-border: oklch(45.5% 0.130 22 / 0.30);
-  --color-archival-approve: oklch(45.0% 0.085 252);
-  --color-archival-approve-tint: oklch(45.0% 0.085 252 / 0.09);
-  --color-archival-approve-border: oklch(45.0% 0.085 252 / 0.30);
+  /* Selective light soft-stone archival band tokens (Evidence section only) */
+  --color-archival-paper: oklch(96.2% 0.005 85);
+  --color-archival-paper-2: oklch(93.0% 0.005 80);
+  --color-archival-paper-3: oklch(89.6% 0.005 80);
+  --color-archival-rule: oklch(81.8% 0.006 80);
+  --color-archival-rule-strong: oklch(52.0% 0.006 75);
+  --color-archival-ink: oklch(15.8% 0.005 260);
+  --color-archival-ink-2: oklch(36.5% 0.005 260);
+  --color-archival-muted: oklch(45.0% 0.005 260);
+  --color-archival-accent: oklch(45.5% 0.068 242);
+  --color-archival-allow: oklch(42.5% 0.066 168);
+  --color-archival-allow-tint: oklch(42.5% 0.066 168 / 0.07);
+  --color-archival-allow-border: oklch(42.5% 0.066 168 / 0.24);
+  --color-archival-warn: oklch(46.0% 0.088 52);
+  --color-archival-warn-tint: oklch(46.0% 0.088 52 / 0.07);
+  --color-archival-warn-border: oklch(46.0% 0.088 52 / 0.24);
+  --color-archival-block: oklch(46.5% 0.135 18);
+  --color-archival-block-tint: oklch(46.5% 0.135 18 / 0.08);
+  --color-archival-block-border: oklch(46.5% 0.135 18 / 0.26);
+  --color-archival-approve: oklch(45.5% 0.072 242);
+  --color-archival-approve-tint: oklch(45.5% 0.072 242 / 0.08);
+  --color-archival-approve-border: oklch(45.5% 0.072 242 / 0.24);
 }
 
-/* Scoped variable remapping for the selective light archival band */
+/* Scoped variable remapping for the light soft-stone archival band */
 [data-surface='archival'] {
   color-scheme: light;
   --color-paper: var(--color-archival-paper);

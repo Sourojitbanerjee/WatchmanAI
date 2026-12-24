@@ -57,14 +57,21 @@ never exposed without a token when bound off loopback.
 
 ## Evidence and single-writer rule
 
-The flight recorder takes an exclusive advisory lock on its evidence directory.
-Two processes cannot write one evidence directory. Consequence for deployments:
+The flight recorder acquires `recorder.lock` with an advisory `flock` for each
+state reload and append, and uses an in-process mutex. A second cooperating
+Watchman process on the same local evidence directory can start and append;
+its writes serialize with the first one. There is no lifetime-exclusive owner
+lock, so the deployment must keep exactly one writer. Consequence for
+deployments:
 
 - Compose: `restart` may replace the container, never run two with the same
   volume.
 - Kubernetes: `replicas: 1`, `ReadWriteOnce` claims, `Recreate` strategy.
-- Do not use `ReadWriteMany` volumes to scale out. The lock is per host and does
-  not provide distributed coordination.
+- Do not use `ReadWriteMany` volumes to scale out. Advisory file locks do not
+  provide distributed coordination on shared network filesystems.
+- A second pod mounted on the same local volume is not rejected at startup. It
+  appends through the same per-write lock, but operators must not rely on that
+  as a single-writer boundary.
 
 A PersistentVolume or Docker volume is durable storage. It is not immutable
 evidence storage unless you separately configure snapshots, object lock, or
@@ -72,9 +79,13 @@ immutable backups.
 
 ## Image supply chain
 
-- Builder `golang:1.26.12-bookworm` (latest Go 1.26 patch), runtime
-  `gcr.io/distroless/static-debian12:nonroot`, both pinned by tag.
-- Release builds should pin both images by digest.
+- Builder `golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0`,
+  runtime
+  `gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab`,
+  both pinned by multi-architecture index digest in the Dockerfile defaults.
+  Kubernetes init container `busybox:1.38.0` is pinned by digest in
+  `deploy/kubernetes/deployment.yaml`.
+- Override base images only with reviewed digest-pinned references.
 - The build stage runs `go build -trimpath`, `watchman version`, and
   `watchman check` so a broken or misconfigured binary fails the build.
 - `.dockerignore` excludes `.git`, tests artifacts, local configs, `secrets/`,
@@ -99,7 +110,7 @@ immutable backups.
 | NetworkPolicy | Default deny; allows are proxy ingress, metrics scrape, DNS, and HTTPS egress that excludes private and link-local ranges |
 | Probes | Exec, read-only, do not steal the recorder lock |
 | Shutdown | SIGTERM, 30 s grace, persistent queue resumes delivery |
-| Multi-replica storage | Blocked by design and documented |
+| Multi-replica storage | Manifests enforce one replica, `Recreate`, and `ReadWriteOnce`; runtime allows a second cooperating process and serializes appends per write with `flock` |
 
 ## Accepted limitations
 
@@ -113,5 +124,11 @@ immutable backups.
    authenticated boundary.
 4. TLS interception is not configured for the container. Enabling it needs a
    writable location for CA material and is out of scope for this stage.
-5. This stage was validated statically. The image was not built and no cluster
-   was used in the authoring environment.
+5. Runtime validation was executed in Stage 17 on Docker Desktop (macOS
+   arm64) and a single-node kind cluster with kindnet. See
+   [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
+   Multi-node clusters, other CNI plugins, Linux-host bind-mount ownership, and
+   failure injection on real persistent volumes remain separate operator checks.
+6. The runtime does not enforce a lifetime-exclusive single writer. One reporter
+   per evidence volume is an operational requirement backed by `replicas: 1`,
+   `Recreate`, and `ReadWriteOnce`, not a startup mutex.

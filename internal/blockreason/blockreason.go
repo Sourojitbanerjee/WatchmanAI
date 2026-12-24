@@ -55,6 +55,8 @@ const (
 	ResponseIncomplete    Reason = "response_incomplete"
 	ConnectPortNotAllowed Reason = "connect_port_not_allowed"
 	SNIMismatch           Reason = "sni_mismatch"
+	TLSHandshakeFailed    Reason = "tls_handshake_failed"
+	TLSValidationFailed   Reason = "tls_validation_failed"
 	BadRequest            Reason = "bad_request"
 	UnsupportedEncoding   Reason = "unsupported_encoding"
 
@@ -132,6 +134,8 @@ var validReasons = map[Reason]struct{}{
 	ResponseIncomplete:         {},
 	ConnectPortNotAllowed:      {},
 	SNIMismatch:                {},
+	TLSHandshakeFailed:         {},
+	TLSValidationFailed:        {},
 	BadRequest:                 {},
 	UnsupportedEncoding:        {},
 	DLPMatch:                   {},

@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -65,6 +66,69 @@ func TestHTTPHandlerRejectsAmbiguousInboundHeaders(t *testing.T) {
 	h.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusBadRequest {
 		t.Fatalf("CL+TE status=%d body=%s, want 400", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestMCPSSERelayFlushesHeadersBeforeFirstEvent(t *testing.T) {
+	t.Parallel()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	ins, _ := newTestInspector(t, nil)
+	h, err := NewHTTPHandler(HTTPOptions{UpstreamURL: upstream.URL, DialContext: (&net.Dialer{}).DialContext}, ins, nil)
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	wm := httptest.NewServer(h)
+	defer wm.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, wm.URL, nil)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET SSE response headers were not flushed before first event: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("unexpected relayed SSE response status=%d content-type=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
+
+func TestMCPSSERelayForwardsPrimingEventBeforeResponse(t *testing.T) {
+	t.Parallel()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "id: prime-1\ndata: \n\nevent: message\nid: msg-1\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"primed-ok\"}]}}\n\n")
+	}))
+	defer upstream.Close()
+	ins, _ := newTestInspector(t, nil)
+	h, err := NewHTTPHandler(HTTPOptions{UpstreamURL: upstream.URL, DialContext: (&net.Dialer{}).DialContext}, ins, nil)
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	wm := httptest.NewServer(h)
+	defer wm.Close()
+	reqBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"text":"x"}}}`
+	resp, err := http.Post(wm.URL, "application/json", strings.NewReader(reqBody))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(text, "primed-ok") || strings.Contains(text, "blocked by Watchman") {
+		t.Fatalf("priming SSE event broke response relay: status=%d body=%q", resp.StatusCode, text)
+	}
+	if !strings.Contains(text, "id: prime-1") || !strings.Contains(text, "data: \n\n") {
+		t.Fatalf("priming event was not forwarded intact: %q", text)
 	}
 }
 

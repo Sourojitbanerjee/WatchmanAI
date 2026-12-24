@@ -24,19 +24,19 @@ export function CapabilitiesSection() {
       ? CAPABILITY_ITEMS
       : CAPABILITY_ITEMS.filter((item) => item.status === filter);
 
-  const statusClass = (status: CapabilityStatus) => {
-    if (status === 'implemented') return styles.statusImplemented;
-    if (status === 'partial') return styles.statusPartial;
-    if (status === 'conditional') return styles.statusConditional;
-    return undefined;
+  const dotClass = (status: CapabilityStatus) => {
+    if (status === 'implemented') return styles.dotImplemented;
+    if (status === 'conditional') return styles.dotConditional;
+    if (status === 'partial') return styles.dotPartial;
+    return styles.dotOptIn;
   };
 
   return (
     <SectionShell
       id="capabilities"
       headingId="capabilities-heading"
-      title="Security capabilities and real limits"
-      lead="Organized by the agent security problem each control addresses, distinguishing defaults, opt-in policies, heuristics, and platform constraints."
+      title="What Watchman checks, and where it stops."
+      lead="Each protection is grouped by the problem it handles, clearly marking what runs by default, what is optional, what relies on patterns, and what depends on your OS."
       surface="paper"
     >
       <fieldset className={styles.filterBar}>
@@ -79,8 +79,9 @@ export function CapabilitiesSection() {
               >
                 <span className={styles.domain}>{item.domain}</span>
                 <span className={styles.summary}>{item.summary}</span>
-                <span className={cn(styles.statusTag, statusClass(item.status))}>
-                  {item.statusLabel}
+                <span className={styles.statusTag}>
+                  <span className={cn(styles.statusDot, dotClass(item.status))} aria-hidden="true" />
+                  <span>{item.statusLabel}</span>
                 </span>
                 <span className={styles.chevron} aria-hidden="true">
                   {isOpen ? (
@@ -142,7 +143,7 @@ export function CapabilitiesSection() {
       </ul>
 
       <div className={styles.exclusions}>
-        <h3 className={styles.exclusionsTitle}>Not implemented in this repository</h3>
+        <h3 className={styles.exclusionsTitle}>Not built into Watchman today</h3>
         <ul className={styles.exclusionsList}>
           {NOT_IMPLEMENTED_NOTES.map((note) => (
             <li key={note} className={styles.exclusionItem}>

@@ -35,6 +35,7 @@ type Capabilities struct {
 	JobObjects        bool     `json:"job_objects"`
 	UserNamespaces    bool     `json:"user_namespaces"`
 	Landlock          bool     `json:"landlock"`
+	NetworkDeny       bool     `json:"network_deny"`
 	HonestSummary     string   `json:"honest_summary"`
 	Notes             []string `json:"notes,omitempty"`
 }

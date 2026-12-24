@@ -4,6 +4,7 @@ export { CodeBlock } from './CodeBlock';
 export { GlassSurface } from './GlassSurface';
 export type { GlassVariant } from './GlassSurface';
 export { Reveal } from './Reveal';
+export { TextReveal } from './TextReveal';
 export { SectionShell } from './SectionShell';
 export type { SectionSurface } from './SectionShell';
 export { VerdictBadge } from './VerdictBadge';

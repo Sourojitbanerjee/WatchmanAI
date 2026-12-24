@@ -223,6 +223,13 @@ func (p *Proxy) UpdateConfig(cfg *config.Config, sc *scanner.Scanner) error {
 	if err := candidate.Validate(); err != nil {
 		return fmt.Errorf("proxy: invalid config: %w", err)
 	}
+	oldCfg := p.effectiveConfig()
+	if oldCfg != nil && tlsInterceptionCAChanged(oldCfg, candidate) {
+		return errors.New("proxy: changing tls_interception CA/cache settings requires restart")
+	}
+	if candidate.TLSInterception.Enabled && p.CertCache == nil {
+		return errors.New("proxy: tls_interception is enabled but no CA certificate cache is loaded; restart with a valid CA")
+	}
 	m, err := reqpolicy.NewMatcher(candidate.RequestPolicy)
 	if err != nil {
 		return err
@@ -252,6 +259,15 @@ func (p *Proxy) UpdateConfig(cfg *config.Config, sc *scanner.Scanner) error {
 	p.mu.Unlock()
 	p.policyPtr.Store(snap)
 	return nil
+}
+
+func tlsInterceptionCAChanged(oldCfg, newCfg *config.Config) bool {
+	if oldCfg == nil || newCfg == nil {
+		return false
+	}
+	o, n := oldCfg.TLSInterception, newCfg.TLSInterception
+	return o.Enabled != n.Enabled || o.CACertPath != n.CACertPath || o.CAKeyPath != n.CAKeyPath ||
+		o.CertTTL != n.CertTTL || o.CertCacheSize != n.CertCacheSize
 }
 
 func (p *Proxy) setupRequestPolicy(cfg *config.Config) error {

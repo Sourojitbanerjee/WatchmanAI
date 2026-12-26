@@ -8,12 +8,27 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/geist':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/geist-mono':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/inter':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource/ibm-plex-mono':
         specifier: 5.3.2
         version: 5.3.2
       '@fontsource/ibm-plex-sans':
         specifier: 5.3.1
         version: 5.3.1
+      gsap:
+        specifier: ^3.15.1
+        version: 3.15.1
+      lenis:
+        specifier: ^1.3.32
+        version: 1.3.32(react@19.3.1)
       lucide-react:
         specifier: 1.95.0
         version: 1.95.0(@types/react@19.3.4)(react@19.3.1)
@@ -26,6 +41,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
     devDependencies:
       '@types/node':
         specifier: 22.20.8
@@ -36,6 +54,9 @@ importers:
       '@types/react-dom':
         specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
       '@vitejs/plugin-react':
         specifier: 6.3.1
         version: 6.3.1(vite@8.4.5(@types/node@22.20.8))
@@ -50,6 +71,18 @@ importers:
         version: 8.4.5(@types/node@22.20.8)
 
 packages:
+
+  '@dimforge/rapier3d-compat@0.21.0':
+    resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
+
+  '@fontsource-variable/geist-mono@6.0.0':
+    resolution: {integrity: sha512-xdi6aauEbw+BpLHJbgjR3Q1nV1cuCeXMmYW+UWIGYGjFFPd4/dRkLJsQrRS5i2Oz/8wpGs+He7+KM2KcvAWMQw==}
+
+  '@fontsource-variable/geist@6.0.0':
+    resolution: {integrity: sha512-c4kbxQHB3wrKnYqGk1TiaSLDe6UifVRBAEGjAYRHBBqNdTQDjC2CMbC7YWqkvpXh04NjxXfNAV1/8SoQZ0gQQg==}
+
+  '@fontsource-variable/inter@6.0.0':
+    resolution: {integrity: sha512-sMmOXLk3u91uicB3uoUosbHxmCsVDkUmoLLWerjtW84E7GM7+l7UWnL88QpLGBu+Q+LSVGRUAke1POLzaTCFng==}
 
   '@fontsource/ibm-plex-mono@5.3.2':
     resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
@@ -272,6 +305,9 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
+  '@tweenjs/tween.js@23.1.3':
+    resolution: {integrity: sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==}
+
   '@types/node@22.20.8':
     resolution: {integrity: sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==}
 
@@ -282,6 +318,15 @@ packages:
 
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
+
+  '@types/stats.js@0.17.4':
+    resolution: {integrity: sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==}
+
+  '@types/three@0.188.0':
+    resolution: {integrity: sha512-3X6QHg/isN1e9lCVKr2nrKGTSYQ20j2qRn1YMDOJi1RK2fIpGarD6X6T5+s+o4Tr7Dl6Y4GG6fLKzS70UQTJzw==}
+
+  '@types/webxr@0.5.24':
+    resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
@@ -441,6 +486,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   framer-motion@15.0.3:
     resolution: {integrity: sha512-JTZdDOaGU8bSoBSuZfgd6ChDjS69q3ikNblzl0BCzYAT54thl14AO3/l8vzJDZljazP1/Kf7AviquG89TkpJVA==}
     peerDependencies:
@@ -459,6 +507,23 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
+
+  gsap@3.15.1:
+    resolution: {integrity: sha512-63yjWRFWj3QRP1UOuD8kcidCcy3nxb1mMRpwHr/xJRvPfm9GtWOXFAYUiL0ro1fgPq2nY53LR+98pAgy9BumBg==}
+
+  lenis@1.3.32:
+    resolution: {integrity: sha512-tDXuM5pj4RvZ3XIqp112ysB0k81Kzbv6I99vfk8QuDTTp2PEZ/3nZRRmYPPHCdvsTo4sgeU9O2gk2xazlTjDig==}
+    peerDependencies:
+      '@nuxt/kit': '>=3.0.0'
+      react: '>=17.0.0'
+      vue: '>=3.0.0'
+    peerDependenciesMeta:
+      '@nuxt/kit':
+        optional: true
+      react:
+        optional: true
+      vue:
+        optional: true
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -539,6 +604,9 @@ packages:
       '@types/react':
         optional: true
 
+  meshoptimizer@1.1.1:
+    resolution: {integrity: sha512-oRFNWJRDA/WTrVj7NWvqa5HqE1t9MYDj2VaWirQCzCCrAd2GHrqR/sQezCxiWATPNlKTcRaPRHPJwIRoPBAp5g==}
+
   motion-dom@15.0.3:
     resolution: {integrity: sha512-eqM+FHP/Xs49ZkeDbb6FTUeq/XETWiUgKESk5eMRhPYU2F0rg9plGEjMDw9q6+5GNSHjtl8VeOVJdCfHF5qsRQ==}
 
@@ -615,6 +683,9 @@ packages:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
 
+  three@0.188.0:
+    resolution: {integrity: sha512-GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==}
+
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
@@ -671,6 +742,14 @@ packages:
         optional: true
 
 snapshots:
+
+  '@dimforge/rapier3d-compat@0.21.0': {}
+
+  '@fontsource-variable/geist-mono@6.0.0': {}
+
+  '@fontsource-variable/geist@6.0.0': {}
+
+  '@fontsource-variable/inter@6.0.0': {}
 
   '@fontsource/ibm-plex-mono@5.3.2': {}
 
@@ -787,6 +866,8 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
+  '@tweenjs/tween.js@23.1.3': {}
+
   '@types/node@22.20.8':
     dependencies:
       undici-types: 6.21.0
@@ -798,6 +879,19 @@ snapshots:
   '@types/react@19.3.4':
     dependencies:
       csstype: 3.2.4
+
+  '@types/stats.js@0.17.4': {}
+
+  '@types/three@0.188.0':
+    dependencies:
+      '@dimforge/rapier3d-compat': 0.21.0
+      '@tweenjs/tween.js': 23.1.3
+      '@types/stats.js': 0.17.4
+      '@types/webxr': 0.5.24
+      fflate: 0.8.4
+      meshoptimizer: 1.1.1
+
+  '@types/webxr@0.5.24': {}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
@@ -875,6 +969,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.4: {}
+
   framer-motion@15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       motion-dom: 15.0.3
@@ -885,6 +981,12 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  gsap@3.15.1: {}
+
+  lenis@1.3.32(react@19.3.1):
+    optionalDependencies:
+      react: 19.3.1
 
   lightningcss-android-arm64@1.33.0:
     optional: true
@@ -940,6 +1042,8 @@ snapshots:
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.4
+
+  meshoptimizer@1.1.1: {}
 
   motion-dom@15.0.3:
     dependencies:
@@ -1023,6 +1127,8 @@ snapshots:
   scheduler@0.28.0: {}
 
   source-map-js@1.3.0: {}
+
+  three@0.188.0: {}
 
   tinyglobby@0.2.17:
     dependencies:

@@ -1,7 +1,7 @@
 .frame {
-  border: var(--rule-hair) solid var(--color-rule);
+  border: var(--rule-hair) solid var(--color-rule-subtle);
   border-radius: var(--radius-panel);
-  background-color: var(--color-paper-deep);
+  background-color: #050506;
   padding: var(--space-lg);
   overflow-x: auto;
 }
@@ -88,6 +88,8 @@
   fill: none;
   stroke: var(--color-accent);
   stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  animation: wm-dash-flow 1.6s linear infinite;
   transition-property: opacity, stroke;
   transition-duration: var(--dur-short);
   transition-timing-function: var(--ease-out);
@@ -98,6 +100,7 @@
   stroke: var(--color-ink-2);
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
+  animation: wm-dash-flow 1.8s linear infinite;
   transition-property: opacity, stroke;
   transition-duration: var(--dur-short);
   transition-timing-function: var(--ease-out);
@@ -108,6 +111,7 @@
   stroke: var(--color-block);
   stroke-width: 1.5;
   stroke-dasharray: 5 5;
+  animation: wm-dash-flow 1.2s linear infinite;
   transition-property: opacity, stroke;
   transition-duration: var(--dur-short);
   transition-timing-function: var(--ease-out);
@@ -115,6 +119,7 @@
 
 .lineDim {
   opacity: 0.2;
+  animation: none;
 }
 
 .zoneBoundary {

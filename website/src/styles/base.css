@@ -4,18 +4,20 @@
   box-sizing: border-box;
 }
 
+/* Native scroll-behavior left as auto so Lenis inertia scroll never fights browser smoothing */
 html {
   background-color: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-body);
   font-size: 100%;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-x: clip;
-  scroll-behavior: smooth;
   scroll-padding-top: calc(var(--nav-height) + var(--space-lg));
   -webkit-text-size-adjust: 100%;
   font-synthesis: none;
-  scrollbar-color: var(--color-rule-strong) var(--color-paper-deep);
+  font-optical-sizing: auto;
+  font-feature-settings: "cv01" 1, "cv05" 1, "cv09" 1, "cv11" 1, "ss03" 1;
+  scrollbar-color: rgba(255, 255, 255, 0.22) #000000;
 }
 
 body {
@@ -32,9 +34,27 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Lenis recommended rules */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: clip;
+}
+
+section[id] {
+  scroll-margin-top: calc(var(--nav-height) + var(--space-md));
+}
+
 ::selection {
-  background-color: var(--color-accent);
-  color: var(--color-accent-ink);
+  background-color: var(--color-ink);
+  color: #000000;
 }
 
 h1,
@@ -61,25 +81,26 @@ h4 {
   text-wrap: balance;
 }
 
+/* Apple/Framer spring-loaded negative display tracking */
 h1 {
   font-size: var(--text-display);
-  line-height: 1.04;
-  letter-spacing: -0.03em;
-  max-width: 19ch;
+  line-height: 0.98;
+  letter-spacing: -0.044em;
+  max-width: 15ch;
 }
 
 h2 {
   font-size: var(--text-section);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
-  max-width: 28ch;
+  line-height: 1.04;
+  letter-spacing: -0.036em;
+  max-width: 24ch;
 }
 
 h3 {
   font-size: var(--text-title);
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  max-width: 38ch;
+  line-height: 1.18;
+  letter-spacing: -0.022em;
+  max-width: 36ch;
 }
 
 p {
@@ -95,7 +116,7 @@ ol {
 
 a {
   color: inherit;
-  text-underline-offset: 0.2em;
+  text-underline-offset: 0.22em;
   text-decoration-thickness: 1px;
 }
 
@@ -113,6 +134,7 @@ kbd,
 samp {
   font-family: var(--font-mono);
   font-size: var(--text-code);
+  font-feature-settings: "liga" 0;
 }
 
 img,
@@ -120,7 +142,6 @@ svg {
   display: block;
 }
 
-/* Instant, high-contrast keyboard focus ring (Hallmark Gates 15 & 26a) */
 :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
@@ -131,7 +152,6 @@ svg {
   outline: none;
 }
 
-/* Skip navigation link */
 .skip-link {
   position: fixed;
   left: var(--space-md);
@@ -167,11 +187,26 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
+/* Precision syntax token colors calibrated for #000 obsidian */
+.tok-key { color: var(--color-syn-key); }
+.tok-str { color: var(--color-syn-str); }
+.tok-num { color: var(--color-syn-num); }
+.tok-bool { color: var(--color-syn-bool); }
+.tok-comment { color: var(--color-syn-comment); }
+.tok-punct { color: var(--color-syn-punct); }
+.tok-flag { color: var(--color-syn-flag); }
+.tok-header { color: var(--color-syn-header); }
 
+@keyframes wm-dash-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {

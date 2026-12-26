@@ -5,32 +5,32 @@
   margin-bottom: var(--space-xl);
 }
 
-.lead {
-  font-size: var(--text-lead);
-  line-height: 1.5;
-  color: var(--color-ink-2);
-  max-width: 60ch;
-}
-
-.boundaryRule {
+.eyebrowRow {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
-  margin-bottom: var(--space-xs);
+  margin-bottom: var(--space-2xs);
 }
 
 .seam {
   display: inline-block;
-  width: var(--space-xl);
-  height: var(--rule-hair);
+  width: 1.5rem;
+  height: 1px;
   background-color: var(--color-accent);
 }
 
-.seamMuted {
-  display: inline-block;
-  width: var(--space-md);
-  height: var(--rule-hair);
-  background-color: var(--color-rule-strong);
+.eyebrowText {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+}
+
+.lead {
+  font-size: var(--text-lead);
+  line-height: 1.48;
+  letter-spacing: -0.012em;
+  color: var(--color-ink-2);
+  max-width: 56ch;
 }
 
 @media (min-width: 64rem) {

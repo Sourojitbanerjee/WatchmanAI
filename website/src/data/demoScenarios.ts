@@ -86,7 +86,7 @@ const INTEGRATION_DOCS_URL =
 /**
  * All 7 documented Watchman scenarios.
  * Client-side educational data only: synthetic placeholder IDs/digests/signatures are used
- * to illustrate schema_version 1 records and are NEVER genuine cryptographic proofs.
+ * to illustrate schema_version 2 records (legacy v1 remains verifiable) and are NEVER genuine cryptographic proofs.
  */
 export const DEMO_SCENARIOS: readonly DemoScenario[] = [
   {
@@ -140,7 +140,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     evidenceOutcome: 'allowed',
     evidenceReasonCode: '(none)',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:search",
@@ -210,7 +210,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     evidenceOutcome: 'allowed',
     evidenceReasonCode: 'tool_policy_deny',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:suspicious_tool",
@@ -283,7 +283,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     evidenceOutcome: 'blocked',
     evidenceReasonCode: 'tool_policy_deny',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:dangerous_tool",
@@ -359,7 +359,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     evidenceOutcome: 'blocked',
     evidenceReasonCode: 'prompt_injection',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:malicious_doc",
@@ -437,7 +437,7 @@ dlp:
     evidenceOutcome: 'blocked',
     evidenceReasonCode: 'dlp_match',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:send",
@@ -504,7 +504,7 @@ Host: 127.0.0.1:8888`,
     evidenceOutcome: 'blocked',
     evidenceReasonCode: 'ssrf_metadata',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "fetch",
   "action_category": "network_egress",
   "requested_operation": "GET",
@@ -582,7 +582,7 @@ mcp_tool_policy:
     evidenceOutcome: 'approval_required',
     evidenceReasonCode: 'approval_required',
     evidenceRecord: `{
-  "schema_version": 1,
+  "schema_version": 2,
   "transport": "mcp_http",
   "action_category": "tool_invocation",
   "requested_operation": "tools/call:ask_tool",

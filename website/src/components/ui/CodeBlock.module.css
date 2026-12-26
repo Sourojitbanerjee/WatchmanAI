@@ -1,8 +1,9 @@
 .wrapper {
-  border: var(--rule-hair) solid var(--color-rule);
+  border: var(--rule-hair) solid rgba(255, 255, 255, 0.09);
   border-radius: var(--radius-card);
-  background-color: var(--color-paper-deep);
+  background-color: #050506;
   overflow: hidden;
+  box-shadow: var(--shadow-edge-top);
 }
 
 .header {
@@ -12,7 +13,28 @@
   gap: var(--space-sm);
   padding: var(--space-xs) var(--space-md);
   border-bottom: var(--rule-hair) solid var(--color-rule-subtle);
-  background-color: var(--color-paper-2);
+  background-color: var(--color-paper-deep);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.langTag {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+  padding: 0.0625rem 0.375rem;
+  border: var(--rule-hair) solid var(--color-accent-border);
+  border-radius: var(--radius-xs);
+  background-color: var(--color-accent-tint);
+  flex-shrink: 0;
 }
 
 .title {
@@ -41,6 +63,7 @@
   font-weight: var(--weight-medium);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition-property: background-color, border-color, color;
   transition-duration: var(--dur-micro);
   transition-timing-function: var(--ease-out);
@@ -52,15 +75,25 @@
   color: var(--color-ink);
 }
 
+.copyButtonDone {
+  color: var(--color-allow);
+  border-color: var(--color-allow-border);
+  background-color: var(--color-allow-tint);
+}
+
 .pre {
   margin: 0;
   padding: var(--space-md);
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--text-code);
-  line-height: 1.6;
+  line-height: 1.62;
   color: var(--color-ink);
   tab-size: 2;
+}
+
+.preNumbered {
+  padding-inline: 0;
 }
 
 .pre code {
@@ -68,11 +101,31 @@
   font-size: inherit;
 }
 
+.codeLine {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  padding-inline-end: var(--space-md);
+}
+
+.lineNum {
+  text-align: right;
+  padding-inline-end: var(--space-sm);
+  color: var(--color-syn-comment);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.lineContent {
+  white-space: pre;
+}
+
 .note {
   padding: var(--space-xs) var(--space-md);
   border-top: var(--rule-hair) solid var(--color-rule-subtle);
+  background-color: var(--color-paper-deep);
   font-family: var(--font-body);
   font-size: var(--text-meta);
+  line-height: 1.45;
   color: var(--color-muted);
 }
 

@@ -1,20 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { m, useReducedMotion } from 'motion/react';
+import { ArrowUpRight, LayoutDashboard, Menu, Search, X } from 'lucide-react';
 import { PRIMARY_NAV_ITEMS, REPO_URL } from '../../data/navigation';
 import { useScrolled } from '../../hooks/useScrolled';
+import { smoothScrollToAnchor } from '../../lib/gsapEngine';
 import { cn } from '../../lib/cn';
-import { Button, WatchmanMark } from '../ui';
+import { DURATION, EASE_OUT } from '../../lib/motion';
+import { WatchmanMark } from '../ui';
 import { MobileNavDrawer } from './MobileNavDrawer';
 import styles from './SiteHeader.module.css';
 
-const DRAWER_ID = 'watchman-mobile-nav';
-const TRACKED_SECTION_IDS = ['top', 'demo', 'architecture', 'capabilities', 'docs'] as const;
+interface SiteHeaderProps {
+  scrollProgress: number;
+  onOpenConsole: () => void;
+  onOpenCommand: () => void;
+}
 
-export function SiteHeader() {
-  const scrolled = useScrolled(12);
+const DRAWER_ID = 'watchman-mobile-nav';
+const TRACKED_SECTION_IDS = [
+  'top',
+  'demo',
+  'architecture',
+  'capabilities',
+  'network',
+  'evidence',
+  'integrations',
+  'docs',
+] as const;
+
+const SECTION_TO_NAV: Record<(typeof TRACKED_SECTION_IDS)[number], string> = {
+  top: '#top',
+  demo: '#demo',
+  architecture: '#architecture',
+  capabilities: '#capabilities',
+  network: '#capabilities',
+  evidence: '#evidence',
+  integrations: '#docs',
+  docs: '#docs',
+};
+
+export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: SiteHeaderProps) {
+  const scrolled = useScrolled(14);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeHref, setActiveHref] = useState('#top');
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const prefersReduced = useReducedMotion();
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -22,11 +52,9 @@ export function SiteHeader() {
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 60rem)');
+    const mq = window.matchMedia('(min-width: 68rem)');
     const handleChange = () => {
-      if (mq.matches) {
-        setMenuOpen(false);
-      }
+      if (mq.matches) setMenuOpen(false);
     };
     mq.addEventListener('change', handleChange);
     return () => mq.removeEventListener('change', handleChange);
@@ -46,10 +74,11 @@ export function SiteHeader() {
           .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
         const current = visible[0];
         if (current) {
-          setActiveHref(`#${current.target.id}`);
+          const id = current.target.id as (typeof TRACKED_SECTION_IDS)[number];
+          setActiveHref(SECTION_TO_NAV[id] ?? '#top');
         }
       },
-      { rootMargin: '-25% 0px -55% 0px', threshold: [0, 0.2, 0.5] },
+      { rootMargin: '-22% 0px -58% 0px', threshold: [0, 0.15, 0.4] },
     );
 
     elements.forEach((el) => observer.observe(el));
@@ -59,58 +88,126 @@ export function SiteHeader() {
   return (
     <>
       <header className={cn(styles.header, (scrolled || menuOpen) && styles.scrolled)}>
+        {!prefersReduced && (
+          <div
+            aria-hidden="true"
+            className={styles.progressBar}
+            style={{ transform: `scaleX(${scrollProgress})` }}
+          />
+        )}
         <div className={`container ${styles.inner}`}>
-          <a href="#top" className={styles.brand} aria-label="Watchman home">
-            <WatchmanMark size={20} />
+          <a
+            href="#top"
+            className={styles.brand}
+            aria-label="Watchman home"
+            onClick={(e) => {
+              e.preventDefault();
+              smoothScrollToAnchor('top');
+            }}
+          >
+            <WatchmanMark size={18} />
             <span className={styles.wordmark}>Watchman</span>
           </a>
 
           <nav className={styles.desktopNav} aria-label="Primary">
             <ul className={styles.linkList}>
-              {PRIMARY_NAV_ITEMS.map((item) => (
-                <li key={item.label}>
-                  <a
-                    href={item.href}
-                    className={cn(styles.navLink, activeHref === item.href && styles.navLinkActive)}
-                    aria-current={activeHref === item.href ? 'true' : undefined}
-                    target={item.external ? '_blank' : undefined}
-                    rel={item.external ? 'noopener noreferrer' : undefined}
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              ))}
+              {PRIMARY_NAV_ITEMS.map((item) => {
+                const isActive = activeHref === item.href;
+                return (
+                  <li key={item.label} className={styles.navItem}>
+                    <a
+                      href={item.href}
+                      className={cn(styles.navLink, isActive && styles.navLinkActive)}
+                      aria-current={isActive ? 'true' : undefined}
+                      onClick={(e) => {
+                        if (!item.external && item.href.startsWith('#')) {
+                          e.preventDefault();
+                          smoothScrollToAnchor(item.href.slice(1));
+                        }
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      {isActive && (
+                        <m.span
+                          layoutId="header-nav-indicator"
+                          className={styles.activeDot}
+                          transition={{
+                            duration: prefersReduced ? 0 : DURATION.short,
+                            ease: EASE_OUT,
+                          }}
+                        />
+                      )}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
-            <Button
-              href={REPO_URL}
-              variant="secondary"
-              size="compact"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              GitHub
-            </Button>
+
+            <div className={styles.actionGroup}>
+              <button
+                type="button"
+                className={styles.cmdBtn}
+                onClick={onOpenCommand}
+                aria-label="Open command menu (Cmd+K)"
+              >
+                <Search size={13} strokeWidth={1.6} aria-hidden="true" />
+                <span className={styles.cmdKey}>⌘K</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.consoleBtn}
+                onClick={onOpenConsole}
+              >
+                <span>Console</span>
+              </button>
+
+              <a
+                href={REPO_URL}
+                className={styles.githubPill}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>GitHub</span>
+                <ArrowUpRight size={12} strokeWidth={1.8} aria-hidden="true" />
+              </a>
+            </div>
           </nav>
 
-          <button
-            ref={toggleRef}
-            type="button"
-            className={styles.menuToggle}
-            aria-expanded={menuOpen}
-            aria-controls={DRAWER_ID}
-            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            onClick={() => setMenuOpen((prev) => !prev)}
-          >
-            {menuOpen ? (
-              <X size={18} strokeWidth={1.5} aria-hidden="true" />
-            ) : (
-              <Menu size={18} strokeWidth={1.5} aria-hidden="true" />
-            )}
-          </button>
+          <div className={styles.mobileControls}>
+            <button
+              type="button"
+              className={styles.mobileConsoleBtn}
+              onClick={onOpenConsole}
+              aria-label="Open Watchman Console"
+            >
+              <LayoutDashboard size={15} strokeWidth={1.6} aria-hidden="true" />
+            </button>
+            <button
+              ref={toggleRef}
+              type="button"
+              className={styles.menuToggle}
+              aria-expanded={menuOpen}
+              aria-controls={DRAWER_ID}
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              {menuOpen ? (
+                <X size={17} strokeWidth={1.6} aria-hidden="true" />
+              ) : (
+                <Menu size={17} strokeWidth={1.6} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      <MobileNavDrawer id={DRAWER_ID} open={menuOpen} onClose={closeMenu} />
+      <MobileNavDrawer
+        id={DRAWER_ID}
+        open={menuOpen}
+        onClose={closeMenu}
+        onOpenConsole={onOpenConsole}
+      />
     </>
   );
 }

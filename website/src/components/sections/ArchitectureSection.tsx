@@ -1,10 +1,9 @@
-import { useState } from 'react';
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { ARCHITECTURE_STAGES, ENFORCEMENT_PRECEDENCE } from '../../data/architecture';
 import type { ArchitectureStage, ArchitectureStageId } from '../../data/architecture';
 import { cn } from '../../lib/cn';
-import { DURATION, EASE_OUT } from '../../lib/motion';
-import { Reveal, SectionShell } from '../ui';
+import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
+import { SectionShell } from '../ui';
 import { ArchitectureDiagram } from './ArchitectureDiagram';
 import styles from './ArchitectureSection.module.css';
 
@@ -13,18 +12,64 @@ const DEFAULT_STAGE = ARCHITECTURE_STAGES[2] as ArchitectureStage;
 export function ArchitectureSection() {
   const [activeStageId, setActiveStageId] = useState<ArchitectureStageId>(DEFAULT_STAGE.id);
   const [mode, setMode] = useState<'mediated' | 'bypass'>('mediated');
-  const prefersReduced = useReducedMotion();
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const ladderRef = useRef<HTMLDivElement | null>(null);
 
   const activeStage =
     ARCHITECTURE_STAGES.find((stage) => stage.id === activeStageId) ?? DEFAULT_STAGE;
+
+  // Smooth stage detail swap via GSAP on mount/remount (keyed by activeStage.id)
+  useEffect(() => {
+    const el = detailRef.current;
+    if (!el || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { opacity: 0.25, y: 6 },
+        { opacity: 1, y: 0, duration: 0.28, ease: 'power3.out', clearProps: 'transform' },
+      );
+    }, el);
+
+    return () => ctx.revert();
+  }, []);
+
+  // Subtle ScrollTrigger reveal for bottom hairline columns
+  useEffect(() => {
+    const el = ladderRef.current;
+    if (!el || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { opacity: 0, y: 18 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.65,
+          ease: 'power3.out',
+          clearProps: 'transform',
+          scrollTrigger: {
+            trigger: el,
+            start: 'top 86%',
+            once: true,
+          },
+        },
+      );
+    }, el);
+
+    return () => ctx.revert();
+  }, []);
 
   return (
     <SectionShell
       id="architecture"
       headingId="architecture-heading"
-      title="One boundary, from request to record."
+      eyebrow="System architecture"
+      title="One boundary,"
+      mutedTitle="from request to record."
       lead="Six clear steps stand between an AI agent and the resources it calls. Watchman separates checking a request, deciding what to do, and recording the result."
-      surface="paper-2"
+      surface="paper"
       ruleTop
       showSeam
     >
@@ -38,13 +83,7 @@ export function ArchitectureSection() {
             onClick={() => setMode('mediated')}
           >
             <span>Routed through Watchman</span>
-            {mode === 'mediated' && (
-              <m.span
-                layoutId="arch-mode-line"
-                className={styles.modeUnderline}
-                transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-              />
-            )}
+            {mode === 'mediated' && <span className={styles.modeUnderline} aria-hidden="true" />}
           </button>
           <button
             type="button"
@@ -53,13 +92,7 @@ export function ArchitectureSection() {
             onClick={() => setMode('bypass')}
           >
             <span>Outside the boundary</span>
-            {mode === 'bypass' && (
-              <m.span
-                layoutId="arch-mode-line"
-                className={styles.modeUnderline}
-                transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-              />
-            )}
+            {mode === 'bypass' && <span className={styles.modeUnderline} aria-hidden="true" />}
           </button>
         </fieldset>
         <span className={styles.scopeHint}>
@@ -67,53 +100,65 @@ export function ArchitectureSection() {
         </span>
       </div>
 
-      <Reveal>
-        <ArchitectureDiagram
-          activeStageId={activeStageId}
-          showBypass={mode === 'bypass'}
-          onSelectStage={(id) => {
-            setActiveStageId(id);
-            if (mode === 'bypass' && id !== 'agent') {
-              setMode('mediated');
-            }
-          }}
-        />
-      </Reveal>
+      <ArchitectureDiagram
+        activeStageId={activeStageId}
+        showBypass={mode === 'bypass'}
+        onSelectStage={(id) => {
+          setActiveStageId(id);
+          if (mode === 'bypass' && id !== 'agent') {
+            setMode('mediated');
+          }
+        }}
+      />
 
-      <div className={`grid-12 ${styles.detailGrid}`}>
+      {/* De-boxed Framer hairline 2-column detail & precedence grid */}
+      <div ref={ladderRef} className={styles.detailGrid}>
         <div className={styles.stageDetail}>
-          <AnimatePresence mode="wait" initial={false}>
-            <m.div
-              key={activeStage.id}
-              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-            >
-              <div className={styles.stageMetaRow}>
-                <span className={styles.stageNum}>{activeStage.index}</span>
-                <h3 className={styles.stageTitle}>{activeStage.label}</h3>
-              </div>
-              <p className={styles.stageSummary}>{activeStage.summary}</p>
-              <div className={styles.detailMeta}>
-                <div className={styles.metaBlock}>
-                  <span className={styles.metaLabel}>Implemented in</span>
-                  <ul className={styles.packageList}>
-                    {activeStage.packages.map((pkg) => (
-                      <li key={pkg}>
-                        <code className={styles.packageCode}>{pkg}</code>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <p className={styles.boundaryNote}>{activeStage.boundaryNote}</p>
-              </div>
-            </m.div>
-          </AnimatePresence>
+          <div key={activeStage.id} ref={detailRef} className={styles.stageDetailInner}>
+            <div className={styles.stageMetaRow}>
+              <span className={styles.stageNum}>{activeStage.index}</span>
+              <h3 className={styles.stageTitle}>{activeStage.label}</h3>
+            </div>
+            <p className={styles.stageSummary}>{activeStage.summary}</p>
+
+            <div className={styles.metaBlock}>
+              <span className={styles.metaLabel}>Implemented in</span>
+              <ul className={styles.packageList}>
+                {activeStage.packages.map((pkg) => (
+                  <li key={pkg}>
+                    <code className={styles.packageCode}>{pkg}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <p className={styles.boundaryNote}>{activeStage.boundaryNote}</p>
+          </div>
+
+          <dl className={styles.guaranteeList}>
+            <div className={styles.guaranteeRow}>
+              <dt className={styles.guaranteeKey}>Phase 16 isolation</dt>
+              <dd className={styles.guaranteeVal}>
+                <code>sandbox.network_mode: deny</code>
+                <span className={styles.guaranteeSub}>
+                  macOS Seatbelt / Linux CLONE_NEWNET (fail-closed elsewhere; default inherit permits direct sockets)
+                </span>
+              </dd>
+            </div>
+            <div className={styles.guaranteeRow}>
+              <dt className={styles.guaranteeKey}>Phase 23 evidence</dt>
+              <dd className={styles.guaranteeVal}>
+                <code>Receipt v2 · flock / LockFileEx</code>
+                <span className={styles.guaranteeSub}>
+                  Lifetime-exclusive writer lock; recorder.lease is diagnostic only; legacy v1 remains verifiable
+                </span>
+              </dd>
+            </div>
+          </dl>
         </div>
 
         <aside className={styles.priorityCol} aria-labelledby="priority-heading">
-          <div>
+          <div className={styles.priorityHeader}>
             <h3 id="priority-heading" className={styles.priorityHead}>
               Which rule takes priority
             </h3>

@@ -1,22 +1,23 @@
-import { Fragment } from 'react';
-import { m, useReducedMotion } from 'motion/react';
-import { DURATION, EASE_OUT, VIEWPORT_ONCE } from '../../lib/motion';
+import { useEffect, useRef } from 'react';
+import { gsap, SplitText, prefersReducedMotion } from '../../lib/gsapEngine';
 
 interface TextRevealProps {
   text: string;
   as?: 'h1' | 'h2' | 'h3';
   id?: string | undefined;
   className?: string | undefined;
-  /** Immediate mount reveal for the hero; viewport reveal below the fold. */
+  /** Immediate mount reveal for hero; ScrollTrigger scrub/reveal below the fold. */
   immediate?: boolean | undefined;
-  /** Slight base delay in seconds for staged editorial entrances. */
+  /** Optional slight base delay in seconds. */
   delay?: number | undefined;
+  /** Optional second muted phrase appended Apple-keynote style ("Primary. Muted."). */
+  mutedSuffix?: string | undefined;
 }
 
 /**
- * Calm word-staged editorial headline reveal (transform/opacity only).
- * Keeps the complete string accessible via the heading's text content (no layout shift,
- * instant end state under prefers-reduced-motion).
+ * GSAP SplitText kinetic typography reveal matching Apple/Framer polish:
+ * clean line-masked upward word glide using transform + opacity only,
+ * reverting cleanly on unmount and honoring prefers-reduced-motion.
  */
 export function TextReveal({
   text,
@@ -25,43 +26,55 @@ export function TextReveal({
   className,
   immediate = false,
   delay = 0,
+  mutedSuffix,
 }: TextRevealProps) {
-  const prefersReduced = useReducedMotion();
+  const elRef = useRef<HTMLHeadingElement>(null);
   const Tag = as;
 
-  if (prefersReduced) {
-    return (
-      <Tag id={id} className={className}>
-        {text}
-      </Tag>
-    );
-  }
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el || prefersReducedMotion()) return;
 
-  const words = text.split(' ');
-  const step = Math.min(0.036, 0.28 / Math.max(words.length, 1));
+    const ctx = gsap.context(() => {
+      const split = SplitText.create(el, {
+        type: 'words',
+        mask: 'words',
+      });
+
+      gsap.from(split.words, {
+        yPercent: 108,
+        opacity: 0,
+        duration: immediate ? 0.85 : 0.72,
+        stagger: immediate ? 0.045 : 0.032,
+        delay,
+        ease: 'power4.out',
+        clearProps: 'transform,opacity',
+        ...(immediate
+          ? {}
+          : {
+              scrollTrigger: {
+                trigger: el,
+                start: 'top 88%',
+                once: true,
+              },
+            }),
+      });
+
+      return () => split.revert();
+    }, el);
+
+    return () => ctx.revert();
+  }, [delay, immediate]);
 
   return (
-    <Tag id={id} className={className} aria-label={text}>
-      {words.map((word, idx) => (
-        <Fragment key={`${word}-${idx}`}>
-          <m.span
-            aria-hidden="true"
-            style={{ display: 'inline-block' }}
-            initial={{ opacity: immediate ? 0.88 : 0.4, y: immediate ? 14 : 10 }}
-            {...(immediate
-              ? { animate: { opacity: 1, y: 0 } }
-              : { whileInView: { opacity: 1, y: 0 }, viewport: VIEWPORT_ONCE })}
-            transition={{
-              duration: immediate ? DURATION.hero : DURATION.long,
-              ease: EASE_OUT,
-              delay: delay + idx * step,
-            }}
-          >
-            {word}
-          </m.span>
-          {idx < words.length - 1 ? ' ' : ''}
-        </Fragment>
-      ))}
+    <Tag ref={elRef} id={id} className={className}>
+      {text}
+      {mutedSuffix && (
+        <>
+          {' '}
+          <span style={{ color: 'var(--color-muted)' }}>{mutedSuffix}</span>
+        </>
+      )}
     </Tag>
   );
 }

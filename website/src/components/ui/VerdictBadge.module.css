@@ -1,4 +1,4 @@
-/* Calm monochrome technical chips: alabaster ink on smoked neutral surface, minimal semantic icon only */
+/* Technical monochrome chips with crisp semantic border cues and distinct icon shapes */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -25,26 +25,62 @@
   flex-shrink: 0;
 }
 
+.allow {
+  border-color: var(--color-allow-border);
+  background-color: var(--color-allow-tint);
+}
 .allow .icon {
   color: var(--color-allow);
 }
 
+.warn {
+  border-color: var(--color-warn-border);
+  background-color: var(--color-warn-tint);
+}
 .warn .icon {
   color: var(--color-warn);
 }
 
+.block {
+  border-color: var(--color-block-border);
+  background-color: var(--color-block-tint);
+}
 .block .icon {
   color: var(--color-block);
 }
 
+.approve {
+  border-color: var(--color-approve-border);
+  background-color: var(--color-approve-tint);
+}
 .approve .icon {
   color: var(--color-approve);
+}
+
+.contain {
+  border-color: var(--color-warn-border);
+  background-color: var(--color-warn-tint);
+}
+.contain .icon {
+  color: var(--color-warn);
+}
+
+.killswitch {
+  border-color: var(--color-block);
+  background-color: var(--color-block-tint);
+}
+.killswitch .icon {
+  color: var(--color-block);
 }
 
 .neutral .icon {
   color: var(--color-muted);
 }
 
+.accent {
+  border-color: var(--color-accent-border);
+  background-color: var(--color-accent-tint);
+}
 .accent .icon {
   color: var(--color-accent);
 }

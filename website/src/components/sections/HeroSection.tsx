@@ -1,20 +1,97 @@
-import { useRef } from 'react';
-import { m, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
+import visualBoundary from '../../assets/visual-boundary.jpg';
 import { REPO_URL } from '../../data/navigation';
-import { Button, Reveal, TextReveal } from '../ui';
+import type { HeroPreviewCase } from '../../data/heroPreview';
+import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
+import { cn } from '../../lib/cn';
+import { TextReveal, ThreeBoundaryScene } from '../ui';
 import { HeroBoundaryPreview } from './HeroBoundaryPreview';
 import styles from './HeroSection.module.css';
 
+const HERO_SPECS = ['Go 1.26', 'Receipt v2', 'Apache-2.0', 'Pre-release'] as const;
+
 export function HeroSection() {
   const sectionRef = useRef<HTMLElement>(null);
-  const prefersReduced = useReducedMotion();
+  const visualParallaxRef = useRef<HTMLDivElement>(null);
+  const visualImageRef = useRef<HTMLImageElement>(null);
+  const ambientGlowRef = useRef<HTMLDivElement>(null);
+  const copyGroupRef = useRef<HTMLDivElement>(null);
+  const previewColumnRef = useRef<HTMLDivElement>(null);
+  const [activeTone, setActiveTone] = useState<HeroPreviewCase['id']>('block');
 
-  /* Single restrained scroll-linked depth plane on background hairline rules only. */
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ['start start', 'end start'],
-  });
-  const gridY = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [0, 20]);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      const introItems = copyGroupRef.current?.querySelectorAll('[data-hero-intro]');
+      if (introItems && introItems.length > 0) {
+        gsap.from(introItems, {
+          y: 16,
+          opacity: 0,
+          duration: 0.78,
+          stagger: 0.065,
+          delay: 0.06,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        });
+      }
+
+      if (previewColumnRef.current) {
+        gsap.from(previewColumnRef.current, {
+          y: 24,
+          opacity: 0,
+          scale: 0.985,
+          duration: 0.95,
+          delay: 0.18,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        });
+      }
+
+      if (visualImageRef.current) {
+        gsap.from(visualImageRef.current, {
+          opacity: 0,
+          scale: 0.95,
+          duration: 1.2,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        });
+      }
+
+      if (visualParallaxRef.current) {
+        gsap.to(visualParallaxRef.current, {
+          yPercent: 14,
+          scale: 1.07,
+          opacity: 0.16,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: section,
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 0.65,
+          },
+        });
+      }
+
+      if (ambientGlowRef.current) {
+        gsap.to(ambientGlowRef.current, {
+          yPercent: 18,
+          opacity: 0.22,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: section,
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 0.8,
+          },
+        });
+      }
+    }, section);
+
+    return () => ctx.revert();
+  }, []);
 
   return (
     <section
@@ -23,56 +100,89 @@ export function HeroSection() {
       aria-labelledby="hero-heading"
       className={styles.hero}
     >
-      <m.div
-        className={`bench-grid-bg ${styles.backdropLayer}`}
-        style={{ y: gridY }}
+      <ThreeBoundaryScene tone={activeTone} />
+
+      <div
+        ref={ambientGlowRef}
+        className={cn(
+          styles.ambientTone,
+          activeTone === 'block' && styles.ambientBlock,
+          activeTone === 'allow' && styles.ambientAllow,
+          activeTone === 'approve' && styles.ambientApprove,
+        )}
         aria-hidden="true"
       />
 
+      <div className={styles.visualStage} aria-hidden="true">
+        <div ref={visualParallaxRef} className={styles.visualParallax}>
+          <img
+            ref={visualImageRef}
+            src={visualBoundary}
+            alt=""
+            className={styles.visualImage}
+            loading="eager"
+            decoding="async"
+          />
+        </div>
+      </div>
+
+      <div className={styles.vignette} aria-hidden="true" />
+
       <div className={`container grid-12 ${styles.inner}`}>
-        <div className={styles.copyColumn}>
+        <div ref={copyGroupRef} className={styles.copyColumn}>
+          <div className={styles.eyebrow} data-hero-intro>
+            <span className={styles.eyebrowRule} aria-hidden="true" />
+            <span className={styles.eyebrowText}>Open-source · Go 1.26</span>
+          </div>
+
           <TextReveal
             as="h1"
             id="hero-heading"
-            text="Your AI agents need a security boundary."
+            text="Security boundaries"
+            mutedSuffix="for AI agents."
             className={styles.headline}
             immediate
           />
 
-          <Reveal immediate delayIndex={2} offsetY={10}>
-            <p className={styles.lead}>
-              Watchman checks what your AI agents try to do, stops actions that break your rules, and keeps a record you can verify.
-            </p>
-          </Reveal>
+          <p className={styles.lead} data-hero-intro>
+            Watchman mediates supported network, WebSocket, MCP, and A2A calls before dispatch—enforcing deterministic policy and recording verifiable receipts offline.
+          </p>
 
-          <Reveal immediate delayIndex={3} offsetY={8}>
-            <div className={styles.actions}>
-              <Button
-                href={REPO_URL}
-                variant="primary"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                View on GitHub
-              </Button>
-              <Button href="#demo" variant="secondary">
-                Try the walkthrough
-              </Button>
-            </div>
-          </Reveal>
+          <div className={styles.actions} data-hero-intro>
+            <a
+              href={REPO_URL}
+              className={styles.ctaPrimary}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View on GitHub
+            </a>
+            <a href="#demo" className={styles.ctaSecondary}>
+              <span>Walkthrough</span>
+              <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
+            </a>
+            <a href="#/console" className={styles.ctaLink}>
+              Open Console
+            </a>
+          </div>
 
-          <Reveal immediate delayIndex={4} offsetY={6}>
-            <ul className={styles.factRow} aria-label="Project overview">
-              <li className={styles.factItem}>Built in Go</li>
-              <li className={styles.factItem}>Apache-2.0</li>
-              <li className={styles.factItem}>Pre-release source</li>
-            </ul>
-          </Reveal>
+          <ul className={styles.specLine} aria-label="Repository specifications" data-hero-intro>
+            {HERO_SPECS.map((spec, index) => (
+              <li key={spec} className={styles.specItem}>
+                {index > 0 && (
+                  <span className={styles.specDot} aria-hidden="true">
+                    ·
+                  </span>
+                )}
+                <span>{spec}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <Reveal immediate delayIndex={2} offsetY={14} className={styles.visualColumn}>
-          <HeroBoundaryPreview />
-        </Reveal>
+        <div ref={previewColumnRef} className={styles.visualColumn}>
+          <HeroBoundaryPreview onToneChange={setActiveTone} />
+        </div>
       </div>
     </section>
   );

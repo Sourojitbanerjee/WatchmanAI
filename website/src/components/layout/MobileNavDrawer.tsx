@@ -9,9 +9,10 @@ interface MobileNavDrawerProps {
   id: string;
   open: boolean;
   onClose: () => void;
+  onOpenConsole?: () => void;
 }
 
-export function MobileNavDrawer({ id, open, onClose }: MobileNavDrawerProps) {
+export function MobileNavDrawer({ id, open, onClose, onOpenConsole }: MobileNavDrawerProps) {
   const prefersReduced = useReducedMotion();
 
   useEffect(() => {
@@ -74,6 +75,18 @@ export function MobileNavDrawer({ id, open, onClose }: MobileNavDrawerProps) {
                 ))}
               </ul>
               <div className={styles.actionRow}>
+                {onOpenConsole && (
+                  <Button
+                    variant="primary"
+                    className={styles.fullWidth}
+                    onClick={() => {
+                      onClose();
+                      onOpenConsole();
+                    }}
+                  >
+                    Open Console UI
+                  </Button>
+                )}
                 <Button
                   href={REPO_URL}
                   variant="secondary"

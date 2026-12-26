@@ -1,6 +1,7 @@
 .footer {
   padding-top: var(--space-2xl);
   padding-bottom: var(--space-xl);
+  background-color: #000000;
 }
 
 .topGrid {
@@ -123,9 +124,19 @@
 }
 
 @media (max-width: 39.99rem) {
+  .footer {
+    padding-top: var(--space-xl);
+    padding-bottom: var(--space-lg);
+  }
+
   .topGrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-lg);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-lg) var(--space-md);
+    padding-bottom: var(--space-xl);
+  }
+
+  .brandCol {
+    grid-column: 1 / -1;
   }
 
   .metaList li + li {

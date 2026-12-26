@@ -51,7 +51,7 @@ export const ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
     id: 'inspection',
     index: '03',
     label: 'Inspection',
-    shortRole: 'Checks content and targets',
+    shortRole: 'SSRF, DLP & injection',
     summary:
       'Before anything goes forward, Watchman checks destination addresses for SSRF, looks for secrets or canary values, checks entropy, and scans text for known prompt-injection patterns.',
     packages: ['internal/normalize', 'internal/scanner', 'internal/seedprotect', 'internal/httpstream'],
@@ -73,23 +73,23 @@ export const ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
     id: 'enforcement',
     index: '05',
     label: 'Enforcement',
-    shortRole: 'Allows, holds, or stops',
+    shortRole: 'Allow, hold, or stop',
     summary:
-      'Carries out the final decision: forwards safe calls, stops unsafe dials before connecting, holds approval-gated tools for a single-use grant, or cuts active sessions on a kill switch.',
+      'Carries out the final decision: forwards safe calls, stops unsafe dials before connecting, holds approval-gated tools for a single-use grant, or cuts tracked active streams via ConnRegistry on a kill switch.',
     packages: ['internal/enforce', 'internal/approval', 'internal/containment', 'internal/killswitch'],
     boundaryNote:
-      'Emergency stops close tracked streams and supervised child processes, but direct sockets opened by untrusted children need OS or container firewall rules.',
+      'Opt-in sandbox.network_mode: deny applies macOS Seatbelt (deny network*) or Linux CLONE_NEWNET and fails closed elsewhere. Default inherit still allows direct child sockets.',
   },
   {
     id: 'evidence',
     index: '06',
     label: 'Evidence',
-    shortRole: 'Writes a signed record',
+    shortRole: 'Signed v2 record',
     summary:
-      'Saves redacted receipts to an append-only, hash-chained log with optional Ed25519 signatures, signed checkpoints, and a bounded queue for sending copies elsewhere.',
+      'Saves redacted schema v2 receipts to a lifetime-locked, append-only hash-chained log with optional Ed25519 signatures, signed checkpoints, and fail-closed correction receipts when remote delivery fails.',
     packages: ['internal/receipt', 'internal/flightrecorder', 'internal/evidence'],
     boundaryNote:
-      'evidence.fail_policy defaults to fail_closed. Sending a copy to another server proves delivery, not that the server kept it locked forever.',
+      'evidence.fail_policy defaults to fail_closed. Legacy v1 receipts remain verifiable. Remote delivery proves transmission, never receiver-side immutable retention.',
   },
 ];
 

@@ -2,19 +2,117 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: min(100svh, 55rem);
+  min-height: 100svh;
   padding-top: calc(var(--nav-height) + var(--space-xl));
-  padding-bottom: var(--space-2xl);
-  overflow-x: clip;
-  overflow-y: clip;
+  padding-bottom: clamp(3.5rem, 6vw, 5.5rem);
+  overflow: clip;
   background-color: var(--color-paper);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.backdropLayer {
+/* Whisper-quiet verdict illumination behind the optical seam */
+.ambientTone {
   position: absolute;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
-  z-index: var(--z-base);
+  opacity: 0.72;
+  transition:
+    background 700ms var(--ease-out),
+    opacity 400ms var(--ease-out);
+  will-change: transform, opacity;
+}
+
+.ambientBlock {
+  background: radial-gradient(
+    ellipse 42% 48% at 54% 48%,
+    rgba(228, 113, 109, 0.085) 0%,
+    rgba(228, 113, 109, 0.025) 38%,
+    transparent 72%
+  );
+}
+
+.ambientAllow {
+  background: radial-gradient(
+    ellipse 42% 48% at 54% 48%,
+    rgba(93, 196, 156, 0.08) 0%,
+    rgba(93, 196, 156, 0.022) 38%,
+    transparent 72%
+  );
+}
+
+.ambientApprove {
+  background: radial-gradient(
+    ellipse 42% 48% at 54% 48%,
+    rgba(124, 182, 232, 0.095) 0%,
+    rgba(124, 182, 232, 0.028) 38%,
+    transparent 72%
+  );
+}
+
+/* Photorealistic smoked-obsidian hardware seam blended seamlessly onto #000 */
+.visualStage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: clamp(0rem, 8vw, 10rem);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.visualParallax {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(86vw, 76rem);
+  mix-blend-mode: lighten;
+  will-change: transform, opacity;
+}
+
+.visualImage {
+  width: 100%;
+  height: auto;
+  max-height: 92svh;
+  object-fit: contain;
+  opacity: 0.62;
+  user-select: none;
+  mask-image: radial-gradient(
+    ellipse 44% 52% at 50% 50%,
+    #000000 30%,
+    rgba(0, 0, 0, 0.55) 56%,
+    transparent 82%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 44% 52% at 50% 50%,
+    #000000 30%,
+    rgba(0, 0, 0, 0.55) 56%,
+    transparent 82%
+  );
+}
+
+/* Directional obsidian edge falloff so typography stays razor-legible */
+.vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.82) 0%,
+      rgba(0, 0, 0, 0.42) 34%,
+      rgba(0, 0, 0, 0) 60%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.58) 0%,
+      rgba(0, 0, 0, 0) 18%,
+      rgba(0, 0, 0, 0) 76%,
+      #000000 100%
+    );
 }
 
 .inner {
@@ -28,65 +126,162 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-lg);
+  gap: clamp(1.25rem, 2.2vw, 1.85rem);
   min-width: 0;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.eyebrowRule {
+  width: 1.25rem;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.16));
+  flex-shrink: 0;
+}
+
+.eyebrowText {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0.015em;
+  color: rgba(245, 245, 247, 0.68);
 }
 
 .headline {
   font-family: var(--font-display);
-  font-size: var(--text-display);
+  font-size: clamp(2.75rem, 4.45vw, 4.4rem);
   font-weight: var(--weight-medium);
-  line-height: 1.03;
-  letter-spacing: -0.032em;
+  line-height: 0.99;
+  letter-spacing: -0.044em;
   color: var(--color-ink);
-  max-width: 15ch;
-  overflow-wrap: break-word;
+  max-width: 14ch;
   min-width: 0;
+  overflow-wrap: break-word;
   text-wrap: balance;
 }
 
 .lead {
   font-family: var(--font-body);
-  font-size: var(--text-lead);
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
   font-weight: var(--weight-regular);
-  line-height: 1.52;
-  color: var(--color-ink-2);
-  max-width: 44ch;
+  line-height: 1.56;
+  letter-spacing: -0.008em;
+  color: rgba(245, 245, 247, 0.64);
+  max-width: 41ch;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
-  padding-top: var(--space-2xs);
+  gap: 0.625rem;
+  padding-top: 0.25rem;
 }
 
-.factRow {
+.ctaPrimary,
+.ctaSecondary,
+.ctaLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-family: var(--font-body);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.01em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
+}
+
+.ctaPrimary {
+  min-height: 2.75rem;
+  padding-inline: 1.375rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid #f5f5f7;
+  background-color: #f5f5f7;
+  color: #000000;
+}
+
+.ctaPrimary:hover {
+  background-color: #ffffff;
+  border-color: #ffffff;
+}
+
+.ctaPrimary:active {
+  transform: scale(0.98);
+}
+
+.ctaSecondary {
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.045);
+  color: var(--color-ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ctaSecondary:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.ctaSecondary:active {
+  transform: scale(0.98);
+}
+
+.ctaLink {
+  min-height: 2.75rem;
+  padding-inline: 0.625rem;
+  border-radius: var(--radius-pill);
+  color: rgba(245, 245, 247, 0.64);
+}
+
+.ctaLink:hover {
+  color: var(--color-ink);
+}
+
+.specLine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-md);
-  padding-top: var(--space-xs);
+  gap: 0.5rem;
+  padding-top: 0.5rem;
   list-style: none;
-}
-
-.factItem {
-  font-family: var(--font-body);
+  font-family: var(--font-mono);
   font-size: var(--text-meta);
-  font-weight: var(--weight-regular);
+  letter-spacing: 0.005em;
   color: var(--color-muted);
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.factItem + .factItem {
-  padding-inline-start: var(--space-md);
-  border-inline-start: var(--rule-hair) solid var(--color-rule);
+.specItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.specDot {
+  color: rgba(255, 255, 255, 0.22);
 }
 
 .visualColumn {
   grid-column: span 7;
   min-width: 0;
+  display: flex;
+  justify-content: flex-end;
 }
 
 @media (max-width: 63.99rem) {
@@ -96,17 +291,45 @@
     padding-bottom: var(--space-2xl);
   }
 
+  .visualStage {
+    padding-left: 0;
+  }
+
+  .visualParallax {
+    width: min(100vw, 56rem);
+  }
+
+  .visualImage {
+    opacity: 0.36;
+  }
+
+  .vignette {
+    background:
+      linear-gradient(
+        180deg,
+        rgba(0, 0, 0, 0.64) 0%,
+        rgba(0, 0, 0, 0.25) 36%,
+        rgba(0, 0, 0, 0.72) 84%,
+        #000000 100%
+      );
+  }
+
   .copyColumn,
   .visualColumn {
     grid-column: span 6;
   }
 
   .headline {
-    max-width: 18ch;
+    font-size: clamp(2.65rem, 6.4vw, 4rem);
+    max-width: 15ch;
   }
 
   .lead {
-    max-width: 48ch;
+    max-width: 50ch;
+  }
+
+  .visualColumn {
+    justify-content: stretch;
   }
 }
 
@@ -116,16 +339,37 @@
     padding-bottom: var(--space-xl);
   }
 
+  .visualImage {
+    opacity: 0.26;
+  }
+
   .copyColumn,
   .visualColumn {
     grid-column: span 1;
   }
 
-  .factRow {
-    gap: var(--space-sm);
+  .headline {
+    font-size: clamp(2.35rem, 10.5vw, 3.25rem);
+    max-width: 12ch;
   }
 
-  .factItem + .factItem {
-    padding-inline-start: var(--space-sm);
+  .ctaPrimary,
+  .ctaSecondary,
+  .ctaLink {
+    min-height: 2.625rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambientTone,
+  .ctaPrimary,
+  .ctaSecondary,
+  .ctaLink {
+    transition-property: background-color, border-color, color;
+  }
+
+  .ctaPrimary:active,
+  .ctaSecondary:active {
+    transform: none;
   }
 }

@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Play, Square } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Pause,
+  Play,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  Terminal,
+  XCircle,
+} from 'lucide-react';
 import {
   DEMO_SCENARIOS,
   DEMO_SOURCE_GROUPS,
@@ -9,12 +23,22 @@ import {
 } from '../../data/demoScenarios';
 import type { DemoScenario, DemoStageMeta } from '../../data/demoScenarios';
 import { cn } from '../../lib/cn';
-import { DURATION, EASE_OUT } from '../../lib/motion';
+import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
 import { CodeBlock, SectionShell, VerdictBadge } from '../ui';
 import styles from './SecurityDemoSection.module.css';
 
 const DEFAULT_SCENARIO = DEMO_SCENARIOS[0] as DemoScenario;
-const REPLAY_INTERVAL_MS = 700;
+const REPLAY_INTERVAL_MS = 950;
+const COLLAPSE_LINE_THRESHOLD = 9;
+
+const PRECEDENCE_ORDER = [
+  { rank: 1, verdict: 'KILL_SWITCH', label: 'Emergency stop' },
+  { rank: 2, verdict: 'CONTAIN', label: 'Runtime isolation' },
+  { rank: 3, verdict: 'BLOCK', label: 'Deny action' },
+  { rank: 4, verdict: 'REQUIRE_APPROVAL', label: 'Operator grant' },
+  { rank: 5, verdict: 'WARN', label: 'Allow + alert' },
+  { rank: 6, verdict: 'ALLOW', label: 'Permit call' },
+] as const;
 
 function shortVerdictLabel(verdict: DemoScenario['verdict']): string {
   return verdict === 'REQUIRE_APPROVAL' ? 'APPROVAL' : verdict;
@@ -35,31 +59,109 @@ function dotToneClass(tone: DemoScenario['tone']): string | undefined {
   }
 }
 
-function upstreamBannerClass(outcome: DemoScenario['upstreamOutcome']): string | undefined {
-  switch (outcome) {
-    case 'forwarded':
-      return styles.upstreamBannerAllow;
-    case 'forwarded_warn':
-      return styles.upstreamBannerWarn;
-    case 'blocked_before_upstream':
-    case 'response_stopped':
-      return styles.upstreamBannerBlock;
-    case 'held_for_approval':
-      return styles.upstreamBannerApprove;
-  }
+function parseEndpointParts(endpoint: string): { method: string; url: string } {
+  const idx = endpoint.indexOf(' ');
+  if (idx === -1) return { method: 'REQ', url: endpoint };
+  return { method: endpoint.slice(0, idx), url: endpoint.slice(idx + 1) };
+}
+
+function stageCheckStatus(layer: string, verdict: DemoScenario['verdict'], isLast: boolean) {
+  if (layer.toLowerCase().includes('allow')) return 'pass';
+  if (layer.toLowerCase().includes('block')) return 'block';
+  if (!isLast) return 'pass';
+  if (verdict === 'BLOCK') return 'block';
+  if (verdict === 'WARN') return 'warn';
+  if (verdict === 'REQUIRE_APPROVAL') return 'approve';
+  return 'pass';
+}
+
+interface CompactCodeFrameProps {
+  code: string;
+  title?: string;
+  note?: string;
+  language?: 'json' | 'yaml' | 'shell' | 'http';
+  lineNumbers?: boolean;
+  fadeRight?: boolean;
+}
+
+function CompactCodeFrame({
+  code,
+  title,
+  note,
+  language,
+  lineNumbers = false,
+  fadeRight = false,
+}: CompactCodeFrameProps) {
+  const lineCount = code.split('\n').length;
+  const isCollapsible = lineCount > COLLAPSE_LINE_THRESHOLD;
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className={styles.codeSurface}>
+      <div
+        className={cn(
+          styles.codeViewport,
+          isCollapsible && !expanded && styles.codeViewportCollapsed,
+          fadeRight && !expanded && styles.codeViewportFadeRight,
+        )}
+      >
+        <CodeBlock
+          code={code}
+          title={title}
+          note={note}
+          language={language}
+          lineNumbers={lineNumbers}
+          className={styles.flatCodeBlock}
+        />
+      </div>
+      {isCollapsible && (
+        <button
+          type="button"
+          className={styles.expandToggle}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? (
+            <>
+              <ChevronUp size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>Collapse snippet ({lineCount} lines)</span>
+            </>
+          ) : (
+            <>
+              <ChevronDown size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>Expand full snippet ({lineCount} lines)</span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function SecurityDemoSection() {
   const [scenarioId, setScenarioId] = useState<string>(DEFAULT_SCENARIO.id);
   const [stageIndex, setStageIndex] = useState<number>(3);
   const [replaying, setReplaying] = useState<boolean>(false);
+
+  const sectionRootRef = useRef<HTMLDivElement | null>(null);
+  const workbenchRef = useRef<HTMLDivElement | null>(null);
+  const stagePanelRef = useRef<HTMLDivElement | null>(null);
+  const statusScrambleRef = useRef<HTMLSpanElement | null>(null);
+  const reasonScrambleRef = useRef<HTMLSpanElement | null>(null);
   const stageRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const replayTimerRef = useRef<number | null>(null);
-  const prefersReduced = useReducedMotion();
+  const prevScenarioRef = useRef<string>(DEFAULT_SCENARIO.id);
+  const prevStageRef = useRef<number>(3);
 
-  const scenario =
-    DEMO_SCENARIOS.find((item) => item.id === scenarioId) ?? DEFAULT_SCENARIO;
+  const scenarioIdx = Math.max(
+    0,
+    DEMO_SCENARIOS.findIndex((item) => item.id === scenarioId),
+  );
+  const scenario = DEMO_SCENARIOS[scenarioIdx] ?? DEFAULT_SCENARIO;
   const activeStage = (DEMO_STAGES[stageIndex] ?? DEMO_STAGES[0]) as DemoStageMeta;
+  const endpointParts = parseEndpointParts(scenario.endpoint);
+  const focalReason =
+    scenario.evidenceReasonCode === '(none)' ? scenario.evidenceOutcome : scenario.evidenceReasonCode;
 
   const stopReplay = useCallback(() => {
     if (replayTimerRef.current !== null) {
@@ -70,6 +172,93 @@ export function SecurityDemoSection() {
   }, []);
 
   useEffect(() => stopReplay, [stopReplay]);
+
+  // GSAP ScrollTrigger entrance reveal for the hairline bento workbench
+  useEffect(() => {
+    const root = sectionRootRef.current;
+    const bench = workbenchRef.current;
+    if (!root || !bench || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        bench,
+        { opacity: 0, y: 24 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.72,
+          ease: 'power3.out',
+          clearProps: 'transform',
+          scrollTrigger: {
+            trigger: bench,
+            start: 'top 85%',
+            once: true,
+          },
+        },
+      );
+    }, root);
+
+    return () => ctx.revert();
+  }, []);
+
+  // GSAP stage panel crossfade + crisp motion settle
+  useEffect(() => {
+    const panel = stagePanelRef.current;
+    if (!panel || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        panel,
+        { opacity: 0.35, y: 6 },
+        { opacity: 1, y: 0, duration: 0.28, ease: 'power3.out', clearProps: 'transform' },
+      );
+    }, panel);
+
+    return () => ctx.revert();
+  }, []);
+
+  // GSAP ScrambleText micro-animation on HTTP status & reason code when changing scenario or hitting stage 04 Decision
+  useEffect(() => {
+    const changedScenario = prevScenarioRef.current !== scenario.id;
+    const enteredDecision = prevStageRef.current !== 3 && stageIndex === 3;
+    prevScenarioRef.current = scenario.id;
+    prevStageRef.current = stageIndex;
+
+    const statusEl = statusScrambleRef.current;
+    const reasonEl = reasonScrambleRef.current;
+    if (!statusEl || !reasonEl) return;
+
+    if (prefersReducedMotion() || (!changedScenario && !enteredDecision)) {
+      statusEl.textContent = scenario.httpStatus;
+      reasonEl.textContent = focalReason;
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      gsap.to(statusEl, {
+        duration: 0.42,
+        ease: 'none',
+        scrambleText: {
+          text: scenario.httpStatus,
+          chars: '0123456789HTP ',
+          speed: 0.85,
+          revealDelay: 0.04,
+        },
+      });
+      gsap.to(reasonEl, {
+        duration: 0.48,
+        ease: 'none',
+        scrambleText: {
+          text: focalReason,
+          chars: 'abcdefghijklmnopqrstuvwxyz_',
+          speed: 0.9,
+          revealDelay: 0.06,
+        },
+      });
+    }, sectionRootRef);
+
+    return () => ctx.revert();
+  }, [scenario.id, scenario.httpStatus, focalReason, stageIndex]);
 
   const handleSelectScenario = (id: string) => {
     stopReplay();
@@ -87,7 +276,7 @@ export function SecurityDemoSection() {
       stopReplay();
       return;
     }
-    if (prefersReduced) {
+    if (prefersReducedMotion()) {
       setStageIndex(DEMO_STAGES.length - 1);
       return;
     }
@@ -108,15 +297,11 @@ export function SecurityDemoSection() {
 
   const handleStageKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex: number | null = null;
-    if (event.key === 'ArrowRight') {
-      nextIndex = (index + 1) % DEMO_STAGES.length;
-    } else if (event.key === 'ArrowLeft') {
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % DEMO_STAGES.length;
+    else if (event.key === 'ArrowLeft')
       nextIndex = (index - 1 + DEMO_STAGES.length) % DEMO_STAGES.length;
-    } else if (event.key === 'Home') {
-      nextIndex = 0;
-    } else if (event.key === 'End') {
-      nextIndex = DEMO_STAGES.length - 1;
-    }
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = DEMO_STAGES.length - 1;
     if (nextIndex === null) return;
     event.preventDefault();
     handleSelectStage(nextIndex);
@@ -129,313 +314,504 @@ export function SecurityDemoSection() {
     <SectionShell
       id="demo"
       headingId="demo-heading"
-      title="Walk a request through the boundary."
-      lead="Pick any of seven documented examples to follow what Watchman sees, which rule fires, and what record gets written."
-      surface="deep"
+      eyebrow="Interactive walkthrough"
+      title="Walk a request"
+      mutedTitle="through the boundary."
+      lead="Step through seven documented fixtures inside Watchman’s inspection bench to inspect payloads, layer checks, YAML policy rules, wire headers, and receipt schema v2 output."
+      surface="paper"
       ruleTop
       showSeam
     >
-      <div className={styles.disclaimerBar}>
-        <p className={styles.disclaimerText}>
-          Example walkthrough running locally in your browser. It does not call a live Watchman server, and receipt hashes and signatures below are placeholders.
-        </p>
-        <a
-          href={scenario.sourceUrl}
-          className={styles.disclaimerLink}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Source: {scenario.sourceLabel}
-        </a>
-      </div>
+      <div ref={sectionRootRef}>
+        <div className={styles.disclaimerBar}>
+          <p className={styles.disclaimerText}>
+            Interactive local walkthrough running purely in your browser. It does not invoke a live Watchman server; receipt hashes and signatures are structural placeholders only.
+          </p>
+          <a
+            href={scenario.sourceUrl}
+            className={styles.disclaimerLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Source: {scenario.sourceLabel}</span>
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </a>
+        </div>
 
-      <div className={styles.bench}>
-        {/* Scenario Selector Rail */}
-        <aside className={styles.rail} aria-label="Documented scenarios">
-          {DEMO_SOURCE_GROUPS.map((group) => {
-            const items = DEMO_SCENARIOS.filter((entry) => entry.group === group.id);
-            return (
-              <div key={group.id} className={styles.railGroup}>
-                <div className={styles.railHeading}>
-                  <span className={styles.railTitle}>{group.title}</span>
-                  <span className={styles.railNote}>{group.note}</span>
-                </div>
-                <fieldset className={styles.scenarioList}>
-                  <legend className="sr-only">{group.title}</legend>
-                  {items.map((item) => {
-                    const isSelected = item.id === scenario.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        className={cn(
-                          styles.scenarioButton,
-                          isSelected && styles.scenarioActive,
-                        )}
-                        onClick={() => handleSelectScenario(item.id)}
-                      >
-                        {isSelected && (
-                          <span className={styles.scenarioActiveBar} aria-hidden="true" />
-                        )}
-                        <span className={styles.scenarioMeta}>
-                          <span className={styles.scenarioName}>{item.name}</span>
-                          <code className={styles.scenarioTarget}>{item.shortTarget}</code>
-                        </span>
-                        <span className={styles.verdictText}>
-                          <span
-                            className={cn(styles.verdictDot, dotToneClass(item.tone))}
-                            aria-hidden="true"
-                          />
-                          <span>{shortVerdictLabel(item.verdict)}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </fieldset>
-              </div>
-            );
-          })}
-        </aside>
-
-        {/* Inspection Bench Workspace */}
-        <div className={styles.workspace}>
-          <div className={styles.workspaceTop}>
-            <div className={styles.scenarioHeader}>
-              <h3 className={styles.scenarioTitle}>{scenario.name}</h3>
-              <code className={styles.scenarioEndpoint}>{scenario.endpoint}</code>
+        {/* Framer pure #000000 hair-thin bento workbench */}
+        <div ref={workbenchRef} className={styles.workbench}>
+          {/* Single-axis top bar — no nested browser pill chrome */}
+          <div className={styles.topBar}>
+            <div className={styles.pathMeta}>
+              <span className={styles.pathMuted}>inspector</span>
+              <span className={styles.pathSep} aria-hidden="true">/</span>
+              <span className={styles.pathSeg}>{scenario.group}</span>
+              <span className={styles.pathSep} aria-hidden="true">/</span>
+              <code className={styles.pathId}>{scenario.id}</code>
+              <span className={styles.transportTag}>{scenario.transport}</span>
             </div>
 
-            <div className={styles.controls}>
-              <button
-                type="button"
-                className={cn(styles.ctrlButton, styles.ctrlPrimary)}
-                onClick={handleReplay}
-                aria-label={replaying ? 'Stop scenario replay' : 'Replay scenario stages'}
-              >
-                {replaying ? (
-                  <>
-                    <Square size={13} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Stop</span>
-                  </>
-                ) : (
-                  <>
-                    <Play size={13} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Replay</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                className={styles.ctrlButton}
-                disabled={stageIndex === 0}
-                aria-label="Previous stage"
-                onClick={() => handleSelectStage(Math.max(0, stageIndex - 1))}
-              >
-                <ChevronLeft size={15} strokeWidth={1.5} aria-hidden="true" />
-                <span>Prev</span>
-              </button>
-              <button
-                type="button"
-                className={styles.ctrlButton}
-                disabled={stageIndex === DEMO_STAGES.length - 1}
-                aria-label="Next stage"
-                onClick={() =>
-                  handleSelectStage(Math.min(DEMO_STAGES.length - 1, stageIndex + 1))
-                }
-              >
-                <span>Next</span>
-                <ChevronRight size={15} strokeWidth={1.5} aria-hidden="true" />
-              </button>
+            <div className={styles.topRight}>
+              <span className={styles.counterText}>
+                {String(scenarioIdx + 1).padStart(2, '0')} / {String(DEMO_SCENARIOS.length).padStart(2, '0')}
+              </span>
+              <div className={styles.controls}>
+                <button
+                  type="button"
+                  className={cn(styles.ctrlButton, replaying && styles.ctrlActive)}
+                  onClick={handleReplay}
+                  aria-label={replaying ? 'Stop scenario replay' : 'Replay scenario stages'}
+                >
+                  {replaying ? (
+                    <>
+                      <Pause size={12} strokeWidth={1.7} aria-hidden="true" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={12} strokeWidth={1.7} aria-hidden="true" />
+                      <span>Replay</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={styles.ctrlButton}
+                  disabled={stageIndex === 0}
+                  aria-label="Previous stage"
+                  onClick={() => handleSelectStage(Math.max(0, stageIndex - 1))}
+                >
+                  <ChevronLeft size={14} strokeWidth={1.6} aria-hidden="true" />
+                  <span className={styles.ctrlLabel}>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.ctrlButton}
+                  disabled={stageIndex === DEMO_STAGES.length - 1}
+                  aria-label="Next stage"
+                  onClick={() =>
+                    handleSelectStage(Math.min(DEMO_STAGES.length - 1, stageIndex + 1))
+                  }
+                >
+                  <span className={styles.ctrlLabel}>Next</span>
+                  <ChevronRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Connected 5-stage horizontal spine (scaleX progress, zero width animation) */}
-          <div className={styles.spineWrap}>
-            <div className={styles.spineProgressTrack} aria-hidden="true">
-              <div
-                className={styles.spineProgressFill}
-                style={{ transform: `scaleX(${progressScale})` }}
-              />
-            </div>
-            <ol
-              className={styles.spineList}
-              role="tablist"
-              aria-label="Five inspection stages"
-            >
-              {DEMO_STAGES.map((stage, idx) => {
-                const isActive = idx === stageIndex;
-                const isPassed = idx < stageIndex;
+          <div className={styles.benchGrid}>
+            {/* Left scenario rail */}
+            <aside className={styles.rail} aria-label="Documented scenarios">
+              {DEMO_SOURCE_GROUPS.map((group) => {
+                const items = DEMO_SCENARIOS.filter((entry) => entry.group === group.id);
                 return (
-                  <li key={stage.id} className={styles.spineItem} role="presentation">
-                    <button
-                      ref={(node) => {
-                        stageRefs.current[idx] = node;
-                      }}
-                      id={`demo-stage-tab-${stage.id}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      aria-current={isActive ? 'step' : undefined}
-                      aria-controls={`demo-stage-panel-${stage.id}`}
-                      tabIndex={isActive ? 0 : -1}
-                      className={cn(
-                        styles.spineButton,
-                        isPassed && styles.spineButtonPassed,
-                        isActive && styles.spineButtonActive,
-                      )}
-                      onClick={() => handleSelectStage(idx)}
-                      onKeyDown={(event) => handleStageKeyDown(event, idx)}
-                    >
-                      <span className={styles.spineIndex}>{stage.index}</span>
-                      <span className={styles.spineLabel}>{stage.label}</span>
-                    </button>
-                  </li>
+                  <div key={group.id} className={styles.railGroup}>
+                    <div className={styles.railHeading}>
+                      <span className={styles.railTitle}>{group.title}</span>
+                      <span className={styles.railNote}>{group.note}</span>
+                    </div>
+                    <fieldset className={styles.scenarioList}>
+                      <legend className="sr-only">{group.title}</legend>
+                      {items.map((item) => {
+                        const isSelected = item.id === scenario.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            className={cn(
+                              styles.scenarioButton,
+                              isSelected && styles.scenarioActive,
+                            )}
+                            onClick={() => handleSelectScenario(item.id)}
+                          >
+                            {isSelected && (
+                              <span className={styles.scenarioActiveBar} aria-hidden="true" />
+                            )}
+                            <span className={styles.scenarioMeta}>
+                              <span className={styles.scenarioName}>{item.name}</span>
+                              <code className={styles.scenarioTarget}>{item.shortTarget}</code>
+                            </span>
+                            <span className={styles.verdictText}>
+                              <span
+                                className={cn(styles.verdictDot, dotToneClass(item.tone))}
+                                aria-hidden="true"
+                              />
+                              <span>{shortVerdictLabel(item.verdict)}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </fieldset>
+                  </div>
                 );
               })}
-            </ol>
-          </div>
+            </aside>
 
-          {/* Stage Inspector Viewport */}
-          <div className={styles.stageBody}>
-            <AnimatePresence mode="wait" initial={false}>
-              <m.div
-                key={`${scenario.id}-${activeStage.id}`}
-                id={`demo-stage-panel-${activeStage.id}`}
-                role="tabpanel"
-                aria-labelledby={`demo-stage-tab-${activeStage.id}`}
-                initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-                className={styles.stageContent}
-              >
-                {activeStage.id === 'action' && (
-                  <>
-                    <h4 className={styles.stageHeading}>Agent action</h4>
-                    <p className={styles.stageProse}>{scenario.actionSummary}</p>
-                    <CodeBlock
-                      code={scenario.payload}
-                      title={scenario.payloadTitle}
-                      note={
-                        scenario.payloadNote ??
-                        `Transport: ${scenario.transport}. Sanitized static fixture payload (no live request sent).`
-                      }
-                    />
-                  </>
-                )}
+            {/* Right Framer hairline bento workspace */}
+            <div className={styles.workspace}>
+              {/* Focal status readout header */}
+              <div className={styles.focalHeader}>
+                <div className={styles.focalLeft}>
+                  <h3 className={styles.scenarioTitle}>{scenario.name}</h3>
+                  <div className={styles.endpointLine}>
+                    <span className={styles.httpMethod}>{endpointParts.method}</span>
+                    <code className={styles.scenarioEndpoint}>{endpointParts.url}</code>
+                  </div>
+                </div>
 
-                {activeStage.id === 'inspection' && (
-                  <>
-                    <h4 className={styles.stageHeading}>{scenario.inspectionTitle}</h4>
-                    <p className={styles.stageProse}>{scenario.inspectionSummary}</p>
-                    <div className={styles.layerBlock}>
-                      <span className={styles.subLabel}>Active boundary checks</span>
-                      <ul className={styles.layerList}>
-                        {scenario.inspectionLayers.map((layer) => (
-                          <li key={layer}>
-                            <code className={styles.layerChip}>{layer}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <p className={styles.stageCaveat}>{scenario.inspectionCaveat}</p>
-                  </>
-                )}
-
-                {activeStage.id === 'policy' && (
-                  <>
-                    <h4 className={styles.stageHeading}>{scenario.policyTitle}</h4>
-                    <p className={styles.stageProse}>{scenario.policySummary}</p>
-                    <CodeBlock
-                      code={scenario.policyExcerpt}
-                      title={scenario.policyConfigTitle}
-                      note="Policy evaluation is deterministic and separate from detection heuristics."
-                    />
-                  </>
-                )}
-
-                {activeStage.id === 'decision' && (
-                  <>
-                    <div className={styles.decisionTop}>
-                      <VerdictBadge label={scenario.verdict} tone={scenario.tone} />
-                      <code className={styles.httpCode}>{scenario.httpStatus}</code>
-                    </div>
-
-                    <div
-                      className={cn(
-                        styles.upstreamBanner,
-                        upstreamBannerClass(scenario.upstreamOutcome),
-                      )}
-                    >
-                      <span className={styles.upstreamTitle}>
-                        Upstream: {scenario.upstreamLabel}
+                <div className={styles.focalRight}>
+                  <div className={styles.focalStatusLine}>
+                    <span className={styles.focalStatus}>
+                      <span ref={statusScrambleRef} aria-hidden="true">
+                        {scenario.httpStatus}
                       </span>
-                      <p className={styles.upstreamDesc}>{scenario.upstreamDetail}</p>
-                    </div>
-
-                    <table className={styles.headerTable}>
-                      <tbody>
-                        {scenario.headers.map((h) => (
-                          <tr key={h.name}>
-                            <td className={styles.headerName}>{h.name}</td>
-                            <td className={styles.headerValue}>{h.value}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-
-                    <CodeBlock
-                      code={scenario.responseBody}
-                      title={scenario.responseBodyTitle}
-                      note="Static representation of documented local fixture behavior."
-                    />
-                  </>
-                )}
-
-                {activeStage.id === 'evidence' && (
-                  <>
-                    <h4 className={styles.stageHeading}>Representative receipt shape</h4>
-                    <p className={styles.stageProse}>{scenario.evidenceSummary}</p>
-                    <CodeBlock
-                      code={scenario.evidenceRecord}
-                      title="Illustrative receipt (v1)"
-                      note="Placeholder digests and signatures only; not cryptographic proof. Run the command below for real Ed25519 evidence."
-                    />
-                    <div className={styles.reproduceRow}>
-                      <span className={styles.subLabel}>Run locally against real Watchman binary</span>
-                      <CodeBlock
-                        code={scenario.reproduceCmd}
-                        title="Local reproduction command"
-                      />
-                    </div>
-                  </>
-                )}
-              </m.div>
-            </AnimatePresence>
-          </div>
-
-          {/* Persistent outcome summary strip */}
-          <div className={styles.outcomeStrip} aria-live="polite">
-            <div className={styles.outcomeCell}>
-              <span className={styles.outcomeKey}>Decision</span>
-              <div className={styles.outcomeVal}>
-                <VerdictBadge label={scenario.verdict} tone={scenario.tone} />
-                <code className={styles.outcomeCode}>{scenario.httpStatus}</code>
+                      <span className="sr-only">{scenario.httpStatus}</span>
+                    </span>
+                    <VerdictBadge label={scenario.verdict} tone={scenario.tone} />
+                  </div>
+                  <code
+                    className={cn(
+                      styles.focalReason,
+                      scenario.tone === 'block' && styles.toneBlock,
+                      scenario.tone === 'warn' && styles.toneWarn,
+                      scenario.tone === 'allow' && styles.toneAllow,
+                      scenario.tone === 'approve' && styles.toneApprove,
+                    )}
+                  >
+                    <span ref={reasonScrambleRef} aria-hidden="true">
+                      {focalReason}
+                    </span>
+                    <span className="sr-only">{focalReason}</span>
+                  </code>
+                </div>
               </div>
-            </div>
-            <div className={styles.outcomeCell}>
-              <span className={styles.outcomeKey}>What happened upstream</span>
-              <span className={styles.outcomeVal}>{scenario.upstreamLabel}</span>
-            </div>
-            <div className={styles.outcomeCell}>
-              <span className={styles.outcomeKey}>Recorded outcome (example)</span>
-              <div className={styles.outcomeVal}>
-                <code className={styles.outcomeCode}>outcome: {scenario.evidenceOutcome}</code>
-                {scenario.evidenceReasonCode !== '(none)' &&
-                  scenario.evidenceReasonCode !== scenario.evidenceOutcome && (
-                    <code className={styles.outcomeCode}>({scenario.evidenceReasonCode})</code>
+
+              {/* Connected 5-stage hairline spine */}
+              <div className={styles.spineWrap}>
+                <div className={styles.spineProgressTrack} aria-hidden="true">
+                  <div
+                    className={styles.spineProgressFill}
+                    style={{ transform: `scaleX(${progressScale})` }}
+                  />
+                </div>
+                <ol
+                  className={styles.spineList}
+                  role="tablist"
+                  aria-label="Five inspection stages"
+                >
+                  {DEMO_STAGES.map((stage, idx) => {
+                    const isActive = idx === stageIndex;
+                    const isPassed = idx < stageIndex;
+                    return (
+                      <li key={stage.id} className={styles.spineItem} role="presentation">
+                        <button
+                          ref={(node) => {
+                            stageRefs.current[idx] = node;
+                          }}
+                          id={`demo-stage-tab-${stage.id}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          aria-current={isActive ? 'step' : undefined}
+                          aria-controls={`demo-stage-panel-${stage.id}`}
+                          tabIndex={isActive ? 0 : -1}
+                          className={cn(
+                            styles.spineButton,
+                            isPassed && styles.spineButtonPassed,
+                            isActive && styles.spineButtonActive,
+                          )}
+                          onClick={() => handleSelectStage(idx)}
+                          onKeyDown={(event) => handleStageKeyDown(event, idx)}
+                        >
+                          <span className={styles.spineIndex}>{stage.index}</span>
+                          <span className={styles.spineLabel}>{stage.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+
+              {/* De-boxed stage panel */}
+              <div className={styles.stageBody}>
+                <div
+                  key={`${scenario.id}-${activeStage.id}`}
+                  ref={stagePanelRef}
+                  id={`demo-stage-panel-${activeStage.id}`}
+                  role="tabpanel"
+                  aria-labelledby={`demo-stage-tab-${activeStage.id}`}
+                  className={styles.stageContent}
+                >
+                  {activeStage.id === 'action' && (
+                    <div className={styles.stageSplit}>
+                      <div className={styles.stageIntroCol}>
+                        <span className={styles.cellKicker}>01 · Request envelope</span>
+                        <h4 className={styles.stageHeading}>Agent action envelope</h4>
+                        <p className={styles.stageProse}>{scenario.actionSummary}</p>
+                        <div className={styles.routeFlow}>
+                          <span className={styles.routeNode}>Agent</span>
+                          <ArrowRight size={12} strokeWidth={1.5} className={styles.routeArrow} aria-hidden="true" />
+                          <span className={styles.routeNodeAccent}>Watchman</span>
+                          <ArrowRight size={12} strokeWidth={1.5} className={styles.routeArrow} aria-hidden="true" />
+                          <code className={styles.routeNode}>{scenario.shortTarget}</code>
+                        </div>
+                        <p className={styles.stageNote}>
+                          {scenario.payloadNote ??
+                            `Transport: ${scenario.transport}. Sanitized static fixture payload (no live request sent).`}
+                        </p>
+                      </div>
+
+                      <div className={styles.stageCodeCol}>
+                        <CompactCodeFrame
+                          key={`${scenario.id}-action`}
+                          code={scenario.payload}
+                          title={scenario.payloadTitle}
+                          lineNumbers
+                          fadeRight
+                        />
+                      </div>
+                    </div>
                   )}
+
+                  {activeStage.id === 'inspection' && (
+                    <div className={styles.stagePad}>
+                      <div className={styles.stageHeadBlock}>
+                        <span className={styles.cellKicker}>02 · Inspection pipeline</span>
+                        <h4 className={styles.stageHeading}>{scenario.inspectionTitle}</h4>
+                        <p className={styles.stageProse}>{scenario.inspectionSummary}</p>
+                      </div>
+
+                      <div className={styles.waterfall}>
+                        <div className={styles.waterfallHead}>
+                          <span>Layer</span>
+                          <span>Result</span>
+                        </div>
+                        <ol className={styles.waterfallList}>
+                          {scenario.inspectionLayers.map((layer, i) => {
+                            const status = stageCheckStatus(
+                              layer,
+                              scenario.verdict,
+                              i === scenario.inspectionLayers.length - 1,
+                            );
+                            return (
+                              <li key={layer} className={styles.waterfallRow}>
+                                <span className={styles.waterfallIdx}>0{i + 1}</span>
+                                <code className={styles.waterfallName}>{layer}</code>
+                                <span
+                                  className={cn(
+                                    styles.waterfallStatus,
+                                    status === 'pass' && styles.toneAllow,
+                                    status === 'warn' && styles.toneWarn,
+                                    status === 'block' && styles.toneBlock,
+                                    status === 'approve' && styles.toneApprove,
+                                  )}
+                                >
+                                  {status === 'pass'
+                                    ? 'PASS'
+                                    : status === 'warn'
+                                      ? 'WARN'
+                                      : status === 'approve'
+                                        ? 'HOLD'
+                                        : 'STOP'}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+
+                      <p className={styles.stageCaveat}>{scenario.inspectionCaveat}</p>
+                    </div>
+                  )}
+
+                  {activeStage.id === 'policy' && (
+                    <div className={styles.bentoSplit}>
+                      <div className={styles.splitMain}>
+                        <div className={styles.stageHeadBlock}>
+                          <span className={styles.cellKicker}>03 · Policy evaluation</span>
+                          <h4 className={styles.stageHeading}>{scenario.policyTitle}</h4>
+                          <p className={styles.stageProse}>{scenario.policySummary}</p>
+                        </div>
+                        <CompactCodeFrame
+                          key={`${scenario.id}-policy`}
+                          code={scenario.policyExcerpt}
+                          title={scenario.policyConfigTitle}
+                          language="yaml"
+                          lineNumbers
+                          note="Policy evaluation is deterministic and kept separate from detection heuristics."
+                        />
+                      </div>
+
+                      <div className={styles.splitSide}>
+                        <span className={styles.cellKicker}>Decision precedence</span>
+                        <ol className={styles.precList}>
+                          {PRECEDENCE_ORDER.map((item) => {
+                            const isMatch = item.verdict === scenario.verdict;
+                            return (
+                              <li
+                                key={item.verdict}
+                                className={cn(
+                                  styles.precRow,
+                                  isMatch && styles.precRowActive,
+                                  isMatch && scenario.tone === 'block' && styles.precBlock,
+                                  isMatch && scenario.tone === 'warn' && styles.precWarn,
+                                  isMatch && scenario.tone === 'allow' && styles.precAllow,
+                                  isMatch && scenario.tone === 'approve' && styles.precApprove,
+                                )}
+                              >
+                                <span className={styles.precRank}>{item.rank}</span>
+                                <code className={styles.precCode}>{item.verdict}</code>
+                                <span className={styles.precLabel}>
+                                  {isMatch ? 'Active' : item.label}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeStage.id === 'decision' && (
+                    <div className={styles.bentoSplit}>
+                      <div className={styles.splitMain}>
+                        <div className={styles.dispositionSummary}>
+                          <div className={styles.dispositionRow}>
+                            {scenario.tone === 'block' ? (
+                              <ShieldX size={18} strokeWidth={1.6} className={styles.iconBlock} aria-hidden="true" />
+                            ) : scenario.tone === 'allow' ? (
+                              <ShieldCheck size={18} strokeWidth={1.6} className={styles.iconAllow} aria-hidden="true" />
+                            ) : scenario.tone === 'approve' ? (
+                              <ShieldAlert size={18} strokeWidth={1.6} className={styles.iconApprove} aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 size={18} strokeWidth={1.6} className={styles.iconWarn} aria-hidden="true" />
+                            )}
+                            <span className={styles.dispositionOutcome}>
+                              {scenario.upstreamLabel}
+                            </span>
+                          </div>
+                          <p className={styles.stageProse}>{scenario.upstreamDetail}</p>
+                        </div>
+
+                        <table className={styles.headerTable}>
+                          <thead>
+                            <tr>
+                              <th scope="col">Header</th>
+                              <th scope="col">Emitted value</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {scenario.headers.map((h) => (
+                              <tr key={h.name}>
+                                <td className={styles.headerName}>{h.name}</td>
+                                <td className={styles.headerValue}>{h.value}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className={styles.splitSideFlush}>
+                        <CompactCodeFrame
+                          key={`${scenario.id}-decision`}
+                          code={scenario.responseBody}
+                          title={scenario.responseBodyTitle}
+                          language="json"
+                          fadeRight
+                          note="Static representation of documented local fixture behavior."
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {activeStage.id === 'evidence' && (
+                    <div className={styles.bentoSplit}>
+                      <div className={styles.splitMainFlush}>
+                        <div className={styles.stageHeadBlockPad}>
+                          <span className={styles.cellKicker}>05 · Receipt schema v2</span>
+                          <h4 className={styles.stageHeading}>Signed hash-chained record</h4>
+                          <p className={styles.stageProse}>{scenario.evidenceSummary}</p>
+                        </div>
+                        <CompactCodeFrame
+                          key={`${scenario.id}-evidence`}
+                          code={scenario.evidenceRecord}
+                          title="Illustrative receipt (schema_version: 2)"
+                          language="json"
+                          lineNumbers
+                          fadeRight
+                          note="Placeholder digests and signatures only; not cryptographic proof. Legacy v1 receipts remain verifiable."
+                        />
+                      </div>
+
+                      <div className={styles.splitSide}>
+                        <span className={styles.cellKicker}>Key integrity fields</span>
+                        <dl className={styles.fieldList}>
+                          <div className={styles.fieldRow}>
+                            <dt>Domain prefix</dt>
+                            <dd><code>watchman-receipt-core-v2</code></dd>
+                          </div>
+                          <div className={styles.fieldRow}>
+                            <dt>Outcome</dt>
+                            <dd><code>{scenario.evidenceOutcome}</code></dd>
+                          </div>
+                          <div className={styles.fieldRow}>
+                            <dt>Reason code</dt>
+                            <dd><code>{scenario.evidenceReasonCode}</code></dd>
+                          </div>
+                          <div className={styles.fieldRow}>
+                            <dt>Key purpose</dt>
+                            <dd><code>receipt-signing</code></dd>
+                          </div>
+                        </dl>
+
+                        <div className={styles.reproWrap}>
+                          <span className={styles.reproLabel}>
+                            <Terminal size={13} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Run against real Watchman binary</span>
+                          </span>
+                          <CompactCodeFrame
+                            key={`${scenario.id}-repro`}
+                            code={scenario.reproduceCmd}
+                            title="Local command"
+                            language="shell"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Persistent single-axis outcome strip */}
+              <div className={styles.outcomeStrip} aria-live="polite">
+                <div className={styles.outcomeCell}>
+                  <span className={styles.outcomeKey}>Decision</span>
+                  <div className={styles.outcomeVal}>
+                    <VerdictBadge label={scenario.verdict} tone={scenario.tone} />
+                    <code className={styles.outcomeCode}>{scenario.httpStatus}</code>
+                  </div>
+                </div>
+                <div className={styles.outcomeCell}>
+                  <span className={styles.outcomeKey}>Upstream disposition</span>
+                  <span className={styles.outcomeVal}>
+                    {scenario.upstreamOutcome === 'blocked_before_upstream' && (
+                      <XCircle size={13} strokeWidth={1.6} className={styles.iconBlock} aria-hidden="true" />
+                    )}
+                    <span>{scenario.upstreamLabel}</span>
+                  </span>
+                </div>
+                <div className={styles.outcomeCell}>
+                  <span className={styles.outcomeKey}>Evidence record (example)</span>
+                  <div className={styles.outcomeVal}>
+                    <code className={styles.outcomeCode}>outcome: {scenario.evidenceOutcome}</code>
+                    {scenario.evidenceReasonCode !== '(none)' &&
+                      scenario.evidenceReasonCode !== scenario.evidenceOutcome && (
+                        <code className={styles.outcomeCode}>({scenario.evidenceReasonCode})</code>
+                      )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

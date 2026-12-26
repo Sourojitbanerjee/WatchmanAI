@@ -9,7 +9,9 @@ interface SectionShellProps {
   id: string;
   headingId: string;
   title: string;
+  mutedTitle?: string | undefined;
   lead?: string | undefined;
+  eyebrow?: string | undefined;
   surface?: SectionSurface | undefined;
   ruleTop?: boolean | undefined;
   tight?: boolean | undefined;
@@ -19,14 +21,16 @@ interface SectionShellProps {
 }
 
 /**
- * Shared responsive band container keeping one consistent max-width, gutter,
- * surface ladder, and heading hierarchy across future website sections.
+ * Shared Apple/Framer band container featuring pure #000 negative space,
+ * optional eyebrow label, and two-tone Display + Muted headline treatment.
  */
 export function SectionShell({
   id,
   headingId,
   title,
+  mutedTitle,
   lead,
+  eyebrow,
   surface = 'paper',
   ruleTop = false,
   tight = false,
@@ -54,13 +58,13 @@ export function SectionShell({
     >
       <div className="container">
         <div className={styles.header}>
-          {showSeam && (
-            <div className={styles.boundaryRule} aria-hidden="true">
-              <span className={styles.seam} />
-              <span className={styles.seamMuted} />
+          {(showSeam || eyebrow) && (
+            <div className={styles.eyebrowRow}>
+              {showSeam && <span className={styles.seam} aria-hidden="true" />}
+              {eyebrow && <span className={styles.eyebrowText}>{eyebrow}</span>}
             </div>
           )}
-          <TextReveal as="h2" id={headingId} text={title} />
+          <TextReveal as="h2" id={headingId} text={title} mutedSuffix={mutedTitle} />
           {lead && <p className={styles.lead}>{lead}</p>}
         </div>
         {children}

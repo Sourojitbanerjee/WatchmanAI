@@ -54,13 +54,16 @@
 
 .actionRow {
   padding-top: var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
 }
 
 .fullWidth {
   width: 100%;
 }
 
-@media (min-width: 60rem) {
+@media (min-width: 68rem) {
   .backdrop,
   .drawer {
     display: none;

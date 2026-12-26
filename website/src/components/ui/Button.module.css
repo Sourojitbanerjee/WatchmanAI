@@ -4,12 +4,13 @@
   justify-content: center;
   gap: var(--space-xs);
   min-height: var(--control-height);
-  padding-inline: var(--space-lg);
+  padding-inline: 1.25rem;
   border: var(--rule-hair) solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
+  letter-spacing: -0.01em;
   line-height: 1;
   white-space: nowrap;
   text-decoration: none;
@@ -48,24 +49,24 @@
 .primary {
   background-color: var(--color-ink);
   border-color: var(--color-ink);
-  color: var(--color-accent-ink);
+  color: #000000;
 }
 
 .primary:hover:not(:disabled):not([aria-disabled='true']) {
-  background-color: var(--color-ink-2);
-  border-color: var(--color-ink-2);
+  background-color: #ffffff;
+  border-color: #ffffff;
 }
 
 .secondary {
-  background-color: var(--color-paper-3);
-  border-color: var(--color-rule-strong);
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
   color: var(--color-ink);
   box-shadow: var(--shadow-edge-top);
 }
 
 .secondary:hover:not(:disabled):not([aria-disabled='true']) {
-  background-color: var(--color-paper-4);
-  border-color: var(--color-ink-2);
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .quiet {

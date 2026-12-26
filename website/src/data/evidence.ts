@@ -32,7 +32,7 @@ export const EXAMPLE_CHAIN_RECORDS: readonly ExampleChainRecord[] = [
     intactVerdict: 'ALLOW',
     prevLinkLabel: 'genesis zero-hash placeholder',
     entryDigestLabel: 'example-entry-digest-01',
-    signatureLabel: 'Ed25519 placeholder (receipt-signing)',
+    signatureLabel: 'Ed25519 v2 placeholder (receipt-signing)',
   },
   {
     sequence: 2,
@@ -41,7 +41,7 @@ export const EXAMPLE_CHAIN_RECORDS: readonly ExampleChainRecord[] = [
     tamperedVerdict: 'WARN',
     prevLinkLabel: 'links to example-entry-digest-01',
     entryDigestLabel: 'example-entry-digest-02',
-    signatureLabel: 'Ed25519 placeholder (receipt-signing)',
+    signatureLabel: 'Ed25519 v2 placeholder (receipt-signing)',
   },
   {
     sequence: 3,
@@ -49,7 +49,7 @@ export const EXAMPLE_CHAIN_RECORDS: readonly ExampleChainRecord[] = [
     intactVerdict: 'BLOCK',
     prevLinkLabel: 'links to example-entry-digest-02',
     entryDigestLabel: 'example-entry-digest-03',
-    signatureLabel: 'Ed25519 placeholder (receipt-signing)',
+    signatureLabel: 'Ed25519 v2 placeholder (receipt-signing)',
   },
 ];
 

@@ -1,114 +1,128 @@
-/* Hallmark · shape: Inspection Bench · genre: modern-minimal · theme: custom · job: try · idea: "Watchman presented as a quiet smoked-graphite security instrument where material depth, human writing, and exact boundaries build trust." · vibe: "smoked obsidian, alabaster ink, muted silver, cool slate accent" · hero: asymmetric split with Liquid Glass boundary preview · nav: sticky single line, smoked glass on scroll · footer: structured masthead with Apache-2.0 and pre-release disclosures · imagery: product sample in hero, labelled interactive SVG diagrams · signature: the boundary seam (1px offset bracket-gate rule)
- * axes: dark/grotesk-sans/neutral · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · removed yellow-green/ochre badge washes and replaced stacked coloured pills with calm smoked-surface monochrome chips carrying minimal semantic icons so every section reads with Apple-level contrast and restraint. */
+/* Watchman Design System v4.0 — Pure Obsidian (#000000) Apple × Framer × Palantir × Linear × Bloomberg.
+ * Typography: Geist Variable (optical tight display), Inter Variable w/ opsz (refined UI/body), Geist Mono Variable (code/wire).
+ */
 
 :root {
   color-scheme: dark;
 
-  /* Smoked obsidian and warm neutral graphite ramp (OKLCH in-gamut sRGB, zero green/brown cast) */
-  --color-paper-deep: oklch(12.5% 0.005 260);
-  --color-paper: oklch(15.0% 0.005 260);
-  --color-paper-2: oklch(18.4% 0.005 260);
-  --color-paper-3: oklch(22.4% 0.005 260);
-  --color-paper-4: oklch(26.4% 0.005 260);
+  /* True Framer/Apple obsidian ramp: pure #000 void + surgical micro-stepped planes */
+  --color-paper-void: #000000;
+  --color-paper-deep: #050506;
+  --color-paper: #000000;
+  --color-paper-2: #0a0a0c;
+  --color-paper-3: #121215;
+  --color-paper-4: #1a1a1f;
 
-  --color-rule: oklch(31.2% 0.005 260);
-  --color-rule-subtle: oklch(25.8% 0.005 260);
-  --color-rule-strong: oklch(51.5% 0.006 260);
+  --color-rule: rgba(255, 255, 255, 0.11);
+  --color-rule-subtle: rgba(255, 255, 255, 0.075);
+  --color-rule-strong: rgba(255, 255, 255, 0.22);
 
-  /* Refined alabaster off-white, muted silver, and soft warm stone */
-  --color-ink: oklch(95.5% 0.005 85);
-  --color-ink-2: oklch(80.5% 0.005 80);
-  --color-muted: oklch(67.5% 0.005 75);
+  /* Crisp Apple/Framer alabaster ink & neutral cool silvers */
+  --color-ink: #f5f5f7;
+  --color-ink-2: #a1a1aa;
+  --color-muted: #71717a;
 
-  /* Single restrained cool accent: frosted slate-silver (hue 242, chroma 0.056) */
-  --color-accent: oklch(76.5% 0.056 242);
-  --color-accent-hi: oklch(83.0% 0.052 240);
-  --color-accent-dim: oklch(58.0% 0.048 242);
-  --color-accent-ink: oklch(14.0% 0.006 255);
-  --color-focus: oklch(79.0% 0.072 240);
+  /* Restrained cool slate-blue precision accent */
+  --color-accent: #7cb6e8;
+  --color-accent-hi: #a9d0f2;
+  --color-accent-dim: #3d6d96;
+  --color-accent-ink: #050506;
+  --color-focus: #8cc2f0;
 
-  /* Minimal semantic signal hues (used sparingly on icons, thin rule marks, and diagram lines — never heavy pill washes) */
-  --color-allow: oklch(76.5% 0.056 168);
-  --color-warn: oklch(79.5% 0.068 58);
-  --color-block: oklch(70.5% 0.116 18);
-  --color-approve: oklch(76.5% 0.060 242);
+  /* Semantic verdict tones — understated, high-contrast, never neon */
+  --color-allow: #5dc49c;
+  --color-warn: #e0b266;
+  --color-block: #e4716d;
+  --color-approve: #7cb6e8;
 
-  /* Liquid Glass material system (strictly 3 functional layers, smoked translucent + crisp specular edge) */
-  --color-glass-nav: oklch(14.5% 0.005 260 / 0.86);
-  --color-glass-panel: oklch(19.0% 0.005 260 / 0.72);
-  --color-glass-inspector: oklch(20.5% 0.005 260 / 0.76);
-  --color-glass-border: oklch(95.5% 0.005 85 / 0.10);
-  --color-glass-edge: oklch(95.5% 0.005 85 / 0.14);
-  --color-glass-sheen: oklch(95.5% 0.005 85 / 0.045);
-  --color-glass-sheen-end: oklch(95.5% 0.005 85 / 0);
-  --color-grid-line: oklch(95.5% 0.005 85 / 0.024);
+  /* Crisp syntax tokens calibrated for #000000 */
+  --color-syn-key: #9ccaf0;
+  --color-syn-str: #8ed4b4;
+  --color-syn-num: #ecc889;
+  --color-syn-bool: #8bbcf0;
+  --color-syn-comment: #62626c;
+  --color-syn-punct: #767682;
+  --color-syn-flag: #96d1e8;
+  --color-syn-header: #b8dcfa;
 
-  --color-accent-tint: oklch(76.5% 0.056 242 / 0.08);
-  --color-accent-border: oklch(76.5% 0.056 242 / 0.28);
-  --color-allow-tint: oklch(76.5% 0.056 168 / 0.07);
-  --color-allow-border: oklch(76.5% 0.056 168 / 0.22);
-  --color-warn-tint: oklch(79.5% 0.068 58 / 0.07);
-  --color-warn-border: oklch(79.5% 0.068 58 / 0.22);
-  --color-block-tint: oklch(70.5% 0.116 18 / 0.08);
-  --color-block-border: oklch(70.5% 0.116 18 / 0.24);
-  --color-approve-tint: oklch(76.5% 0.060 242 / 0.08);
-  --color-approve-border: oklch(76.5% 0.060 242 / 0.24);
+  /* Selective translucent materials (high-blur smoked obsidian) */
+  --color-glass-nav: rgba(0, 0, 0, 0.80);
+  --color-glass-panel: rgba(10, 10, 12, 0.78);
+  --color-glass-inspector: rgba(8, 8, 10, 0.84);
+  --color-glass-border: rgba(255, 255, 255, 0.09);
+  --color-glass-border-strong: rgba(255, 255, 255, 0.16);
+  --color-glass-edge: rgba(255, 255, 255, 0.13);
+  --color-glass-sheen: rgba(255, 255, 255, 0.045);
+  --color-glass-sheen-end: rgba(255, 255, 255, 0);
+  --color-grid-line: rgba(255, 255, 255, 0.032);
 
-  --color-shadow-float: oklch(4% 0.004 260 / 0.56);
+  --color-accent-tint: rgba(124, 182, 232, 0.10);
+  --color-accent-border: rgba(124, 182, 232, 0.30);
+  --color-allow-tint: rgba(93, 196, 156, 0.09);
+  --color-allow-border: rgba(93, 196, 156, 0.28);
+  --color-warn-tint: rgba(224, 178, 102, 0.09);
+  --color-warn-border: rgba(224, 178, 102, 0.28);
+  --color-block-tint: rgba(228, 113, 109, 0.10);
+  --color-block-border: rgba(228, 113, 109, 0.30);
+  --color-approve-tint: rgba(124, 182, 232, 0.10);
+  --color-approve-border: rgba(124, 182, 232, 0.30);
 
-  /* Typography: 3 families max (display, body, mono strictly for code/wire/enums) */
-  --font-display: "Clash Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-shadow-float: rgba(0, 0, 0, 0.85);
+  --color-shadow-deep: 0 36px 80px -32px rgba(0, 0, 0, 0.92);
 
-  /* Type scale (fluid desktop-to-mobile, 16px body floor, 12px meta floor) */
-  --text-display: clamp(2.625rem, 4.6vw, 4rem);
-  --text-section: clamp(2rem, 3.2vw, 2.75rem);
-  --text-title: clamp(1.25rem, 1.7vw, 1.5rem);
-  --text-lead: clamp(1.0625rem, 1.2vw, 1.1875rem);
-  --text-body: 1rem;
+  /* Typography: Apple/Framer/Linear tier self-hosted variable fonts */
+  --font-display: "Geist Variable", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Fluid Apple/Framer display scale */
+  --text-display: clamp(3rem, 6.2vw, 5.5rem);
+  --text-section: clamp(2.125rem, 3.8vw, 3.25rem);
+  --text-title: clamp(1.1875rem, 1.5vw, 1.4375rem);
+  --text-lead: clamp(1.0625rem, 1.25vw, 1.25rem);
+  --text-body: 0.9375rem;
   --text-label: 0.875rem;
   --text-code: 0.8125rem;
   --text-meta: 0.75rem;
-  --text-wordmark: 1rem;
+  --text-wordmark: 0.96875rem;
 
-  /* 3 weights across the system */
+  /* Weights */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
 
   /* 4px Spacing scale */
-  --space-3xs: 0.125rem;  /* 2px */
-  --space-2xs: 0.25rem;   /* 4px */
-  --space-xs: 0.5rem;     /* 8px */
-  --space-sm: 0.75rem;    /* 12px */
-  --space-md: 1rem;       /* 16px */
-  --space-lg: 1.5rem;     /* 24px */
-  --space-xl: 2.5rem;     /* 40px */
-  --space-2xl: 4rem;      /* 64px */
-  --space-3xl: 6rem;      /* 96px */
-  --space-4xl: 9rem;      /* 144px */
+  --space-3xs: 0.125rem;
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2.5rem;
+  --space-2xl: 4rem;
+  --space-3xl: 6rem;
+  --space-4xl: 8rem;
 
   /* Layout metrics */
-  --container-max: 90rem; /* 1440px */
-  --container-gutter: clamp(1.25rem, 4vw, 3.5rem);
-  --nav-height: 4rem;     /* 64px */
-  --control-height: 2.875rem; /* 46px marketing controls */
-  --control-height-compact: 2.25rem; /* 36px nav/compact controls */
+  --container-max: 88rem;
+  --container-gutter: clamp(1.25rem, 3.8vw, 3.5rem);
+  --nav-height: 3.5rem; /* Crisp Apple/Framer 56px bar */
+  --control-height: 2.625rem;
+  --control-height-compact: 2rem;
   --gap-columns: var(--space-xl);
 
-  /* Concentric radii */
-  --radius-xs: 0.25rem;      /* 4px keycaps, verdict chips */
-  --radius-control: 0.5rem;  /* 8px buttons, controls */
-  --radius-card: 0.75rem;    /* 12px cards, diagrams */
-  --radius-panel: 1rem;      /* 16px Liquid Glass frames */
+  /* Concentric Apple/Framer radii */
+  --radius-xs: 0.25rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.25rem;
+  --radius-showcase: 1.5rem;
+  --radius-pill: 9999px;
 
-  /* Specular edge highlights (zero wide colored glows) */
+  /* Specular edge highlights */
   --shadow-edge-top: inset 0 1px 0 var(--color-glass-edge);
-  --shadow-float: 0 24px 48px -28px var(--color-shadow-float);
+  --shadow-float: 0 28px 64px -28px var(--color-shadow-float);
 
-  /* Borders */
   --rule-hair: 1px;
 
   /* Z-index ladder */
@@ -121,37 +135,36 @@
   --z-toast: 500;
   --z-tooltip: 600;
 
-  /* Unified motion language (exponential ease-out, transform/opacity only) */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Apple/Framer smooth exponential curve */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-micro: 140ms;
   --dur-short: 240ms;
-  --dur-long: 480ms;
+  --dur-long: 520ms;
 
-  /* Selective light soft-stone archival band tokens (Evidence section only) */
-  --color-archival-paper: oklch(96.2% 0.005 85);
-  --color-archival-paper-2: oklch(93.0% 0.005 80);
-  --color-archival-paper-3: oklch(89.6% 0.005 80);
-  --color-archival-rule: oklch(81.8% 0.006 80);
-  --color-archival-rule-strong: oklch(52.0% 0.006 75);
-  --color-archival-ink: oklch(15.8% 0.005 260);
-  --color-archival-ink-2: oklch(36.5% 0.005 260);
-  --color-archival-muted: oklch(45.0% 0.005 260);
-  --color-archival-accent: oklch(45.5% 0.068 242);
-  --color-archival-allow: oklch(42.5% 0.066 168);
-  --color-archival-allow-tint: oklch(42.5% 0.066 168 / 0.07);
-  --color-archival-allow-border: oklch(42.5% 0.066 168 / 0.24);
-  --color-archival-warn: oklch(46.0% 0.088 52);
-  --color-archival-warn-tint: oklch(46.0% 0.088 52 / 0.07);
-  --color-archival-warn-border: oklch(46.0% 0.088 52 / 0.24);
-  --color-archival-block: oklch(46.5% 0.135 18);
-  --color-archival-block-tint: oklch(46.5% 0.135 18 / 0.08);
-  --color-archival-block-border: oklch(46.5% 0.135 18 / 0.26);
-  --color-archival-approve: oklch(45.5% 0.072 242);
-  --color-archival-approve-tint: oklch(45.5% 0.072 242 / 0.08);
-  --color-archival-approve-border: oklch(45.5% 0.072 242 / 0.24);
+  /* Selective warm soft-stone archival band tokens (Evidence section only) */
+  --color-archival-paper: #f5f5f3;
+  --color-archival-paper-2: #ecece8;
+  --color-archival-paper-3: #e2e2dd;
+  --color-archival-rule: rgba(0, 0, 0, 0.12);
+  --color-archival-rule-strong: rgba(0, 0, 0, 0.28);
+  --color-archival-ink: #0a0a0c;
+  --color-archival-ink-2: #3a3a40;
+  --color-archival-muted: #62626b;
+  --color-archival-accent: #1d5d96;
+  --color-archival-allow: #146c4c;
+  --color-archival-allow-tint: rgba(20, 108, 76, 0.08);
+  --color-archival-allow-border: rgba(20, 108, 76, 0.28);
+  --color-archival-warn: #8f5c10;
+  --color-archival-warn-tint: rgba(143, 92, 16, 0.08);
+  --color-archival-warn-border: rgba(143, 92, 16, 0.28);
+  --color-archival-block: #a62626;
+  --color-archival-block-tint: rgba(166, 38, 38, 0.08);
+  --color-archival-block-border: rgba(166, 38, 38, 0.28);
+  --color-archival-approve: #1d5d96;
+  --color-archival-approve-tint: rgba(29, 93, 150, 0.08);
+  --color-archival-approve-border: rgba(29, 93, 150, 0.28);
 }
 
-/* Scoped variable remapping for the light soft-stone archival band */
 [data-surface='archival'] {
   color-scheme: light;
   --color-paper: var(--color-archival-paper);

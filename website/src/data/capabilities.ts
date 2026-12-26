@@ -149,13 +149,13 @@ export const CAPABILITY_ITEMS: readonly CapabilityItem[] = [
     status: 'conditional',
     statusLabel: 'Depends on OS',
     controls: [
-      'Linux: process groups (Setpgid), parent-death signal (PR_SET_PDEATHSIG), and per-PID prlimit64 limits.',
-      'macOS: process-group cleanup and optional Seatbelt (/usr/bin/sandbox-exec) filesystem profiles.',
-      'Windows: Job Objects (KILL_ON_JOB_CLOSE) and optional memory caps. Inspect support with watchman sandbox probe.',
+      'Linux: process groups (Setpgid), parent-death signal, pre-exec setrlimit helper, and opt-in CLONE_NEWNET network_mode: deny.',
+      'macOS: process-group cleanup and optional Seatbelt profiles including (deny network*) under network_mode: deny.',
+      'Windows: suspended CREATE_SUSPENDED launch, Job Object assignment, NtResumeProcess, and CTRL_BREAK graceful stop.',
     ],
     packages: ['internal/process'],
     limitation:
-      'Watchman does not apply Landlock, seccomp, or user namespaces. Seatbelt does not restrict network access, and js/wasm cannot spawn processes.',
+      'Default network_mode remains inherit. Watchman does not apply Landlock, seccomp, or user namespaces, and Windows/js-wasm fail closed for network_mode: deny.',
     sourceLabel: 'docs/platform-support.md',
     sourceUrl: 'https://github.com/Sourojitbanerjee/WatchmanAI/blob/main/docs/platform-support.md',
   },
@@ -166,13 +166,13 @@ export const CAPABILITY_ITEMS: readonly CapabilityItem[] = [
     status: 'implemented',
     statusLabel: 'On by default',
     controls: [
-      'Saves canonical JSON receipts (schema_version: 1) with optional Ed25519 signing (purpose: receipt-signing).',
-      'Appends JSONL segments with sequential IDs, dual hash chains, strict parsing, and optional signed checkpoints.',
-      'Offline watchman evidence verify reports VALID, INVALID, INCOMPLETE, UNTRUSTED, or UNSUPPORTED.',
+      'Saves canonical JSON receipts (schema_version: 2; legacy v1 verifiable) with optional Ed25519 signing (purpose: receipt-signing).',
+      'Holds a lifetime-exclusive OS file lock (flock / LockFileEx) with diagnostic recorder.lease so a second writer fails ErrWriterActive.',
+      'Appends signed BLOCK correction receipts superseding allowed entries when fail_closed remote delivery fails.',
     ],
     packages: ['internal/receipt', 'internal/flightrecorder', 'internal/evidence', 'internal/signing'],
     limitation:
-      'Anyone who steals the local signing key can rewrite the local log. POSIX file permissions and flock apply on Unix; use NTFS ACLs on Windows.',
+      'Anyone who steals the local signing key can rewrite the local log. POSIX locks require single-writer volumes; use NTFS ACLs on Windows.',
     sourceLabel: 'docs/evidence-architecture.md',
     sourceUrl: 'https://github.com/Sourojitbanerjee/WatchmanAI/blob/main/docs/evidence-architecture.md',
   },
@@ -180,7 +180,7 @@ export const CAPABILITY_ITEMS: readonly CapabilityItem[] = [
 
 export const NOT_IMPLEMENTED_NOTES: readonly string[] = [
   'OpenTelemetry export (emit.otlp is rejected during config checks)',
-  'OS firewall, eBPF, or network-namespace isolation for child sockets',
+  'Kernel eBPF hooks or host-wide firewall management for unproxied apps',
   'Landlock, seccomp, and user-namespace confinement on Linux',
-  'Independent third-party security audit (current reports are authored by the project)',
+  'Independent third-party security audit (current reports are project-authored)',
 ];

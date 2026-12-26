@@ -34,6 +34,11 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     external: false,
   },
   {
+    label: 'Evidence',
+    href: '#evidence',
+    external: false,
+  },
+  {
     label: 'Docs',
     href: '#docs',
     external: false,

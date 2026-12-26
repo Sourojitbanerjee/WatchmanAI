@@ -1,16 +1,16 @@
 .glass {
   position: relative;
-  border: var(--rule-hair) solid var(--color-glass-border);
+  border: var(--rule-hair) solid rgba(255, 255, 255, 0.10);
   border-radius: var(--radius-panel);
   background-color: var(--color-glass-panel);
   background-image: linear-gradient(
     180deg,
-    var(--color-glass-sheen) 0%,
-    var(--color-glass-sheen-end) 42%
+    rgba(255, 255, 255, 0.04) 0%,
+    rgba(255, 255, 255, 0) 36%
   );
   box-shadow: var(--shadow-edge-top);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: saturate(160%) blur(28px);
+  backdrop-filter: saturate(160%) blur(28px);
 }
 
 .inspector {

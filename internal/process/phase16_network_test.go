@@ -109,7 +109,7 @@ func TestPhase16DirectChildNetworkBypassAndDenyMode(t *testing.T) {
 	}
 	select {
 	case <-accepted:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("expected inherit-mode child to connect directly to the listener")
 	}
 

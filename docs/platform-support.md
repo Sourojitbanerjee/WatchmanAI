@@ -65,10 +65,13 @@ Stage 19 evidence, commands, and remaining gaps are recorded in
   and token files must not be group- or world-writable; token files must reject
   symlinks and unsafe permissions.
 - Filesystem support for the configured evidence path and advisory file locks
-  on Unix. On Windows, POSIX permission/ownership checks are not enforced. The
-  recorder has a Windows `LockFileEx` per-write path in source, but it is not
-  runtime-validated. Use NTFS ACLs and do not share an evidence directory
-  between processes.
+  on Unix. The recorder holds a lifetime-exclusive non-blocking OS writer lock
+  from `Open` to `Close` and rejects a second live writer with
+  `ErrWriterActive`. On Windows, POSIX permission/ownership checks are not
+  enforced and the lifetime `LockFileEx` path is not runtime-validated. Use NTFS
+  ACLs and do not share an evidence directory between processes. Non-Unix
+  platforms without advisory file locking rely on the in-process owner registry
+  only.
 - Network access to configured upstreams, DNS resolvers, remote evidence sinks,
   and telemetry endpoints. TLS verification uses the host trust store unless
   custom CA files are configured.
@@ -96,9 +99,12 @@ Stage 19 evidence, commands, and remaining gaps are recorded in
 
 ### Linux (amd64 and arm64)
 
-- Process supervision uses process groups, `PR_SET_PDEATHSIG`, and `prlimit64`.
-  Landlock, seccomp, and user-namespace confinement are not applied by Watchman;
-  use container or kernel isolation for untrusted children.
+- Process supervision uses process groups, `PR_SET_PDEATHSIG`, and a self-exec
+  pre-exec helper that applies `setrlimit` limits before `execve` of the target.
+  A handshake pipe confirms limits were applied before the child target runs;
+  helper failure fails closed. Landlock, seccomp, and user-namespace confinement
+  are not applied by Watchman; use container or kernel isolation for untrusted
+  children.
 - Only Linux amd64 runs the full CI tests and container smoke test in the
   workflow configuration. Linux arm64 passed Stage 19 local runtime checks on
   Ubuntu 25.10 arm64 (Lima VM), but native arm64 runtime behavior is still not
@@ -110,16 +116,17 @@ Stage 19 evidence, commands, and remaining gaps are recorded in
 ### Windows (amd64)
 
 - Process supervision uses Win32 Job Objects (`KILL_ON_JOB_CLOSE`, optional
-  memory limit) and process groups. Stage 19 compiled the Windows source and
-  Windows test binaries but did not execute them. Source review notes that the
-  graceful child signal path uses `os.Interrupt`, which Go's Windows
-  `Process.Signal` does not support; forced Job Object termination still runs
-  after the grace timeout, but graceful child termination needs a Windows
-  runtime test.
+  memory limit) and process groups. Children are launched suspended
+  (`CREATE_SUSPENDED`), assigned to the configured Job Object, and resumed with
+  `ntdll!NtResumeProcess`, closing the post-start Job assignment race. Graceful
+  stop sends `CTRL_BREAK_EVENT` to the child process group via
+  `GenerateConsoleCtrlEvent`; when no console is attached, forced Job Object
+  termination runs after the grace timeout. Windows source and test binaries
+  compile, but this behavior has no Windows runtime test yet.
 - POSIX file modes and ownership checks are no-ops. The recorder has a Windows
-  `LockFileEx` per-write lock path in source, but locking behavior is not
-  runtime-tested. Use NTFS ACLs and do not share one evidence directory between
-  processes.
+  lifetime non-blocking `LockFileEx` writer lock in source, but locking behavior
+  is not runtime-tested. Use NTFS ACLs and do not share one evidence directory
+  between processes.
 - No Windows CI runtime tests, Authenticode signing, installer, Windows service
   manager, or package manager distribution exists yet. The CLI runs in the
   foreground; Windows shutdown handles `os.Interrupt` only and has no `SIGUSR1`

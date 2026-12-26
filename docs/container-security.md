@@ -57,21 +57,24 @@ never exposed without a token when bound off loopback.
 
 ## Evidence and single-writer rule
 
-The flight recorder acquires `recorder.lock` with an advisory `flock` for each
-state reload and append, and uses an in-process mutex. A second cooperating
-Watchman process on the same local evidence directory can start and append;
-its writes serialize with the first one. There is no lifetime-exclusive owner
-lock, so the deployment must keep exactly one writer. Consequence for
-deployments:
+The flight recorder acquires a non-blocking exclusive OS lock on
+`recorder.lock` at `Open` and holds it for the full writer lifetime until
+`Close` or process exit. A second live cooperating process on the same local
+evidence directory fails at startup with `ErrWriterActive`; the OS kernel
+releases the lock after a crash, and the diagnostic `recorder.lease` file is
+never trusted for ownership and is replaced by the next writer. The deployment
+still keeps one writer as the primary control. Consequences:
 
 - Compose: `restart` may replace the container, never run two with the same
   volume.
 - Kubernetes: `replicas: 1`, `ReadWriteOnce` claims, `Recreate` strategy.
 - Do not use `ReadWriteMany` volumes to scale out. Advisory file locks do not
-  provide distributed coordination on shared network filesystems.
-- A second pod mounted on the same local volume is not rejected at startup. It
-  appends through the same per-write lock, but operators must not rely on that
-  as a single-writer boundary.
+  provide distributed coordination on shared network filesystems; a second
+  writer on a network filesystem may fail or be unsafe if the driver does not
+  honor POSIX locks.
+- A second pod mounted on the same local volume with a lock-honoring filesystem
+  is rejected at startup with `ErrWriterActive`, but `replicas: 1`, `Recreate`,
+  and `ReadWriteOnce` remain required.
 
 A PersistentVolume or Docker volume is durable storage. It is not immutable
 evidence storage unless you separately configure snapshots, object lock, or
@@ -110,7 +113,7 @@ immutable backups.
 | NetworkPolicy | Default deny; allows are proxy ingress, metrics scrape, DNS, and HTTPS egress that excludes private and link-local ranges |
 | Probes | Exec, read-only, do not steal the recorder lock |
 | Shutdown | SIGTERM, 30 s grace, persistent queue resumes delivery |
-| Multi-replica storage | Manifests enforce one replica, `Recreate`, and `ReadWriteOnce`; runtime allows a second cooperating process and serializes appends per write with `flock` |
+| Multi-replica storage | Manifests enforce one replica, `Recreate`, and `ReadWriteOnce`; runtime rejects a second live writer at startup with a non-blocking lifetime OS lock (`ErrWriterActive`). Advisory locks do not coordinate network filesystems |
 
 ## Accepted limitations
 
@@ -129,6 +132,7 @@ immutable backups.
    [phase17-deployment-validation-report.md](phase17-deployment-validation-report.md).
    Multi-node clusters, other CNI plugins, Linux-host bind-mount ownership, and
    failure injection on real persistent volumes remain separate operator checks.
-6. The runtime does not enforce a lifetime-exclusive single writer. One reporter
-   per evidence volume is an operational requirement backed by `replicas: 1`,
-   `Recreate`, and `ReadWriteOnce`, not a startup mutex.
+6. The runtime enforces lifetime-exclusive single writer ownership on lock-honoring
+   local filesystems, but `replicas: 1`, `Recreate`, and `ReadWriteOnce` remain
+   required because advisory locks do not provide distributed coordination on
+   shared network filesystems.

@@ -213,11 +213,12 @@ packaging, chart repositories, or release lifecycle hooks.
 ## 12. Known limitations
 
 - One replica per evidence volume. Horizontal scaling is not supported. The
-  runtime does not reject a second cooperating pod on the same local volume at
-  startup: each append takes an advisory `flock`, so writes serialize, but
-  single-writer isolation relies on `replicas: 1`, `Recreate`, and the
-  `ReadWriteOnce` claim. Do not scale the Deployment or mount the volume in
-  other workloads.
+  runtime acquires a non-blocking lifetime-exclusive OS lock at startup and
+  rejects a second live writer on a lock-honoring local filesystem with
+  `ErrWriterActive`. Single-writer operation still relies on `replicas: 1`,
+  `Recreate`, and the `ReadWriteOnce` claim because network filesystems can
+  provide weak or missing POSIX lock semantics. Do not scale the Deployment or
+  mount the volume in other workloads.
 - No PodDisruptionBudget: with one replica, a drain stops the proxy.
 - No automatic backup. Use CSI snapshots or a backup tool.
 - The admin API and metrics are not exposed through a Service by design.

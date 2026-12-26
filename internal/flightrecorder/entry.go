@@ -45,6 +45,8 @@ var (
 	ErrUnsafeStoragePath = errors.New("flightrecorder: unsafe evidence path or permissions")
 	// ErrClosed reports operations invoked on a closed Recorder.
 	ErrClosed = errors.New("flightrecorder: recorder is closed")
+	// ErrWriterActive reports another live writer already owns the evidence directory.
+	ErrWriterActive = errors.New("flightrecorder: evidence directory already has an active writer")
 )
 
 // SignatureRef cryptographically binds a receipt's signature metadata into

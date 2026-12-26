@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,20 +47,63 @@ const (
 	manifestFilename          = "manifest.json"
 	checkpointsFilename       = "checkpoints.jsonl"
 	lockFilename              = "recorder.lock"
+	leaseFilename             = "recorder.lease"
+	leaseSchemaVersion        = 1
 	segmentsDirName           = "segments"
 )
 
 var segmentNameRe = regexp.MustCompile(`^seg-([0-9]{6})\.jsonl$`)
 
-var pathMutexMap sync.Map // canonical resolved dir -> *sync.Mutex
+var activeWriterRegistry = struct {
+	sync.Mutex
+	owners map[string]string
+}{owners: make(map[string]string)}
 
-func pathMutexFor(dir string) *sync.Mutex {
-	resolved, err := filepath.EvalSymlinks(filepath.Clean(dir))
-	if err != nil {
-		resolved = filepath.Clean(dir)
+func canonicalWriterKey(dir string) string {
+	clean := filepath.Clean(dir)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
 	}
-	v, _ := pathMutexMap.LoadOrStore(resolved, &sync.Mutex{})
-	return v.(*sync.Mutex)
+	return clean
+}
+
+func registerActiveWriter(key, ownerID string) error {
+	activeWriterRegistry.Lock()
+	defer activeWriterRegistry.Unlock()
+	if existing, ok := activeWriterRegistry.owners[key]; ok {
+		return fmt.Errorf("%w: %s is already owned in this process by writer %s", ErrWriterActive, key, existing)
+	}
+	activeWriterRegistry.owners[key] = ownerID
+	return nil
+}
+
+func unregisterActiveWriter(key, ownerID string) {
+	activeWriterRegistry.Lock()
+	defer activeWriterRegistry.Unlock()
+	if activeWriterRegistry.owners[key] == ownerID {
+		delete(activeWriterRegistry.owners, key)
+	}
+}
+
+func newWriterOwnerID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate recorder writer id: %w", err)
+	}
+	return "writer_" + hex.EncodeToString(raw[:]), nil
+}
+
+// writerLease is diagnostic metadata only. Ownership is always decided by the
+// held OS file lock and the in-process active-writer registry; lease contents
+// and timestamps are never trusted for mutual exclusion or stale-owner breaking.
+type writerLease struct {
+	SchemaVersion  int    `json:"schema_version"`
+	OwnerID        string `json:"owner_id"`
+	PID            int    `json:"pid"`
+	Hostname       string `json:"hostname,omitempty"`
+	StartedAtUTC   string `json:"started_at_utc"`
+	LockAuthority  string `json:"lock_authority"`
+	LeaseAuthority string `json:"lease_authority"`
 }
 
 // Config configures a durable tamper-evident Recorder.
@@ -110,7 +155,6 @@ type segmentInfo struct {
 // Recorder maintains an append-only, hash-chained flight-recorder directory.
 type Recorder struct {
 	mu      sync.Mutex
-	pathMu  *sync.Mutex
 	closed  bool
 	cfg     Config
 	privKey ed25519.PrivateKey
@@ -119,6 +163,10 @@ type Recorder struct {
 	dir         string
 	segmentsDir string
 	lockPath    string
+	leasePath   string
+	writerKey   string
+	ownerID     string
+	lock        *advisoryLock
 
 	manifest        Manifest
 	segments        []segmentInfo
@@ -195,31 +243,82 @@ func Open(cfg Config) (*Recorder, error) {
 		return nil, err
 	}
 
-	pathMu := pathMutexFor(dir)
-	pathMu.Lock()
-	defer pathMu.Unlock()
+	writerKey := canonicalWriterKey(dir)
+	ownerID, err := newWriterOwnerID()
+	if err != nil {
+		return nil, err
+	}
+	if err := registerActiveWriter(writerKey, ownerID); err != nil {
+		return nil, err
+	}
+	keepRegistration := false
+	defer func() {
+		if !keepRegistration {
+			unregisterActiveWriter(writerKey, ownerID)
+		}
+	}()
 
 	lockPath := filepath.Join(dir, lockFilename)
 	flock, err := acquireFileLock(lockPath)
 	if err != nil {
 		return nil, err
 	}
-	defer flock.release()
+	keepLock := false
+	defer func() {
+		if !keepLock {
+			flock.release()
+		}
+	}()
 
 	rec := &Recorder{
-		pathMu:      pathMu,
 		cfg:         cfg,
 		privKey:     priv,
 		keyFP:       keyFP,
 		dir:         dir,
 		segmentsDir: segDir,
 		lockPath:    lockPath,
+		leasePath:   filepath.Join(dir, leaseFilename),
+		writerKey:   writerKey,
+		ownerID:     ownerID,
+		lock:        flock,
 		now:         nowFn,
 	}
 	if err := rec.reloadStateLocked(); err != nil {
 		return nil, err
 	}
+	// Write diagnostics only after ownership is established. A stale lease from
+	// a crashed writer is simply replaced; its timestamps never decide ownership.
+	if err := rec.writeLeaseLocked(); err != nil {
+		return nil, err
+	}
+	keepRegistration = true
+	keepLock = true
 	return rec, nil
+}
+
+func (r *Recorder) writeLeaseLocked() error {
+	if err := validateReplaceableMetadataPath(r.leasePath); err != nil {
+		return err
+	}
+	host, _ := os.Hostname()
+	lease := writerLease{
+		SchemaVersion:  leaseSchemaVersion,
+		OwnerID:        r.ownerID,
+		PID:            os.Getpid(),
+		Hostname:       host,
+		StartedAtUTC:   r.now().UTC().Format(time.RFC3339Nano),
+		LockAuthority:  "os_file_lock",
+		LeaseAuthority: "diagnostic_only",
+	}
+	raw, err := json.MarshalIndent(lease, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if err := atomicfile.Write(r.leasePath, raw, 0o600); err != nil {
+		return fmt.Errorf("write recorder writer lease: %w", err)
+	}
+	return nil
 }
 
 // reloadStateLocked validates the entire existing chain on disk without silently repairing corruption.
@@ -378,14 +477,6 @@ func (r *Recorder) RecordInput(ctx context.Context, in receipt.BuildInput) (Entr
 	if r.closed {
 		return Entry{}, ErrClosed
 	}
-	r.pathMu.Lock()
-	defer r.pathMu.Unlock()
-
-	flock, err := acquireFileLock(r.lockPath)
-	if err != nil {
-		return Entry{}, err
-	}
-	defer flock.release()
 
 	if err := r.syncHeadFromDiskLocked(); err != nil {
 		return Entry{}, err
@@ -419,14 +510,6 @@ func (r *Recorder) AppendReceipt(rec receipt.Receipt) (Entry, error) {
 	if r.closed {
 		return Entry{}, ErrClosed
 	}
-	r.pathMu.Lock()
-	defer r.pathMu.Unlock()
-
-	flock, err := acquireFileLock(r.lockPath)
-	if err != nil {
-		return Entry{}, err
-	}
-	defer flock.release()
 
 	if err := r.syncHeadFromDiskLocked(); err != nil {
 		return Entry{}, err
@@ -789,5 +872,15 @@ func (r *Recorder) Close() error {
 	}
 	r.closed = true
 	r.closeActiveFileLocked()
+	if r.leasePath != "" {
+		_ = os.Remove(r.leasePath)
+	}
+	if r.lock != nil {
+		r.lock.release()
+		r.lock = nil
+	}
+	if r.writerKey != "" && r.ownerID != "" {
+		unregisterActiveWriter(r.writerKey, r.ownerID)
+	}
 	return nil
 }

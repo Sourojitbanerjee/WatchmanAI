@@ -10,6 +10,7 @@ Release tags use the form `vMAJOR.MINOR.PATCH`.
 
 ### Added
 
+- Stage 23 critical integrity improvements: signed schema v2 receipt metadata with fail-closed correction receipts, strict release verification with negative tests, complete release artifact reproducibility, suspended-launch Windows Job Object supervision, Linux pre-exec rlimit helper, and lifetime-exclusive flight-recorder writer ownership.
 - Open-source governance files: contribution guide, code of conduct, issue and pull request templates, and CODEOWNERS.
 - Phase 9 security audit, remediation, adversarial validation, and closure reports.
 - Phase 10 release-engineering tooling: consistent Go toolchain pinning, cross-platform build target, reproducible-build checks for all supported targets, and release verification metadata checks.
@@ -32,6 +33,12 @@ Release tags use the form `vMAJOR.MINOR.PATCH`.
 
 ### Fixed
 
+- F22-06 evidence fidelity: remote `fail_closed` failure after an allowed operation now appends a signed BLOCK/blocked correction receipt with structured supersession metadata; legacy v1 receipts remain verifiable.
+- F22-03 release verification: rejects dirty builds, missing/duplicate/unexpected checksums or artifacts, and binds exact cosign identity, issuer, release workflow, tag, and commit attestations.
+- F22-04 SBOM reproducibility: `cyclonedx-gomod` is installed with `-trimpath`, and CI verifies the full release artifact set across independent clean environments.
+- F22-05 process supervision: Windows launches suspended and resumes after Job Object assignment with CTRL_BREAK graceful stop; Linux applies rlimits through a pre-exec helper with handshake.
+- GO-2026-7150 dependency advisory: upgraded `github.com/gobwas/ws` to v1.6.0.
+- Single-writer evidence storage: non-blocking lifetime-exclusive OS writer lock, in-process owner registry, diagnostic lease with crash recovery; second live writer fails with `ErrWriterActive`.
 - Broken local `file://` links in the Phase 7 gap analysis now use repository-relative paths.
 - Local machine paths in historical security and release reports were replaced with neutral descriptions.
 - F9.3-01: `response_scanning.exempt_domains` bypassed immutable core prompt-injection patterns.

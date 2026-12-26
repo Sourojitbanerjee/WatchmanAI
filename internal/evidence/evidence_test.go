@@ -6,6 +6,7 @@ package evidence_test
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,7 +124,7 @@ func TestEvidenceVerifyAllFiveStatusesAndStandaloneReceipt(t *testing.T) {
 	}
 
 	// 5. UNSUPPORTED on schema_version = 99.
-	v99Bytes := strings.Replace(string(rb), `"schema_version":1`, `"schema_version":99`, 1)
+	v99Bytes := strings.Replace(string(rb), fmt.Sprintf(`"schema_version":%d`, receipt.CurrentSchemaVersion), `"schema_version":99`, 1)
 	v99Path := filepath.Join(t.TempDir(), "v99.json")
 	_ = os.WriteFile(v99Path, []byte(v99Bytes), 0o600)
 	v99Res, _ := evidence.VerifyPath(v99Path, evidence.VerifyOptions{TrustedPublicKeys: []ed25519.PublicKey{pub}})

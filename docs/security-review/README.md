@@ -432,7 +432,7 @@ evidence failure.
 ### Receipts and signatures
 
 - `internal/receipt/receipt.go` builds canonical JSON receipts with
-  `schema_version: 1`.
+  `schema_version: 2` (legacy `schema_version: 1` remains verifiable with v1 domain prefixes).
 - Receipts cover verdicts and outcomes for ALLOW, WARN, BLOCK,
   REQUIRE_APPROVAL, CONTAIN, and KILL_SWITCH.
 - Domain-separated SHA-256 digests bind canonical core and receipt bytes.
@@ -450,7 +450,10 @@ evidence failure.
   `prev_receipt_hash`, and `receipt_hash`.
 - Optional signed checkpoints are written at a configured interval.
 - Storage enforces `0700` directory and `0600` file modes on Unix, rejects
-  symlinks/devices, and uses `flock` plus in-process locking for a single writer.
+  symlinks/devices, and holds a non-blocking lifetime-exclusive OS writer lock
+  plus an in-process owner registry; a second live writer fails with
+  `ErrWriterActive`. The diagnostic `recorder.lease` is replaced after crash
+  recovery and is never trusted for ownership.
 - Segments and manifests detect gaps, truncation, reordering, and tampering.
 - `fsync_policy` controls durability (`every_entry`, `checkpoint`, `none`).
 - `fail_policy` controls whether evidence failure blocks operations.

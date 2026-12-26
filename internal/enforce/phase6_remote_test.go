@@ -5,6 +5,7 @@ package enforce
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"strings"
 	"sync"
@@ -12,8 +13,10 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/evidence"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/evidence/remote"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/flightrecorder"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/receipt"
 )
 
 type stubForwarder struct {
@@ -94,6 +97,61 @@ func TestFailClosedForwarderFailureBlocksProtectedOperation(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), string(blockreason.EvidenceFailure)) {
 		t.Fatalf("expected evidence_failure error, got %v", err)
+	}
+}
+
+func TestFailClosedForwarderFailureAppendsSignedBlockedCorrection(t *testing.T) {
+	fwd := &stubForwarder{policy: remote.PolicyFailClosed, err: errors.New("queue full")}
+	eng, evDir, pub, _, _ := setupPhase5TestEngine(t, nil)
+	eng.Forwarder = fwd
+
+	err := eng.RecordDecision(context.Background(), decision.EvidenceInput{
+		EventType: "fetch_allow",
+		Category:  "network_egress",
+		Operation: "GET",
+		Target:    "https://example.com/",
+		Outcome:   "allowed",
+		Decision:  decision.Allow("fetch", "scanner"),
+	})
+	if err == nil || !strings.Contains(err.Error(), string(blockreason.EvidenceFailure)) {
+		t.Fatalf("expected evidence_failure error, got %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("close engine: %v", err)
+	}
+	res, verr := evidence.VerifyPath(evDir, evidence.VerifyOptions{
+		TrustedPublicKeys: []ed25519.PublicKey{pub},
+		RequireSignature:  true,
+	})
+	if verr != nil {
+		t.Fatalf("verify evidence: %v", verr)
+	}
+	if res.Status != evidence.StatusValid || !res.AuthenticityVerified || res.TotalEvents != 2 {
+		t.Fatalf("expected two VALID signed receipts, got status=%s auth=%t total=%d anomalies=%+v", res.Status, res.AuthenticityVerified, res.TotalEvents, res.Anomalies)
+	}
+	first := res.Events[0].Receipt
+	second := res.Events[1].Receipt
+	if first.Verdict != decision.VerdictAllow || first.Outcome != receipt.OutcomeAllowed {
+		t.Fatalf("first receipt should preserve the original allowed decision: %+v", first)
+	}
+	if second.Verdict != decision.VerdictBlock || second.Outcome != receipt.OutcomeBlocked || second.ReasonCode != blockreason.EvidenceFailure {
+		t.Fatalf("final receipt should record the blocked outcome: %+v", second)
+	}
+	if second.EvidenceMetadata == nil {
+		t.Fatalf("final receipt missing structured evidence metadata")
+	}
+	if second.EvidenceMetadata.Version != receipt.EvidenceMetadataVersion ||
+		second.EvidenceMetadata.Finalization != receipt.FinalizationRemoteDeliveryFailure ||
+		second.EvidenceMetadata.SupersedesReceiptID != first.ReceiptID ||
+		second.EvidenceMetadata.SupersedesReceiptHash != first.ReceiptHash ||
+		second.EvidenceMetadata.DeliveryPolicy != remote.PolicyFailClosed {
+		t.Fatalf("unexpected correction metadata: %+v", second.EvidenceMetadata)
+	}
+	if second.EventID == first.EventID {
+		t.Fatalf("correction receipt must be a distinct signed event")
+	}
+	if second.PrevReceiptHash != first.ReceiptHash {
+		t.Fatalf("correction receipt is not chained to superseded receipt")
 	}
 }
 

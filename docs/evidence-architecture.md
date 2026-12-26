@@ -16,7 +16,7 @@ Phase 5 turns Watchman's mediation and enforcement decisions into tamper-evident
 3. **Fail-Safe Persistence Semantics**:
    - Watchman never silently repairs corrupt segments or fabricates missing chain links.
    - `Engine.RecordDecision` honors `evidence.recording_policy` (`all`, `blocks_only`, `security_events`, `none`) and `evidence.fail_policy`:
-     - `fail_closed`: durable receipt persistence failure returns an `evidence_failure` error to MCP/proxy/exec callers so unrecorded actions do not silently proceed under an unattested bypass.
+     - `fail_closed`: durable receipt persistence failure returns an `evidence_failure` error to MCP/proxy/exec callers so unrecorded actions do not silently proceed under an unattested bypass. If remote delivery fails after an allowed operation, a second signed correction receipt records `BLOCK`/`blocked` with structured `evidence_metadata` that supersedes the allowed receipt.
      - `warn`: emits an `evidence_persist_error` audit record while keeping primary security blocks (`BLOCK`, `CONTAIN`, `KILL_SWITCH`, `REQUIRE_APPROVAL`) enforced.
    - Receipts are never auto-persisted into shared default user home directories when `evidence.storage_path` is empty; operators enable storage via YAML (`evidence.storage_path` / legacy `flight_recorder.dir`) or explicit CLI flags (`--evidence-dir`).
 4. **Action vs. Decision vs. Outcome Separation**:
@@ -28,7 +28,7 @@ Phase 5 turns Watchman's mediation and enforcement decisions into tamper-evident
 |---|---|
 | `internal/decision` | Shared `EvidenceInput` and `EvidenceRecorder` contract decoupling transport boundaries from receipt formatting and storage |
 | `internal/receipt` | Versioned `Receipt` schema, strict JSON decoding (`jsonscan`), URL/DLP secret scrubbing, `CanonicalCoreBytes()`, domain-separated `receipt_hash`, Ed25519 `Sign` / `VerifySignature` (`receipt-signing`) |
-| `internal/flightrecorder` | Bounded append-only JSONL segment storage, mutex + OS `flock` serialization, retention `manifest.json`, optional signed `checkpoints.jsonl`, `fsync_policy`, and strict startup validation |
+| `internal/flightrecorder` | Bounded append-only JSONL segment storage with lifetime-exclusive writer ownership (non-blocking OS lock + in-process registry), diagnostic writer lease with crash-safe replacement, retention `manifest.json`, optional signed `checkpoints.jsonl`, `fsync_policy`, and strict startup validation |
 | `internal/evidence` | Offline independent verifier (`VerifyPath`, `VerifyBytes`) and redacted `json`/`jsonl` exporters (`Export`, `BuildExportReport`) |
 | `internal/enforce` | `Engine.RecordDecision` lifecycle bridge connecting `approval`, `killswitch`, `containment`, `proxy`, `mcp`, and `exec` to `flightrecorder` |
 | `internal/cli/evidence` | `watchman evidence {record, verify, inspect, export, status}` offline and operator subcommands |
@@ -50,5 +50,5 @@ Phase 5 turns Watchman's mediation and enforcement decisions into tamper-evident
 ## 4. Known Limitations & Threat Assumptions
 
 - **Compromised Host Root / Signing Key**: If an attacker gains write access to the private `receipt-signing` key or live host storage with ability to replace both trusted public keys and logs, they can forge a valid signed log. Store private keys offline/HSM-backed where possible or ship sealed segments/checkpoints to independent write-once storage externally (Phase 6 SIEM/remote sinks).
-- **Platform Filesystem Guarantees**: POSIX `0600`/`0700` file/directory checks, `O_NOFOLLOW`, and OS `flock` protect local files on Unix hosts (`darwin`, `linux`, BSDs). On Windows, advisory file locking is process-local mutex only and POSIX permission bits are not enforced; configure NTFS ACLs explicitly. On `js/wasm`, filesystem flight-recorder persistence is unsupported cleanly.
+- **Platform Filesystem Guarantees**: POSIX `0600`/`0700` file/directory checks, `O_NOFOLLOW`, and a lifetime non-blocking OS `flock` protect local files on Unix hosts (`darwin`, `linux`, BSDs). On Windows, a lifetime non-blocking `LockFileEx` lock is implemented but not runtime-validated, and POSIX permission bits are not enforced; configure NTFS ACLs explicitly. Other non-Unix platforms without advisory locking rely on the in-process owner registry and cannot enforce cross-process exclusion. On `js/wasm`, filesystem flight-recorder persistence is unsupported cleanly.
 - **Process Boundary vs. Upstream Observability**: When `mcp` or `proxy` forwards an allowed request to an external server whose response never returns (network reset/timeout), Watchman has an `"allowed"` request receipt rather than a fabricated `"executed"` outcome receipt.

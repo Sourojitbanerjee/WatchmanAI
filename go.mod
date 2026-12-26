@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/gobwas/ws v1.5.0
+	github.com/gobwas/ws v1.6.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/net v0.64.0
 	golang.org/x/text v0.44.0

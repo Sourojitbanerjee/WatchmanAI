@@ -6,13 +6,13 @@ which source revision and workflow produced it. Neither proves the code is safe.
 ## SBOM format
 
 - Format: **CycloneDX 1.6 JSON**.
-- Tool: `cyclonedx-gomod v1.12.0` (pinned), run per release target.
+- Tool: `cyclonedx-gomod v1.12.0` (pinned), installed with `go install -trimpath` and run per release target.
 - One SBOM per platform artifact, because Go build constraints change the module
   set: `watchman_<VERSION>_<os>_<arch>.cdx.json`.
 - Contents: direct and transitive Go modules for that target, versions,
   package URLs, detected licenses (as evidence), the Watchman version, and two
   properties: `watchman:source_revision` and `watchman:build_version`.
-- No timestamp and no serial number, so SBOMs are deterministic.
+- No timestamp and no serial number. With the tool installed using `-trimpath`, the tool binary hash recorded in `metadata.tools` is independent of local paths and module caches, so SBOMs are deterministic across independent clean environments. No provenance metadata is removed.
 
 A container SBOM is generated from the exported OCI archive with
 `syft v1.57.0` (pinned) during the release workflow.
@@ -23,18 +23,21 @@ The release workflow and `scripts/verify-release.sh` check:
 
 - `bomFormat` is `CycloneDX` and `specVersion` is 1.5 or later;
 - `metadata.component.version` equals the release version;
-- `watchman:source_revision` equals the expected commit when supplied;
+- `watchman:source_revision` equals the expected commit and
+  `watchman:build_version` equals the release version;
 - at least one dependency component exists;
-- the document is valid JSON.
+- the document is valid JSON with no duplicate keys;
+- every SBOM has exactly one checksum entry and a matching manifest hash.
 
 This is a structural check. It is not a full CycloneDX schema validation and
 does not prove completeness. Review components whose license is missing or
 unexpected before publishing.
 
-Local release-candidate validation in this stage passed for all five platform
-SBOMs (structural checks, version and revision match), the release manifest,
-and the dependency inventory. This was non-strict verification; no GitHub
-attestation or cosign signature was available locally.
+Stage 23 validation passed `make verify-repro` for all five platform SBOMs,
+archives, manifest, dependency inventory, build-info, and checksums across two
+independent clean environments, and passed the strict-verifier negative test
+suite with fake `cosign`/`gh` shims. This was still local validation: no real
+GitHub attestation or cosign signature was available locally.
 
 ## Provenance
 
@@ -63,20 +66,26 @@ only artifacts built by the release workflow do.
 
 ```bash
 gh attestation verify watchman_1.2.3_linux_amd64.tar.gz \
-  --repo Sourojitbanerjee/WatchmanAI
+  --repo Sourojitbanerjee/WatchmanAI \
+  --signer-workflow Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.2.3 \
+  --source-digest <full-source-commit> \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
 ```
 
 `gh` prints the signing workflow, source repository, commit, and subject digest.
 Use `--format json` for machine checks. Verification fails if the file digest
-does not match the attestation.
+does not match the attestation or if the signer workflow, tag, commit, or
+predicate is wrong.
 
 ## Verify the signature
 
 ```bash
 cosign verify-blob \
   --bundle watchman_1.2.3_checksums.txt.bundle \
-  --certificate-identity-regexp \
-    '^https://github.com/Sourojitbanerjee/WatchmanAI/\.github/workflows/release\.yml@refs/tags/.*$' \
+  --certificate-identity \
+    'https://github.com/Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml@refs/tags/v1.2.3' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   watchman_1.2.3_checksums.txt
 ```

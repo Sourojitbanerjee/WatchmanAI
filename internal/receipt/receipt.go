@@ -32,8 +32,20 @@ import (
 )
 
 const (
-	// CurrentSchemaVersion identifies the supported receipt JSON schema version.
-	CurrentSchemaVersion = 1
+	// CurrentSchemaVersion identifies the current receipt JSON schema version.
+	CurrentSchemaVersion = 2
+	// LegacySchemaVersion identifies the original v1 receipt schema. Receipts
+	// with this version remain strictly decodable and verifiable with the v1
+	// domain-separated hash and signature preimages.
+	LegacySchemaVersion = 1
+
+	// EvidenceMetadataVersion is the version of the structured evidence metadata
+	// attached to schema v2 receipts.
+	EvidenceMetadataVersion = 1
+	// FinalizationRemoteDeliveryFailure marks a receipt that supersedes an
+	// initially allowed record because fail_closed remote delivery failed and
+	// the protected operation was blocked.
+	FinalizationRemoteDeliveryFailure = "remote_delivery_failure"
 
 	// SigningAlgEd25519 identifies Watchman's Ed25519 receipt signature scheme.
 	SigningAlgEd25519 = "Ed25519"
@@ -41,9 +53,11 @@ const (
 	// GenesisReceiptHash is the zero-hash predecessor bound to the first receipt in a sequence.
 	GenesisReceiptHash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
-	coreDomainPrefix = "watchman-receipt-core-v1\x00"
-	sigDomainPrefix  = "watchman-receipt-sig-v1\x00"
-	maxReceiptBytes  = 512 * 1024
+	coreDomainPrefixV1 = "watchman-receipt-core-v1\x00"
+	sigDomainPrefixV1  = "watchman-receipt-sig-v1\x00"
+	coreDomainPrefixV2 = "watchman-receipt-core-v2\x00"
+	sigDomainPrefixV2  = "watchman-receipt-sig-v2\x00"
+	maxReceiptBytes    = 512 * 1024
 )
 
 var (
@@ -94,6 +108,16 @@ const (
 	CategoryOperatorRecord  ActionCategory = "operator_recorded"
 )
 
+// EvidenceMetadata is versioned, structured evidence finalization metadata.
+// It is signed and hashed as part of a schema v2 receipt canonical core.
+type EvidenceMetadata struct {
+	Version               int    `json:"version"`
+	Finalization          string `json:"finalization,omitempty"`
+	SupersedesReceiptID   string `json:"supersedes_receipt_id,omitempty"`
+	SupersedesReceiptHash string `json:"supersedes_receipt_hash,omitempty"`
+	DeliveryPolicy        string `json:"delivery_policy,omitempty"`
+}
+
 // RedactedFinding holds a single sanitized detection item safe for durable receipts.
 type RedactedFinding struct {
 	ID               string `json:"id"`
@@ -128,6 +152,7 @@ type Receipt struct {
 	ReasonCode            blockreason.Reason `json:"reason_code,omitempty"`
 	Reason                string             `json:"reason,omitempty"`
 	RedactedFindings      []RedactedFinding  `json:"redacted_findings,omitempty"`
+	EvidenceMetadata      *EvidenceMetadata  `json:"evidence_metadata,omitempty"`
 	PrevReceiptHash       string             `json:"prev_receipt_hash"`
 	ReceiptHash           string             `json:"receipt_hash"`
 	SigningAlg            string             `json:"signing_alg,omitempty"`
@@ -156,6 +181,7 @@ type receiptCanonicalCore struct {
 	ReasonCode            blockreason.Reason `json:"reason_code,omitempty"`
 	Reason                string             `json:"reason,omitempty"`
 	RedactedFindings      []RedactedFinding  `json:"redacted_findings,omitempty"`
+	EvidenceMetadata      *EvidenceMetadata  `json:"evidence_metadata,omitempty"`
 	PrevReceiptHash       string             `json:"prev_receipt_hash"`
 	SigningAlg            string             `json:"signing_alg,omitempty"`
 	SigningKeyPurpose     string             `json:"signing_key_purpose,omitempty"`
@@ -180,6 +206,7 @@ type BuildInput struct {
 	ReasonCode         blockreason.Reason
 	Reason             string
 	Findings           []finding.Finding
+	EvidenceMetadata   *EvidenceMetadata
 	PrevReceiptHash    string
 	Scanner            *scanner.Scanner
 }
@@ -259,6 +286,7 @@ func Build(ctx context.Context, in BuildInput) (Receipt, error) {
 		ReasonCode:         in.ReasonCode,
 		Reason:             sanitizeText(ctx, in.Scanner, in.Reason),
 		RedactedFindings:   sanitizeFindings(ctx, in.Scanner, in.Findings),
+		EvidenceMetadata:   cloneEvidenceMetadata(in.EvidenceMetadata),
 		PrevReceiptHash:    prevHash,
 	}
 	if r.Transport == "" {
@@ -275,6 +303,12 @@ func Build(ctx context.Context, in BuildInput) (Receipt, error) {
 
 // FromDecision maps an enforcement/mediation Decision and ActionContext into a sanitized Receipt.
 func FromDecision(ctx context.Context, d decision.Decision, category ActionCategory, op, target string, outcome Outcome, prevHash string, sc *scanner.Scanner) (Receipt, error) {
+	return FromDecisionWithMetadata(ctx, d, category, op, target, outcome, prevHash, sc, nil)
+}
+
+// FromDecisionWithMetadata is FromDecision with optional structured evidence
+// metadata bound into the signed canonical receipt core.
+func FromDecisionWithMetadata(ctx context.Context, d decision.Decision, category ActionCategory, op, target string, outcome Outcome, prevHash string, sc *scanner.Scanner, metadata *EvidenceMetadata) (Receipt, error) {
 	ac, _ := decision.ActionContextFrom(ctx)
 	agentID := firstNonEmpty(d.Metadata[decision.MetaAgentID], ac.AgentID)
 	sessID := firstNonEmpty(d.SessionID, ac.SessionID)
@@ -307,6 +341,7 @@ func FromDecision(ctx context.Context, d decision.Decision, category ActionCateg
 		ReasonCode:         d.ReasonCode,
 		Reason:             d.Summary,
 		Findings:           d.Findings,
+		EvidenceMetadata:   metadata,
 		PrevReceiptHash:    prevHash,
 		Scanner:            sc,
 	})
@@ -338,6 +373,7 @@ func (r Receipt) CanonicalCoreBytes() ([]byte, error) {
 		ReasonCode:            r.ReasonCode,
 		Reason:                r.Reason,
 		RedactedFindings:      findings,
+		EvidenceMetadata:      r.EvidenceMetadata,
 		PrevReceiptHash:       r.PrevReceiptHash,
 		SigningAlg:            r.SigningAlg,
 		SigningKeyPurpose:     r.SigningKeyPurpose,
@@ -367,14 +403,29 @@ func (r Receipt) CanonicalBytes() ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+func receiptDomainPrefixes(schemaVersion int) (corePrefix, sigPrefix string, err error) {
+	switch schemaVersion {
+	case LegacySchemaVersion:
+		return coreDomainPrefixV1, sigDomainPrefixV1, nil
+	case CurrentSchemaVersion:
+		return coreDomainPrefixV2, sigDomainPrefixV2, nil
+	default:
+		return "", "", fmt.Errorf("%w: got %d, want %d or %d", ErrUnsupportedSchema, schemaVersion, LegacySchemaVersion, CurrentSchemaVersion)
+	}
+}
+
 // ComputeHash calculates the canonical "sha256:<hex>" receipt_hash for r.
 func (r Receipt) ComputeHash() (string, error) {
 	core, err := r.CanonicalCoreBytes()
 	if err != nil {
 		return "", err
 	}
+	corePrefix, _, err := receiptDomainPrefixes(r.SchemaVersion)
+	if err != nil {
+		return "", err
+	}
 	h := sha256.New()
-	_, _ = h.Write([]byte(coreDomainPrefix))
+	_, _ = h.Write([]byte(corePrefix))
 	_, _ = h.Write(core)
 	return signing.FingerprintAlgorithm + ":" + hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -393,8 +444,14 @@ func (r *Receipt) Rehash() error {
 // verdict/outcome enums, hash syntax, signature metadata consistency, and
 // absence of raw secret literals without checking an external key signature.
 func (r Receipt) ValidateStructure() error {
-	if r.SchemaVersion != CurrentSchemaVersion {
-		return fmt.Errorf("%w: got %d, want %d", ErrUnsupportedSchema, r.SchemaVersion, CurrentSchemaVersion)
+	if _, _, err := receiptDomainPrefixes(r.SchemaVersion); err != nil {
+		return err
+	}
+	if r.SchemaVersion == LegacySchemaVersion && r.EvidenceMetadata != nil {
+		return fmt.Errorf("%w: evidence_metadata requires schema_version %d", ErrMalformedReceipt, CurrentSchemaVersion)
+	}
+	if err := validateEvidenceMetadata(r.EvidenceMetadata); err != nil {
+		return err
 	}
 	if strings.TrimSpace(r.ReceiptID) == "" || strings.TrimSpace(r.EventID) == "" {
 		return fmt.Errorf("%w: receipt_id and event_id are required", ErrMalformedReceipt)
@@ -482,8 +539,10 @@ func DecodeStrict(raw []byte) (Receipt, error) {
 		SigningAlg    string `json:"signing_alg"`
 	}
 	if err := json.Unmarshal(trimmed, &probe); err == nil {
-		if probe.SchemaVersion != 0 && probe.SchemaVersion != CurrentSchemaVersion {
-			return Receipt{}, fmt.Errorf("%w: got %d, want %d", ErrUnsupportedSchema, probe.SchemaVersion, CurrentSchemaVersion)
+		if probe.SchemaVersion != 0 {
+			if _, _, verr := receiptDomainPrefixes(probe.SchemaVersion); verr != nil {
+				return Receipt{}, verr
+			}
 		}
 		if probe.SigningAlg != "" && probe.SigningAlg != SigningAlgEd25519 {
 			return Receipt{}, fmt.Errorf("%w: %q", ErrUnsupportedAlgorithm, probe.SigningAlg)
@@ -734,6 +793,43 @@ func scrubKnownSecrets(s string) string {
 	})
 }
 
+func cloneEvidenceMetadata(m *EvidenceMetadata) *EvidenceMetadata {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	return &cp
+}
+
+func validateEvidenceMetadata(m *EvidenceMetadata) error {
+	if m == nil {
+		return nil
+	}
+	if m.Version != EvidenceMetadataVersion {
+		return fmt.Errorf("%w: evidence_metadata version %d, want %d", ErrUnsupportedSchema, m.Version, EvidenceMetadataVersion)
+	}
+	switch m.Finalization {
+	case FinalizationRemoteDeliveryFailure:
+		if strings.TrimSpace(m.SupersedesReceiptID) == "" || len(m.SupersedesReceiptID) > 128 {
+			return fmt.Errorf("%w: evidence_metadata.supersedes_receipt_id is required", ErrMalformedReceipt)
+		}
+		if _, _, err := signing.ParseFingerprint(m.SupersedesReceiptHash); err != nil {
+			return fmt.Errorf("%w: evidence_metadata.supersedes_receipt_hash: %w", ErrMalformedReceipt, err)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported evidence_metadata.finalization %q", ErrMalformedReceipt, m.Finalization)
+	}
+	if m.DeliveryPolicy != "" && m.DeliveryPolicy != "fail_closed" && m.DeliveryPolicy != "best_effort" {
+		return fmt.Errorf("%w: unsupported evidence_metadata.delivery_policy %q", ErrMalformedReceipt, m.DeliveryPolicy)
+	}
+	for _, s := range []string{m.Finalization, m.SupersedesReceiptID, m.SupersedesReceiptHash, m.DeliveryPolicy} {
+		if strings.ContainsAny(s, "\r\n\t ") {
+			return fmt.Errorf("%w: non-canonical whitespace in evidence_metadata", ErrMalformedReceipt)
+		}
+	}
+	return nil
+}
+
 func (r Receipt) validateSecretSafety() error {
 	fields := []string{
 		r.AgentID,
@@ -744,6 +840,9 @@ func (r Receipt) validateSecretSafety() error {
 		r.RuleID,
 		r.Reason,
 		r.PolicyID,
+	}
+	if r.EvidenceMetadata != nil {
+		fields = append(fields, r.EvidenceMetadata.Finalization, r.EvidenceMetadata.SupersedesReceiptID, r.EvidenceMetadata.SupersedesReceiptHash, r.EvidenceMetadata.DeliveryPolicy)
 	}
 	fields = append(fields, fsStrings(r.RedactedFindings)...)
 	for _, val := range fields {

@@ -18,7 +18,7 @@ LDFLAGS := -ldflags "-s -w \
 	-X $(MODULE)/internal/cliutil.GitCommit=$(GIT_COMMIT) \
 	-X $(MODULE)/internal/cliutil.GoVersion=$(GO_VERSION)"
 
-.PHONY: all build install test test-race test-cover vet staticcheck fmt fmt-check tidy-check source-header-check check-toolchain check-deploy check-drift security-assurance fuzz-smoke release-artifacts verify-repro cross-build clean
+.PHONY: all build install test test-race test-cover vet staticcheck fmt fmt-check tidy-check source-header-check check-toolchain check-deploy check-drift security-assurance fuzz-smoke release-artifacts verify-release-test verify-repro cross-build clean
 
 all: build
 
@@ -69,7 +69,7 @@ check-deploy:
 check-drift:
 	@./scripts/check-security-drift.sh
 
-security-assurance: check-toolchain source-header-check check-deploy check-drift vet test-race
+security-assurance: check-toolchain source-header-check check-deploy check-drift verify-release-test vet test-race
 
 fuzz-smoke:
 	@set -e; \
@@ -113,6 +113,9 @@ fuzz-smoke:
 
 release-artifacts:
 	@./scripts/release-build.sh
+
+verify-release-test:
+	@./scripts/test-verify-release.sh
 
 verify-repro:
 	@./scripts/check-reproducibility.sh

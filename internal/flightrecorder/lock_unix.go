@@ -6,6 +6,7 @@
 package flightrecorder
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -20,8 +21,11 @@ func acquireFileLock(lockPath string) (*advisoryLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open recorder lock: %w", err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, fmt.Errorf("%w: %s is locked by another process", ErrWriterActive, lockPath)
+		}
 		return nil, fmt.Errorf("acquire recorder lock: %w", err)
 	}
 	return &advisoryLock{f: f}, nil

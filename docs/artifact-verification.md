@@ -58,11 +58,17 @@ Install `cosign` (v2.2 or newer) and the GitHub CLI (`gh`), then run:
 
 Strict mode fails closed when any of these is missing or invalid:
 
-- checksum file or a listed artifact;
-- build-info fields, release manifest fields, or dependency inventory hash;
-- cosign bundle, or a signature that does not match the expected identity and
-  issuer;
-- GitHub attestation for any archive or SBOM;
+- checksum file, a listed artifact, or any missing/duplicate/unexpected
+  checksum entry; unexpected files in the release directory are rejected;
+- `dirty_tree` is not exactly `false` in both build-info and manifest;
+- build-info fields, release manifest fields, source commit/tag binding, or
+  dependency inventory hash;
+- cosign bundle, or a signature that does not match the exact signer identity
+  `https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/<tag>`
+  and issuer `https://token.actions.githubusercontent.com`;
+- GitHub attestation for any archive or SBOM, bound to the expected repository,
+  `release.yml` signer workflow, `refs/tags/<tag>` source ref, full source
+  digest, SLSA provenance v1 predicate, and denial of self-hosted runners;
 - SBOM structure, version, or source revision.
 
 Without `--strict`, the script checks checksums, build-info, release manifest,
@@ -76,20 +82,25 @@ signature or provenance verification.
 ```bash
 cosign verify-blob \
   --bundle watchman_1.2.3_checksums.txt.bundle \
-  --certificate-identity-regexp \
-    '^https://github.com/Sourojitbanerjee/WatchmanAI/\.github/workflows/release\.yml@refs/tags/.*$' \
+  --certificate-identity \
+    'https://github.com/Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml@refs/tags/v1.2.3' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   watchman_1.2.3_checksums.txt
 ```
 
-Check the identity and issuer in the output. A valid signature from another
-workflow or repository is not acceptable.
+Use the exact tag-bound identity. A regex or `refs/heads/...` identity is not
+acceptable. Check the identity and issuer in the output.
 
 ## 5. Manual provenance check
 
 ```bash
 gh attestation verify watchman_1.2.3_linux_amd64.tar.gz \
-  --repo Sourojitbanerjee/WatchmanAI
+  --repo Sourojitbanerjee/WatchmanAI \
+  --signer-workflow Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.2.3 \
+  --source-digest <full-source-commit> \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
 ```
 
 Confirm the reported source commit and workflow match the release notes and
@@ -131,11 +142,16 @@ sha256sum -c watchman_1.2.3_container-digests.txt
 # Container metadata contains the image/config digests reported by Buildx:
 cat watchman_1.2.3_container-metadata.json
 gh attestation verify watchman_1.2.3_container_multiarch.oci.tar \
-  --repo Sourojitbanerjee/WatchmanAI
+  --repo Sourojitbanerjee/WatchmanAI \
+  --signer-workflow Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.2.3 \
+  --source-digest <full-source-commit> \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
 cosign verify-blob \
   --bundle watchman_1.2.3_container-digests.txt.bundle \
-  --certificate-identity-regexp \
-    '^https://github.com/Sourojitbanerjee/WatchmanAI/\.github/workflows/release\.yml@refs/tags/.*$' \
+  --certificate-identity \
+    'https://github.com/Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml@refs/tags/v1.2.3' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   watchman_1.2.3_container-digests.txt
 ```
@@ -148,8 +164,8 @@ digest signature:
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp \
-    '^https://github.com/Sourojitbanerjee/WatchmanAI/\.github/workflows/release\.yml@refs/tags/.*$' \
+  --certificate-identity \
+    'https://github.com/Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml@refs/tags/v1.2.3' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   ghcr.io/sourojitbanerjee/watchman@sha256:<digest>
 ```
@@ -161,7 +177,9 @@ cosign verify \
 | Failure | Meaning | Action |
 |---------|---------|--------|
 | Checksum mismatch | File was modified or corrupted | Delete it; do not use |
-| Missing checksum entry | Artifact not part of this release | Do not use |
+| Missing, duplicate, or unexpected checksum entry | Release bundle is incomplete or has extra files | Do not use; re-download the full release |
+| `dirty_tree` is not false | Release was built from an uncommitted tree | Do not use for a real release |
+| Unexpected release artifact | File is not part of the expected release set | Do not use |
 | cosign identity mismatch | Signed by a different workflow | Do not use; report it |
 | Attestation not found | No provenance for this file | Treat as untrusted |
 | SBOM revision mismatch | Wrong release bundle | Check the download |

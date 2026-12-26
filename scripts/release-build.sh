@@ -113,7 +113,10 @@ trap 'rm -rf "$work"' EXIT
 
 sbom_tool=""
 if [[ "$SBOM" == "1" ]]; then
-	GOBIN="$work/bin" go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+	# -trimpath removes machine-specific build paths from the tool and from the
+	# tool binary hash embedded in metadata.tools of every generated SBOM.
+	# Without it, independent clean environments produce different SBOM hashes.
+	GOBIN="$work/bin" go install -trimpath github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
 	sbom_tool="$work/bin/cyclonedx-gomod"
 fi
 

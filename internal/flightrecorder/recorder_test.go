@@ -4,6 +4,8 @@
 package flightrecorder_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -168,15 +170,15 @@ func TestFlightRecorderSymlinksPermissionsConcurrencyFailuresAndRetention(t *tes
 		}
 	}
 
-	// Concurrent writers + two separate Recorder instances sharing the same directory under -race.
+	// Concurrent writers through one Recorder handle, and lifetime-exclusive
+	// ownership rejecting a second Recorder instance in the same process.
 	concDir := filepath.Join(t.TempDir(), "conc")
 	r1, err := flightrecorder.Open(flightrecorder.Config{Dir: concDir, MaxEntriesPerFile: 25, FsyncPolicy: flightrecorder.FsyncNone})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r2, err := flightrecorder.Open(flightrecorder.Config{Dir: concDir, MaxEntriesPerFile: 25, FsyncPolicy: flightrecorder.FsyncNone})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := flightrecorder.Open(flightrecorder.Config{Dir: concDir, MaxEntriesPerFile: 25, FsyncPolicy: flightrecorder.FsyncNone}); !errors.Is(err, flightrecorder.ErrWriterActive) {
+		t.Fatalf("expected ErrWriterActive for second live Recorder, got %v", err)
 	}
 
 	var wg sync.WaitGroup
@@ -185,12 +187,8 @@ func TestFlightRecorderSymlinksPermissionsConcurrencyFailuresAndRetention(t *tes
 		wg.Add(1)
 		go func(worker int) {
 			defer wg.Done()
-			rec := r1
-			if worker%2 == 1 {
-				rec = r2
-			}
 			for j := range 20 {
-				if _, err := rec.RecordInput(t.Context(), testInput(worker*100+j)); err != nil {
+				if _, err := r1.RecordInput(t.Context(), testInput(worker*100+j)); err != nil {
 					errCh <- err
 					return
 				}
@@ -202,8 +200,9 @@ func TestFlightRecorderSymlinksPermissionsConcurrencyFailuresAndRetention(t *tes
 	for err := range errCh {
 		t.Fatalf("concurrent RecordInput error: %v", err)
 	}
-	_ = r1.Close()
-	_ = r2.Close()
+	if err := r1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	checkRec, err := flightrecorder.Open(flightrecorder.Config{Dir: concDir})
 	if err != nil {
@@ -289,6 +288,105 @@ func TestFlightRecorderSymlinksPermissionsConcurrencyFailuresAndRetention(t *tes
 	_ = rReopen.Close()
 }
 
+func TestFlightRecorderWriterLeaseDiagnosticsStaleLeaseAndUnsafePath(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "lease")
+	r1, err := flightrecorder.Open(flightrecorder.Config{Dir: dir, FsyncPolicy: flightrecorder.FsyncEveryEntry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leasePath := filepath.Join(dir, "recorder.lease")
+	rawLease, err := os.ReadFile(leasePath)
+	if err != nil {
+		t.Fatalf("read writer lease: %v", err)
+	}
+	var lease1 struct {
+		SchemaVersion  int    `json:"schema_version"`
+		OwnerID        string `json:"owner_id"`
+		PID            int    `json:"pid"`
+		StartedAtUTC   string `json:"started_at_utc"`
+		LockAuthority  string `json:"lock_authority"`
+		LeaseAuthority string `json:"lease_authority"`
+	}
+	if err := json.Unmarshal(rawLease, &lease1); err != nil {
+		t.Fatalf("decode writer lease: %v", err)
+	}
+	if lease1.SchemaVersion != 1 || !strings.HasPrefix(lease1.OwnerID, "writer_") || lease1.PID != os.Getpid() || lease1.StartedAtUTC == "" {
+		t.Fatalf("unexpected writer lease: %+v", lease1)
+	}
+	if lease1.LockAuthority != "os_file_lock" || lease1.LeaseAuthority != "diagnostic_only" {
+		t.Fatalf("lease must document that the OS lock is authoritative: %+v", lease1)
+	}
+	if runtime.GOOS != "windows" {
+		info, _ := os.Stat(leasePath)
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("lease permissions = %04o, want 0600", info.Mode().Perm())
+		}
+	}
+
+	// A rejected second writer must not overwrite the active writer's lease.
+	if _, err := flightrecorder.Open(flightrecorder.Config{Dir: dir}); !errors.Is(err, flightrecorder.ErrWriterActive) {
+		t.Fatalf("expected ErrWriterActive, got %v", err)
+	}
+	stillLease, _ := os.ReadFile(leasePath)
+	if !bytes.Equal(stillLease, rawLease) {
+		t.Fatalf("rejected second writer changed the active lease")
+	}
+	if err := r1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(leasePath); !os.IsNotExist(err) {
+		t.Fatalf("clean Close must remove the diagnostic lease, stat err=%v", err)
+	}
+
+	// A stale/corrupt lease left by a crashed writer must never block a new owner.
+	stale := []byte("{not-json stale lease from pid 999999 with future timestamp}")
+	if err := os.WriteFile(leasePath, stale, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r2, err := flightrecorder.Open(flightrecorder.Config{Dir: dir})
+	if err != nil {
+		t.Fatalf("stale lease blocked new writer: %v", err)
+	}
+	rawLease2, err := os.ReadFile(leasePath)
+	if err != nil || bytes.Equal(rawLease2, stale) {
+		t.Fatalf("new writer did not overwrite stale lease: err=%v data=%q", err, string(rawLease2))
+	}
+	if err := json.Unmarshal(rawLease2, &lease1); err != nil || lease1.PID != os.Getpid() {
+		t.Fatalf("replacement lease invalid: err=%v lease=%+v", err, lease1)
+	}
+	if err := r2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// An unsafe lease symlink fails closed and releases the lock/registry.
+	if runtime.GOOS != "windows" {
+		target := filepath.Join(t.TempDir(), "outside-lease-target")
+		if err := os.WriteFile(target, []byte("outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, leasePath); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := flightrecorder.Open(flightrecorder.Config{Dir: dir}); !errors.Is(err, flightrecorder.ErrUnsafeStoragePath) {
+			t.Fatalf("expected ErrUnsafeStoragePath for symlinked lease, got %v", err)
+		}
+		data, err := os.ReadFile(target)
+		if err != nil || string(data) != "outside" {
+			t.Fatalf("lease symlink target modified: err=%v data=%q", err, string(data))
+		}
+		if err := os.Remove(leasePath); err != nil {
+			t.Fatal(err)
+		}
+		r3, err := flightrecorder.Open(flightrecorder.Config{Dir: dir})
+		if err != nil {
+			t.Fatalf("lock/registry not released after failed Open: %v", err)
+		}
+		_ = r3.Close()
+	}
+}
+
 func TestFlightRecorderDualHandleAndCorruptManifest(t *testing.T) {
 	t.Parallel()
 
@@ -297,30 +395,28 @@ func TestFlightRecorderDualHandleAndCorruptManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r1.Close()
 
-	r2, err := flightrecorder.Open(flightrecorder.Config{Dir: dir, FsyncPolicy: flightrecorder.FsyncEveryEntry})
-	if err != nil {
-		t.Fatal(err)
+	// A second live writer must be rejected while r1 owns the directory.
+	if r2, err := flightrecorder.Open(flightrecorder.Config{Dir: dir, FsyncPolicy: flightrecorder.FsyncEveryEntry}); !errors.Is(err, flightrecorder.ErrWriterActive) {
+		t.Fatalf("expected ErrWriterActive for second live handle (r2=%v), got %v", r2, err)
 	}
-	defer r2.Close()
 
-	for i := 1; i <= 5; i++ {
+	for i := 1; i <= 10; i++ {
 		if _, err := r1.RecordInput(t.Context(), testInput(i)); err != nil {
 			t.Fatalf("r1 record %d: %v", i, err)
 		}
-		if _, err := r2.RecordInput(t.Context(), testInput(100+i)); err != nil {
-			t.Fatalf("r2 record %d: %v", i, err)
-		}
+	}
+	if err := r1.Close(); err != nil {
+		t.Fatal(err)
 	}
 	r3, err := flightrecorder.Open(flightrecorder.Config{Dir: dir})
 	if err != nil {
-		t.Fatalf("fresh open after interleaved dual handles failed: %v", err)
+		t.Fatalf("fresh open after closing exclusive handle failed: %v", err)
 	}
 	st3, _ := r3.Status()
 	_ = r3.Close()
 	if st3.HeadSequence != 10 {
-		t.Fatalf("expected 10 interleaved entries across dual handles, got %d", st3.HeadSequence)
+		t.Fatalf("expected 10 sequential entries after exclusive reopen, got %d", st3.HeadSequence)
 	}
 
 	// Corrupt manifest anchor hash must fail closed with ErrCorruptEvidence.

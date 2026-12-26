@@ -1,8 +1,10 @@
 # Reproducible builds
 
-Watchman release **binaries** are reproducible: two clean builds of the same
-tree, flags, toolchain, version, and commit produce byte-identical files.
-Container images are not claimed to be reproducible; see the end of this page.
+Watchman complete release artifact sets are reproducible: two clean builds of the
+same source, flags, toolchain, version, commit, and build epoch produce
+byte-identical archives, binaries, SBOMs, release manifest, dependency
+inventory, build-info, and checksums. Container images are not claimed to be
+reproducible; see the end of this page.
 
 ## Build inputs
 
@@ -11,6 +13,7 @@ Container images are not claimed to be reproducible; see the end of this page.
 | Go toolchain | `go.mod` `toolchain`, `Makefile` `GO_TOOLCHAIN`, `Dockerfile` `GO_IMAGE` (`1.26.12`), enforced by `scripts/release-build.sh`, `scripts/check-reproducibility.sh`, and `make check-toolchain` | Different toolchains emit different code |
 | Module content | `go.mod`, `go.sum` | `go.sum` pins module hashes |
 | Compiler flags | `-trimpath -buildvcs=false -ldflags "-s -w -X …"` | Removes machine paths and VCS-derived metadata |
+| SBOM tool | `cyclonedx-gomod@v1.12.0` installed with `go install -trimpath` | Removes local paths from the tool binary hash embedded in SBOM `metadata.tools` |
 | Version | `VERSION` | Injected by ldflags |
 | Commit | `RELEASE_COMMIT` | Injected by ldflags; replaces VCS stamping |
 | Build date | `SOURCE_DATE_EPOCH`, else the commit timestamp | Fixed build metadata |
@@ -28,48 +31,37 @@ information; build the binary without those flags when debugging:
 go build -trimpath -buildvcs=false -o watchman-debug ./cmd/watchman
 ```
 
-## Verify locally
+## Verify complete release reproducibility
 
 ```bash
 make verify-repro
 ```
 
-This builds all five release targets twice, in two temporary source trees with
-separate `GOCACHE` directories, and compares SHA-256 hashes for each target. It
-fails on any difference.
+`scripts/check-reproducibility.sh` copies the current source into two independent
+clean trees, gives each tree identical deterministic clean git metadata for
+`cyclonedx-gomod`, and runs `scripts/release-build.sh` in each environment with
+separate `GOCACHE`, `GOMODCACHE`, `GOPATH`, and `HOME` directories. It compares
+the complete output file set and SHA-256 hashes of all 14 release outputs:
 
-For the full artifact set (archives, SBOMs, checksums):
+- five platform archives (`.tar.gz` / `.zip`);
+- five per-target CycloneDX SBOMs;
+- release manifest, dependency inventory, build-info, and checksums.
 
-```bash
-rm -rf /tmp/rel-a /tmp/rel-b
-VERSION=0.0.0-test ALLOW_DIRTY=1 DIST_DIR=/tmp/rel-a ./scripts/release-build.sh
-VERSION=0.0.0-test ALLOW_DIRTY=1 DIST_DIR=/tmp/rel-b ./scripts/release-build.sh
-diff /tmp/rel-a/watchman_0.0.0-test_checksums.txt \
-     /tmp/rel-b/watchman_0.0.0-test_checksums.txt
-```
+Any missing, extra, or differing artifact fails the check. CI runs this test in
+the `Validate` job and the release workflow runs it in `source`.
 
-## Results recorded in this stage
+## SBOM tool self-hash provenance
 
-Environment: macOS arm64, Go 1.26.12 (downloaded via `GOTOOLCHAIN`), same tree.
-
-`make verify-repro` passed for all five targets (two independent builds per
-target, identical SHA-256 hashes):
-
-- darwin/arm64: `8d06f13e8097a0ba47d68fba2339a0bd108be998847af663a6909e053ea57913`
-- darwin/amd64: `21420efddb0335279115ec47727292737c4b0395775ecfc5077360181e698022`
-- linux/amd64: `9f680eeb6254bdbd08e387d8a602293b7c57705bbbba1589206b8c8a624205b1`
-- linux/arm64: `b38566919a5d3d0c349e21c5535dcedc54bd0cfd614712b3f97b91f93dbf349b`
-- windows/amd64: `4c3a98d0651283fe6b4d61859e142d86576064b75b0bae9e66d28101c3ca60e3`
-
-These hashes change when the source tree changes; equality between the two
-builds is the property being tested. Two full release test builds with the same
-`VERSION`, `RELEASE_COMMIT`, and commit timestamp also produced identical
-`checksums.txt` contents, so every archive, binary, SBOM, release manifest, and
-dependency inventory matched.
-
-Archives are deterministic: GNU tar is not used; a Python packer fixes entry
-order, owner/group, mode, and mtime; gzip uses `mtime` from
-`SOURCE_DATE_EPOCH` with no filename. ZIP entries use a fixed 1980 timestamp.
+Earlier builds installed `cyclonedx-gomod` without `-trimpath`. The tool binary
+hash recorded in each SBOM's `metadata.tools` then depended on local build paths
+and module-cache locations, so SBOM bytes differed across independent clean
+environments. Installing the pinned tool with `go install -trimpath` makes the
+tool binary and therefore its recorded hash identical across clean module caches.
+The useful `metadata.tools` hash remains present; no provenance field was
+removed or normalized away. Tool binary reproducibility was checked with two
+separate `GOMODCACHE`/`GOCACHE`/`GOPATH` installs (identical SHA-256:
+`82346c929771e01ea19dcfaf97a146c6932611b6ae81059a28dd728f67ee3a2e`), and the
+full artifact set now matches byte-for-byte in `make verify-repro`.
 
 ## Cross-platform note
 
@@ -79,6 +71,10 @@ different OSes is meaningless; compare builds of the same target on different
 machines. A third-party verifier should rebuild with the recorded `VERSION`,
 `RELEASE_COMMIT`, `SOURCE_DATE_EPOCH`, and pinned Go toolchain from
 `watchman_<VERSION>_build-info.txt`.
+
+Archives are deterministic: GNU tar is not used; a Python packer fixes entry
+order, owner/group, mode, and mtime; gzip uses `mtime` from
+`SOURCE_DATE_EPOCH` with no filename. ZIP entries use a fixed 1980 timestamp.
 
 ## Container images
 

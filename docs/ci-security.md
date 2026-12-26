@@ -57,7 +57,13 @@ Tool binaries are pinned by module version instead of an action:
 installed once in the CI `validate` job with the official Go command
 (`go install honnef.co/go/tools/cmd/staticcheck@v0.8.2`) and runs with
 `make staticcheck`. The release workflow installs it once in its source
-validation job.
+validation job. `scripts/release-build.sh` installs `cyclonedx-gomod` with
+`go install -trimpath` so the tool hash in SBOM provenance is reproducible.
+
+CI `Validate` runs the complete release artifact reproducibility check
+(`make verify-repro`) and the strict release-verifier negative tests
+(`make verify-release-test`). `make security-assurance` also includes the
+release-verifier negative tests, `go vet`, and the race suite.
 
 The release workflow grants `id-token: write` and `attestations: write` only to
 the build jobs, and `contents: write` only to the manual draft-release job. A
@@ -105,7 +111,9 @@ patch is pinned by the `toolchain` directive and build scripts.
 - **govulncheck** (`v1.9.0`): reachable-vulnerability scan of the module graph
   and standard library. A failure blocks CI. Findings are real call paths, but
   reachability analysis can still miss risky code that is only called through
-  reflection or generated code.
+  reflection or generated code. `github.com/gobwas/ws` is pinned to `v1.6.0`
+  (or later) to address GO-2026-7150 in `wsflate`; Watchman imports `ws` and
+  `wsutil`.
 - **gitleaks** (`v2.3.9`, default rules plus `.gitleaks.toml`): exact
   allowlists for synthetic DLP/redaction/content-entropy test fixtures and the
   public RFC 6455 WebSocket sample nonce. No path allowlists. A finding must be

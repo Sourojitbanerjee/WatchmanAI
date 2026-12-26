@@ -6,7 +6,8 @@
 
 ```text
 <storage_path>/
-  recorder.lock            # 0600 advisory flock anchor (Unix)
+  recorder.lock            # 0600 lifetime-exclusive non-blocking OS lock anchor
+  recorder.lease           # 0600 diagnostic writer metadata (never authoritative)
   manifest.json            # 0600 retention pruning state anchor
   checkpoints.jsonl        # 0600 periodic chain state checkpoints (optional Ed25519 signed)
   segments/                # 0700 directory
@@ -16,7 +17,9 @@
 
 ## 2. Concurrency & Filesystem Safety
 
-- **Serialization**: Writes acquire both an in-process per-canonical-path `sync.Mutex` (`pathMutexFor`) and a Unix advisory `flock(LOCK_EX)` (`lock_unix.go`) so concurrent proxy goroutines or cooperating processes cannot interleave partial lines or allocate duplicate sequence numbers.
+- **Lifetime-exclusive writer ownership**: `Open` registers the canonical directory in an in-process owner registry and acquires a non-blocking exclusive OS file lock on `recorder.lock` (`flock(LOCK_EX|LOCK_NB)` on Unix, `LockFileEx` with `LOCKFILE_FAIL_IMMEDIATELY` on Windows). The lock is held until `Close` or process exit. A second live writer, in the same process or another cooperating process, fails with `ErrWriterActive`; it never writes to the active writer's lease. Failed `Open` paths release both the registry entry and the OS lock.
+- **Crash recovery and stale lease protection**: The OS kernel releases the lock when a writer crashes. `recorder.lease` is written only after the lock is held and contains diagnostic fields (`schema_version`, `owner_id`, `pid`, `hostname`, `started_at_utc`, `lock_authority`, `lease_authority`). Ownership decisions never read lease contents or timestamps. A stale or corrupt lease left by a crashed writer is ignored and atomically replaced after the next writer acquires the OS lock; clean `Close` removes the lease while still holding the lock. The lease is not a distributed lock and does not coordinate network filesystems.
+- **Concurrency within one writer**: `Recorder.mu` serializes concurrent goroutines sharing one `Recorder` handle; per-write file locking is no longer needed because ownership is exclusive for the recorder lifetime.
 - **Symlink & Mode Validation**: On `Open` and rotation, `flightrecorder` inspects directory/file `Lstat` metadata (`NoSymlink`, regular file check on Unix, `0700` dir / `0600` file ceilings) and returns `ErrUnsafeStoragePath` on unsafe targets or symlink substitution attempts.
 - **No Silent Repair on Recovery**: On restart after a crash or incomplete write, `Open` validates existing segments line by line:
   - Missing trailing newline (`\n`) -> returns `ErrCorruptEvidence` (`truncated trailing entry`) rather than quietly truncating or hiding damage.
@@ -45,7 +48,7 @@ Note: Under `evidence.fail_policy: fail_closed`, an `AppendReceipt` or `Sync()` 
 
 ## 5. Failure Handling & Runtime Recovery Runbook
 
-If `Open` fails with `ErrCorruptEvidence` or runtime actions block with `evidence_failure`:
+If `Open` fails with `ErrWriterActive`, stop the second process and ensure only one writer uses the evidence directory. If `Open` fails with `ErrCorruptEvidence` or runtime actions block with `evidence_failure`:
 1. Run `watchman evidence verify <storage_path> --pub <key.pub> --json` offline to locate the exact corrupted segment, sequence number, or line.
 2. Preserve a forensic copy of `<storage_path>` for incident investigation.
 3. Export verified pre-corruption records via `watchman evidence export <storage_path> --format json --output ./forensics/ --pub <key.pub>`.

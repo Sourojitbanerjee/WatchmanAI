@@ -33,18 +33,21 @@ func configureProcessAttrs(cmd *exec.Cmd, _ config.Sandbox, killTree bool) strin
 	return "pgroup"
 }
 
-func preparePlatformCommand(command string, args []string, _ string, sb config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
+func preparePlatformCommand(_ *exec.Cmd, _ string, sb config.Sandbox, _ Capabilities) ([]string, any, func(), error) {
 	if sb.NetworkMode == config.SandboxNetworkDeny {
-		return "", nil, nil, nil, fmt.Errorf("%w: network_mode=deny unavailable on %s", ErrUnsupported, runtime.GOOS)
+		return nil, nil, nil, fmt.Errorf("%w: network_mode=deny unavailable on %s", ErrUnsupported, runtime.GOOS)
 	}
 	if sb.Strict && !sb.BestEffort {
-		return "", nil, nil, nil, fmt.Errorf("%w: strict OS containment unavailable on %s", ErrUnsupported, runtime.GOOS)
+		return nil, nil, nil, fmt.Errorf("%w: strict OS containment unavailable on %s", ErrUnsupported, runtime.GOOS)
 	}
-	return command, args, nil, nil, nil
+	return nil, nil, nil, nil
 }
 
-func applyPostStartPlatformLimits(_ *exec.Cmd, _ config.Sandbox, _ Capabilities) ([]string, any, error) {
+func applyPostStartPlatformLimits(_ *exec.Cmd, _ config.Sandbox, _ Capabilities, _ any) ([]string, any, error) {
 	return nil, nil, nil
 }
 
 func cleanupPlatformHandle(_ any) {}
+
+// MaybeRunHelper reports that no platform pre-exec helper is used on this Unix variant.
+func MaybeRunHelper() (bool, int) { return false, 0 }

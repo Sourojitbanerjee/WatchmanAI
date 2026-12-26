@@ -28,7 +28,7 @@ responsibility of the receiving system and its operator.
 |---|---|
 | Local evidence | Never modified, reordered, or truncated by forwarding. The local append happens first; forwarding reads the durable entry that was just written. |
 | Record identity | `sequence`, `entry_hash`, `receipt_hash`, `prev_entry_hash`, `receipt_id`, `event_id`, timestamp, and signature metadata are forwarded verbatim inside the envelope. |
-| Receipt format | No second receipt schema. The `entry` field is the exact canonical JSON line stored locally. |
+| Receipt format | No second envelope receipt schema. The `entry` field is the exact canonical JSON line stored locally, including the embedded receipt schema (`schema_version: 2`, with legacy `1` still verifiable). |
 | Acknowledgement | A `2xx` response alone is not proof of storage. When `require_ack` is set, the receiver must echo the idempotency key, record digest, and sequence; the delivery is marked `verified` only then. Even then it proves the receiver parsed the record, not that it persisted it. Otherwise the delivery is stored as `delivered (unverified)`. |
 | Idempotency | `sha256("watchman-evidence-idempotency-v1\x00" || sink || kind || sequence || receipt_hash)`. Retries and restarts reuse the same key, so receivers can deduplicate. |
 | Transport | TLS 1.2 minimum, standard certificate verification. There is no skip-verify option. Plain HTTP is refused unless `allow_insecure_http` is explicitly set (a warning is emitted). TLS protects the hop to the receiver; it says nothing about what the receiver does with the record afterwards. |
@@ -59,6 +59,15 @@ Configured with `evidence.remote.delivery_policy`.
   decision returns.
 - If the configured persistence guarantee cannot be met, `RecordDecision`
   returns `evidence_failure`, and the protected operation does not proceed.
+- If the local decision was initially allowed and remote delivery later fails,
+  Watchman appends a second signed correction receipt for the same operation
+  with `verdict: BLOCK`, `outcome: blocked`, `reason_code: evidence_failure`,
+  and structured `evidence_metadata` (`finalization: remote_delivery_failure`,
+  superseded receipt ID/hash, `delivery_policy: fail_closed`). The append-only
+  chain keeps the original allowed receipt for audit history, while the final
+  signed record states the blocked outcome. The correction is local-only
+  because the remote destination is unavailable; remote replay may show only
+  the superseded receipt until later local evidence is reconciled.
 - **Emergency precedence is preserved.** `KILL_SWITCH` and `CONTAIN` decisions
   always proceed. A disk or network failure must never prevent an emergency
   stop. The failure is still logged and counted.

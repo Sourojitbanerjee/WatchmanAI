@@ -32,7 +32,7 @@ WebSocket text messages are inspected after frame reassembly. In addition, each 
 ## Partial forwarding and limits
 
 - **Detection horizon:** a payload split across more than `window_bytes` of preceding stream content cannot be reassembled. Default `window_bytes` is 512 bytes. Increase it only with the memory cost in mind (bounded by `[32, 65536]`).
-- **Partial forwarding:** once the first clean event or message is forwarded, Watchman cannot retract it. A later block is therefore a partial-forward block. The signed receipt schema has no metadata map and no partial-block outcome; Watchman keeps the valid `blocked` outcome and persists the marker in the signed `reason` field as `[watchman_stream: partial_forwarded=true]`.
+- **Partial forwarding:** once the first clean event or message is forwarded, Watchman cannot retract it. A later block is therefore a partial-forward block. The signed receipt schema has structured `evidence_metadata` for evidence finalization but no dedicated partial-block outcome; Watchman keeps the valid `blocked` outcome and persists the streaming marker in the signed `reason` field as `[watchman_stream: partial_forwarded=true]`.
 - **WebSocket termination:** a close handshake or policy block records its own receipt. An abrupt disconnect, client cancellation, or idle/max-connection timeout records one `execution_failed` receipt with `stream_cancelled=true`, `partial_forwarded`, and `stream_timeout=true` for timeouts.
 - **Rolling window semantics:** memory per stream is O(`window_bytes`) plus one event/message. It is never the full stream.
 - **Event/total caps:** defaults are 1 MiB per event, 10 MiB total, 100000 events and 60 second idle timeout. Requests over a cap fail closed.

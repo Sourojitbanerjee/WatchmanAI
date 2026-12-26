@@ -5,8 +5,13 @@ package receipt_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -236,7 +241,7 @@ func TestReceiptStrictDecodeRejectsSmugglingAndUnsupported(t *testing.T) {
 	}
 
 	// Unsupported schema version.
-	v99 := strings.Replace(string(raw), `"schema_version":1`, `"schema_version":99`, 1)
+	v99 := strings.Replace(string(raw), fmt.Sprintf(`"schema_version":%d`, receipt.CurrentSchemaVersion), `"schema_version":99`, 1)
 	if _, err := receipt.DecodeStrict([]byte(v99)); !errors.Is(err, receipt.ErrUnsupportedSchema) {
 		t.Fatalf("expected ErrUnsupportedSchema, got %v", err)
 	}
@@ -254,6 +259,176 @@ func TestReceiptStrictDecodeRejectsSmugglingAndUnsupported(t *testing.T) {
 	badPurposeBytes, _ := json.Marshal(m)
 	if _, err := receipt.DecodeStrict(badPurposeBytes); !errors.Is(err, receipt.ErrWrongKeyPurpose) {
 		t.Fatalf("expected ErrWrongKeyPurpose, got %v", err)
+	}
+}
+
+func TestReceiptSchemaV1CompatibilityUsesLegacyDomainPrefixes(t *testing.T) {
+	t.Parallel()
+
+	pub, priv, err := signing.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := receipt.Build(t.Context(), receipt.BuildInput{
+		Timestamp:          time.Date(2026, 12, 15, 1, 2, 3, 0, time.UTC),
+		AgentID:            "legacy-agent",
+		Transport:          "fetch",
+		ActionCategory:     receipt.CategoryNetworkEgress,
+		RequestedOperation: "GET",
+		Target:             "https://example.com/legacy",
+		Verdict:            decision.VerdictAllow,
+		Outcome:            receipt.OutcomeAllowed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Convert the built receipt to the original v1 schema shape: no v2 metadata.
+	r.SchemaVersion = receipt.LegacySchemaVersion
+	if err := r.Rehash(); err != nil {
+		t.Fatal(err)
+	}
+	if err := receipt.Sign(&r, priv); err != nil {
+		t.Fatal(err)
+	}
+	core, err := r.CanonicalCoreBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(core, []byte("evidence_metadata")) {
+		t.Fatalf("legacy v1 canonical core must not contain v2 metadata")
+	}
+	sum := sha256.Sum256(append([]byte("watchman-receipt-core-v1\x00"), core...))
+	wantHash := "sha256:" + hex.EncodeToString(sum[:])
+	if r.ReceiptHash != wantHash {
+		t.Fatalf("legacy v1 hash = %s, want %s", r.ReceiptHash, wantHash)
+	}
+	sig, err := base64.StdEncoding.Strict().DecodeString(r.Signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preimage := append([]byte("watchman-receipt-sig-v1\x00"), core...)
+	if !ed25519.Verify(pub, preimage, sig) {
+		t.Fatalf("legacy v1 signature does not verify over v1 domain prefix")
+	}
+	raw, err := r.CanonicalBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := receipt.DecodeStrict(raw)
+	if err != nil {
+		t.Fatalf("decode legacy v1 receipt: %v", err)
+	}
+	if decoded.SchemaVersion != receipt.LegacySchemaVersion || decoded.EvidenceMetadata != nil {
+		t.Fatalf("unexpected decoded legacy receipt: %+v", decoded)
+	}
+	if err := receipt.VerifySignature(decoded, pub); err != nil {
+		t.Fatalf("verify legacy v1 receipt: %v", err)
+	}
+	// v2 receipts use distinct domain prefixes, so the v1 hash is not valid for v2.
+	v2 := decoded
+	v2.SchemaVersion = receipt.CurrentSchemaVersion
+	if h, err := v2.ComputeHash(); err != nil || h == decoded.ReceiptHash {
+		t.Fatalf("v2 hash must use v2 domain prefix and differ from v1: h=%s err=%v", h, err)
+	}
+}
+
+func TestReceiptV2StructuredEvidenceMetadataIsSignedAndValidated(t *testing.T) {
+	t.Parallel()
+
+	pub, priv, err := signing.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := receipt.Build(t.Context(), receipt.BuildInput{
+		Transport:          "fetch",
+		RequestedOperation: "GET",
+		Target:             "https://example.com/one",
+		Verdict:            decision.VerdictAllow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := &receipt.EvidenceMetadata{
+		Version:               receipt.EvidenceMetadataVersion,
+		Finalization:          receipt.FinalizationRemoteDeliveryFailure,
+		SupersedesReceiptID:   base.ReceiptID,
+		SupersedesReceiptHash: base.ReceiptHash,
+		DeliveryPolicy:        "fail_closed",
+	}
+	r, err := receipt.Build(t.Context(), receipt.BuildInput{
+		Transport:          "fetch",
+		RequestedOperation: "GET",
+		Target:             "https://example.com/one",
+		Verdict:            decision.VerdictAllow,
+		Outcome:            receipt.OutcomeBlocked,
+		ReasonCode:         blockreason.EvidenceFailure,
+		Reason:             "remote delivery failed under fail_closed",
+		EvidenceMetadata:   meta,
+		PrevReceiptHash:    base.ReceiptHash,
+	})
+	if err != nil {
+		t.Fatalf("build v2 metadata receipt: %v", err)
+	}
+	if err := receipt.Sign(&r, priv); err != nil {
+		t.Fatalf("sign v2 metadata receipt: %v", err)
+	}
+	if r.SchemaVersion != receipt.CurrentSchemaVersion || r.EvidenceMetadata == nil {
+		t.Fatalf("expected v2 receipt with metadata: %+v", r)
+	}
+	raw, err := r.CanonicalBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"evidence_metadata":{`)) {
+		t.Fatalf("canonical bytes missing structured evidence metadata: %s", raw)
+	}
+	decoded, err := receipt.DecodeStrict(raw)
+	if err != nil {
+		t.Fatalf("decode v2 metadata receipt: %v", err)
+	}
+	if err := receipt.VerifySignature(decoded, pub); err != nil {
+		t.Fatalf("verify v2 metadata receipt: %v", err)
+	}
+
+	// Tampering with metadata and recomputing the hash must invalidate signature.
+	tampered := decoded
+	cp := *decoded.EvidenceMetadata
+	cp.SupersedesReceiptID = "rcp_tampered"
+	tampered.EvidenceMetadata = &cp
+	if err := tampered.Rehash(); err != nil {
+		t.Fatal(err)
+	}
+	if err := receipt.VerifySignature(tampered, pub); !errors.Is(err, receipt.ErrSignatureInvalid) {
+		t.Fatalf("expected ErrSignatureInvalid after metadata tamper, got %v", err)
+	}
+
+	// Legacy v1 schema cannot carry v2 structured metadata.
+	legacy := r
+	legacy.SchemaVersion = receipt.LegacySchemaVersion
+	if err := legacy.Rehash(); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.ValidateStructure(); !errors.Is(err, receipt.ErrMalformedReceipt) {
+		t.Fatalf("expected ErrMalformedReceipt for v1 with metadata, got %v", err)
+	}
+
+	// Unsupported metadata version and incomplete supersession link fail closed.
+	badMeta := *meta
+	badMeta.Version = 99
+	bad, err := receipt.Build(t.Context(), receipt.BuildInput{
+		Transport: "fetch", RequestedOperation: "GET", Verdict: decision.VerdictBlock,
+		EvidenceMetadata: &badMeta,
+	})
+	if err == nil {
+		t.Fatalf("expected unsupported metadata version to fail, got receipt %+v", bad)
+	}
+	missingLink := *meta
+	missingLink.SupersedesReceiptHash = ""
+	if _, err := receipt.Build(t.Context(), receipt.BuildInput{
+		Transport: "fetch", RequestedOperation: "GET", Verdict: decision.VerdictBlock,
+		EvidenceMetadata: &missingLink,
+	}); !errors.Is(err, receipt.ErrMalformedReceipt) {
+		t.Fatalf("expected ErrMalformedReceipt for missing supersession hash, got %v", err)
 	}
 }
 

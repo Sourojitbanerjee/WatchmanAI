@@ -12,7 +12,7 @@ Watchman never collapses verification results into a generic pass/fail boolean:
 | `INVALID` | Structural, cryptographic, or hash-chain tampering or corruption was detected. | Modified field, recomputed digest mismatch, bad Ed25519 signature, wrong key purpose, deleted/reordered/duplicate sequence, broken `prev_entry_hash`/`prev_receipt_hash`, trailing truncated line, non-monotonic checkpoint, unsafe symlink, or permissive file mode under `--strict-permissions`. |
 | `INCOMPLETE` | Existing records parsed and passed structural/hash checks, OR unsigned receipts exist, so completeness or signature origin cannot be certified. | Empty segment directory, all entries unsigned when signature proof is absent, `--require-signature` violated by unsigned entries, or segment numbers starting beyond sequence 1 without a matching `manifest.json` pruning anchor. |
 | `UNTRUSTED` | Receipt schema, hashes, and signatures are well-formed, **but** no pinned public key matches `signing_key_fingerprint` (or signatures fail authentication because no trusted key verified them). | Verification run without `--pub` / `trusted_public_keys`, or evidence signed with an unrecognized/untrusted key. |
-| `UNSUPPORTED` | Evidence uses an unsupported `schema_version` or `signing_alg`. | Future `schema_version != 1` or non-`Ed25519` `signing_alg`. |
+| `UNSUPPORTED` | Evidence uses an unsupported `schema_version` or `signing_alg`. | Receipt `schema_version` other than legacy `1` or current `2`, entry schema other than `1`, or non-`Ed25519` `signing_alg`. |
 
 Status severity precedence (`INVALID > UNSUPPORTED > UNTRUSTED > INCOMPLETE > VALID`) ensures critical tampering never gets masked by milder gaps.
 
@@ -21,7 +21,7 @@ Status severity precedence (`INVALID > UNSUPPORTED > UNTRUSTED > INCOMPLETE > VA
 - **`ChainIntact`**: `true` when every entry present links deterministically via both `prev_entry_hash -> entry_hash` and `prev_receipt_hash -> receipt_hash`, sequence numbers have zero gaps or duplicates, and trailing bytes are clean (even if records are unsigned).
 - **`AuthenticityVerified`**: `true` only when every verified event carries a valid Ed25519 signature produced under `signing_key_purpose: "receipt-signing"` by one of the verifier's trusted public keys (and `TotalEvents > 0` with no untrusted/invalid signatures or invalid checkpoint signatures).
 
-An unsigned but hash-chained directory reports `ChainIntact: true`, `AuthenticityVerified: false`, and `Status: INCOMPLETE` (never `VALID`).
+An unsigned but hash-chained directory reports `ChainIntact: true`, `AuthenticityVerified: false`, and `Status: INCOMPLETE` (never `VALID`). Legacy `schema_version: 1` receipts verify with the original v1 domain prefixes; current `schema_version: 2` receipts verify with v2 prefixes and include signed structured `evidence_metadata` when a fail-closed correction receipt is appended.
 
 ## 3. Verifying Targets
 

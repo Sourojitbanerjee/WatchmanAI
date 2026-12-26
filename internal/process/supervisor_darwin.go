@@ -49,29 +49,29 @@ func configureProcessAttrs(cmd *exec.Cmd, _ config.Sandbox, killTree bool) strin
 	return "pgroup"
 }
 
-func preparePlatformCommand(command string, args []string, workspace string, sb config.Sandbox, caps Capabilities) (string, []string, []string, func(), error) {
+func preparePlatformCommand(cmd *exec.Cmd, workspace string, sb config.Sandbox, caps Capabilities) ([]string, any, func(), error) {
 	denyNetwork := sb.NetworkMode == config.SandboxNetworkDeny
 	if !sb.Enabled && !denyNetwork {
-		return command, args, nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if strings.TrimSpace(workspace) == "" {
-		return "", nil, nil, nil, fmt.Errorf("process sandbox workspace is required for Seatbelt confinement")
+		return nil, nil, nil, fmt.Errorf("process sandbox workspace is required for Seatbelt confinement")
 	}
 	if !caps.Seatbelt {
 		// network_mode=deny must fail closed even when best_effort sandboxing is requested.
 		if denyNetwork || sb.Strict || !sb.BestEffort {
-			return "", nil, nil, nil, fmt.Errorf("%w: macOS Seatbelt %s unavailable", ErrUnsupported, seatbeltBin)
+			return nil, nil, nil, fmt.Errorf("%w: macOS Seatbelt %s unavailable", ErrUnsupported, seatbeltBin)
 		}
-		return command, args, nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	resolvedWS, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("resolve workspace for Seatbelt: %w", err)
+		return nil, nil, nil, fmt.Errorf("resolve workspace for Seatbelt: %w", err)
 	}
 	tmpDir, err := os.MkdirTemp("", "watchman-sb-*")
 	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("create sandbox temp dir: %w", err)
+		return nil, nil, nil, fmt.Errorf("create sandbox temp dir: %w", err)
 	}
 	if rt, rerr := filepath.EvalSymlinks(tmpDir); rerr == nil {
 		tmpDir = rt
@@ -81,18 +81,22 @@ func preparePlatformCommand(command string, args []string, workspace string, sb 
 	profile := buildSeatbeltProfile(resolvedWS, tmpDir, denyNetwork)
 	if err := os.WriteFile(profilePath, []byte(profile), 0o600); err != nil {
 		_ = os.RemoveAll(tmpDir)
-		return "", nil, nil, nil, fmt.Errorf("write Seatbelt profile: %w", err)
+		return nil, nil, nil, fmt.Errorf("write Seatbelt profile: %w", err)
 	}
 
 	cleanup := func() {
 		_ = os.RemoveAll(tmpDir)
 	}
-	wrappedArgs := append([]string{"-f", profilePath, command}, args...)
+	targetPath := cmd.Path
+	targetArgs := append([]string(nil), cmd.Args[1:]...)
+	wrappedArgs := append([]string{seatbeltBin, "-f", profilePath, targetPath}, targetArgs...)
+	cmd.Path = seatbeltBin
+	cmd.Args = wrappedArgs
 	labels := []string{"seatbelt"}
 	if denyNetwork {
 		labels = append(labels, "network_deny=seatbelt")
 	}
-	return seatbeltBin, wrappedArgs, labels, cleanup, nil
+	return labels, nil, cleanup, nil
 }
 
 func buildSeatbeltProfile(workspace, sandboxTmp string, denyNetwork bool) string {
@@ -126,8 +130,11 @@ func buildSeatbeltProfile(workspace, sandboxTmp string, denyNetwork bool) string
 `, networkRule, denySecretLines, esc(workspace), esc(sandboxTmp))
 }
 
-func applyPostStartPlatformLimits(_ *exec.Cmd, _ config.Sandbox, _ Capabilities) ([]string, any, error) {
+func applyPostStartPlatformLimits(_ *exec.Cmd, _ config.Sandbox, _ Capabilities, _ any) ([]string, any, error) {
 	return nil, nil, nil
 }
 
 func cleanupPlatformHandle(_ any) {}
+
+// MaybeRunHelper reports that no platform pre-exec helper is used on macOS.
+func MaybeRunHelper() (bool, int) { return false, 0 }

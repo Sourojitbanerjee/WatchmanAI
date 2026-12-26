@@ -107,9 +107,10 @@ implemented.
 ## Platform
 
 - POSIX file modes and ownership checks are enforced on Unix. On Windows these
-  checks are no-ops, and the `LockFileEx` per-write lock path is compiled but not
-  runtime-validated; use NTFS ACLs and do not share the evidence directory
-  between processes.
+  checks are no-ops, and the lifetime non-blocking `LockFileEx` writer lock is
+  compiled but not runtime-validated; use NTFS ACLs and do not share the
+  evidence directory between processes. Other non-Unix platforms without
+  advisory file locking rely on the in-process owner registry only.
 - `js/wasm` compiles but cannot spawn subprocesses and does not enforce file
   modes.
 - Linux process isolation depends on kernel features (`prlimit`, process
@@ -157,7 +158,8 @@ implemented.
   audit.
 - T-08 is covered for proxy SSE, WebSocket, CONNECT, and MCP HTTP SSE; MCP SSE
   cancellation now records `stream_cancelled` and `partial_forwarded` evidence.
-  The signed receipt schema still has no metadata map, so these markers appear
+  The signed receipt schema now has structured `evidence_metadata` for evidence
+  finalization, but streaming/inspection markers still appear
   in decision metadata and the signed receipt reason marker.
 - T-14 remains **open**: Windows compilation is checked, but Windows runtime
   process, ACL, symlink, and network behavior has not been tested on a native
@@ -187,7 +189,9 @@ implemented.
   after the first clean event is a partial-forward block, reported with the valid
   receipt outcome `blocked`, decision metadata `partial_forwarded`, and a signed
   receipt `reason` marker `[watchman_stream: partial_forwarded=true]`. The signed
-  receipt schema has no metadata map and no dedicated partial-block outcome.
+  receipt schema has no dedicated partial-block outcome; streaming markers stay in
+  the signed `reason` text while schema v2 `evidence_metadata` is reserved for
+  structured finalization metadata.
 - Cancellation and WebSocket termination receipts use the valid outcome
   `execution_failed` with `stream_cancelled` (and `stream_timeout` where
   applicable) plus `partial_forwarded`, persisted in decision metadata and in the

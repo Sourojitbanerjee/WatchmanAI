@@ -138,20 +138,16 @@ func Start(ctx context.Context, spec Spec) (*ManagedProcess, error) {
 		resolvedCmd = filepath.Clean(resolvedCmd)
 	}
 
-	cmdName, cmdArgs, applied, cleanupFn, err := preparePlatformCommand(resolvedCmd, spec.Args, workspace, spec.Sandbox, caps)
-	if err != nil {
-		return nil, err
-	}
-
 	subCtx, cancel := context.WithCancel(ctx)
 	// Do not rely solely on exec.CommandContext's immediate SIGKILL: we manage
 	// graceful SIGTERM -> grace -> process-group SIGKILL teardown explicitly.
-	cmd := exec.Command(cmdName, cmdArgs...)
+	cmd := exec.Command(resolvedCmd, spec.Args...)
 	if spec.Dir != "" {
 		cmd.Dir = spec.Dir
 	} else if workspace != "" {
 		cmd.Dir = workspace
 	}
+	applied := make([]string, 0, 8)
 	if cleanEnv {
 		cmd.Env = SanitizeEnv(os.Environ(), spec.Env)
 		applied = append(applied, "clean_env")
@@ -159,19 +155,27 @@ func Start(ctx context.Context, spec Spec) (*ManagedProcess, error) {
 		cmd.Env = append(os.Environ(), spec.Env...)
 	}
 
+	preLabels, preData, cleanupFn, err := preparePlatformCommand(cmd, workspace, spec.Sandbox, caps)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	applied = append(applied, preLabels...)
+
 	if pgLabel := configureProcessAttrs(cmd, spec.Sandbox, killTree); pgLabel != "" {
 		applied = append(applied, pgLabel)
 	}
 
 	mp := &ManagedProcess{
-		cmd:       cmd,
-		grace:     grace,
-		killTree:  killTree,
-		connReg:   spec.ConnRegistry,
-		isolation: applied,
-		caps:      caps,
-		cleanup:   cleanupFn,
-		cancel:    cancel,
+		cmd:          cmd,
+		grace:        grace,
+		killTree:     killTree,
+		connReg:      spec.ConnRegistry,
+		isolation:    applied,
+		caps:         caps,
+		cleanup:      cleanupFn,
+		cancel:       cancel,
+		platformData: preData,
 	}
 
 	if spec.UsePipes {
@@ -202,7 +206,10 @@ func Start(ctx context.Context, spec Spec) (*ManagedProcess, error) {
 		mp.pid = cmd.Process.Pid
 	}
 
-	postIso, pdata, pErr := applyPostStartPlatformLimits(cmd, spec.Sandbox, caps)
+	postIso, pdata, pErr := applyPostStartPlatformLimits(cmd, spec.Sandbox, caps, preData)
+	if preData != nil && pdata != preData {
+		cleanupPlatformHandle(preData)
+	}
 	mp.platformData = pdata
 	if len(postIso) > 0 {
 		mp.isolation = append(mp.isolation, postIso...)

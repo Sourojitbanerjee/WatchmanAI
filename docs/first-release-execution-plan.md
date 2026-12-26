@@ -183,14 +183,19 @@ sha256sum --ignore-missing -c watchman_0.1.0_checksums.txt
 # Check the checksum signature identity and issuer
 cosign verify-blob \
   --bundle watchman_0.1.0_checksums.txt.bundle \
-  --certificate-identity-regexp \
-    '^https://github.com/Sourojitbanerjee/WatchmanAI/\.github/workflows/release\.yml@refs/tags/.*$' \
+  --certificate-identity \
+    'https://github.com/Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml@refs/tags/v0.1.0' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   watchman_0.1.0_checksums.txt
 
-# Check an archive attestation
+# Check an archive attestation bound to workflow, tag, and commit
 gh attestation verify watchman_0.1.0_linux_amd64.tar.gz \
-  --repo Sourojitbanerjee/WatchmanAI
+  --repo Sourojitbanerjee/WatchmanAI \
+  --signer-workflow Sourojitbanerjee/WatchmanAI/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.1.0 \
+  --source-digest <APPROVED_COMMIT> \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
 
 # Confirm embedded build metadata
 tar -xzf watchman_0.1.0_linux_amd64.tar.gz

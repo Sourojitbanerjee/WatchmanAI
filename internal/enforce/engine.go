@@ -21,6 +21,7 @@ package enforce
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -797,9 +798,71 @@ func (e *Engine) RecordDecision(ctx context.Context, ev decision.EvidenceInput) 
 		// remote delivery failure never prevents an emergency stop.
 		emergency := ev.Decision.Verdict == decision.VerdictKillSwitch || ev.Decision.Verdict == decision.VerdictContain
 		if e.Forwarder.Policy() == remote.PolicyFailClosed && !emergency {
-			return fmt.Errorf("%s: %w", blockreason.EvidenceFailure, ferr)
+			primary := fmt.Errorf("%s: %w", blockreason.EvidenceFailure, ferr)
+			if entry.Receipt.Outcome != receipt.OutcomeAllowed {
+				return primary
+			}
+			// The operation was allowed locally, but fail_closed now blocks it because
+			// remote evidence delivery failed. Append a signed correction receipt for
+			// the same operation so the final signed record cannot be read as allowed.
+			if cerr := e.finalizeBlockedEvidence(ctx, entry.Receipt, ferr); cerr != nil {
+				e.logEvidenceError(ev.Decision.Transport, ev.RequestID, cerr)
+				return errors.Join(primary, fmt.Errorf("finalize blocked evidence receipt: %w", cerr))
+			}
+			return primary
 		}
 	}
+	return nil
+}
+
+func (e *Engine) finalizeBlockedEvidence(ctx context.Context, superseded receipt.Receipt, cause error) error {
+	buildCtx := context.Background()
+	if ctx != nil {
+		buildCtx = context.WithoutCancel(ctx)
+	}
+	summary := "operation blocked: remote evidence delivery failed under fail_closed"
+	if cause != nil {
+		summary += ": " + redact.SanitizeLogString(cause.Error())
+	}
+	d := decision.Decision{
+		Verdict:    decision.VerdictBlock,
+		Allowed:    false,
+		Layer:      "evidence",
+		ReasonCode: blockreason.EvidenceFailure,
+		Summary:    summary,
+		Transport:  superseded.Transport,
+		SessionID:  superseded.SessionID,
+		PolicyHash: superseded.PolicyID,
+		Metadata:   map[string]string{},
+	}
+	if superseded.AgentID != "" {
+		d.SetMeta(decision.MetaAgentID, superseded.AgentID)
+	}
+	d.SetMeta(decision.MetaAction, superseded.RequestedOperation)
+	if superseded.Target != "" {
+		d.SetMeta(decision.MetaTarget, superseded.Target)
+	}
+	if superseded.ArgsDigest != "" {
+		d.SetMeta(decision.MetaArgsDigest, superseded.ArgsDigest)
+	}
+	meta := &receipt.EvidenceMetadata{
+		Version:               receipt.EvidenceMetadataVersion,
+		Finalization:          receipt.FinalizationRemoteDeliveryFailure,
+		SupersedesReceiptID:   superseded.ReceiptID,
+		SupersedesReceiptHash: superseded.ReceiptHash,
+		DeliveryPolicy:        remote.PolicyFailClosed,
+	}
+	finalRec, err := receipt.FromDecisionWithMetadata(buildCtx, d, superseded.ActionCategory, superseded.RequestedOperation, superseded.Target, receipt.OutcomeBlocked, "", e.Scanner, meta)
+	if err != nil {
+		return err
+	}
+	if _, err := e.Recorder.AppendReceipt(finalRec); err != nil {
+		return err
+	}
+	if e.Telemetry != nil {
+		e.Telemetry.RecordEvidence(string(finalRec.Verdict))
+	}
+	e.logEnforcedBlock("evidence_finalized_blocked", superseded.RequestedOperation, superseded.Target, d.Metadata, d)
 	return nil
 }
 

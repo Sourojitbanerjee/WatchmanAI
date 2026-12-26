@@ -108,6 +108,26 @@ func openSafeFile(path string, flags int, perm os.FileMode) (*os.File, error) {
 	return f, nil
 }
 
+// validateReplaceableMetadataPath rejects symlinks, non-regular files, and
+// permissive modes at a metadata path that will be atomically replaced.
+func validateReplaceableMetadataPath(path string) error {
+	clean := filepath.Clean(path)
+	info, err := os.Lstat(clean)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %q must be a regular non-symlink file", ErrUnsafeStoragePath, clean)
+	}
+	if secperm.TooPermissive(info.Mode().Perm(), securefile.DisallowGroupOrWorldAccess) {
+		return fmt.Errorf("%w: %q has insecure permissions %04o", ErrUnsafeStoragePath, clean, info.Mode().Perm())
+	}
+	return nil
+}
+
 func readSafeFile(path string, maxBytes int64) ([]byte, error) {
 	return securefile.Read(filepath.Clean(path), securefile.Options{
 		MaxBytes:        maxBytes,

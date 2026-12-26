@@ -12,7 +12,11 @@ import (
 	"unsafe"
 )
 
-const lockfileExclusiveLock = 0x00000002
+const (
+	lockfileExclusiveLock   = 0x00000002
+	lockfileFailImmediately = 0x00000001
+	winErrorLockViolation   = 33
+)
 
 var (
 	kernel32DLL      = syscall.NewLazyDLL("kernel32.dll")
@@ -32,7 +36,7 @@ func acquireFileLock(lockPath string) (*advisoryLock, error) {
 	var ol syscall.Overlapped
 	r1, _, callErr := procLockFileEx.Call(
 		uintptr(f.Fd()),
-		uintptr(lockfileExclusiveLock),
+		uintptr(lockfileExclusiveLock|lockfileFailImmediately),
 		0,
 		1,
 		0,
@@ -40,6 +44,9 @@ func acquireFileLock(lockPath string) (*advisoryLock, error) {
 	)
 	if r1 == 0 {
 		_ = f.Close()
+		if errno, ok := callErr.(syscall.Errno); ok && uintptr(errno) == winErrorLockViolation {
+			return nil, fmt.Errorf("%w: %s is locked by another process", ErrWriterActive, lockPath)
+		}
 		return nil, fmt.Errorf("acquire windows recorder lock: %w", callErr)
 	}
 	return &advisoryLock{f: f}, nil

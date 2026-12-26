@@ -54,6 +54,14 @@ VERSION=1.2.3 ./scripts/release-build.sh
 The script pins the Go toolchain from `Dockerfile` (`1.26.12`), requires a clean
 tree for real releases, requires a full 40-character commit, builds with
 `-trimpath -buildvcs=false` and fixed `-ldflags`, and records the source commit.
+It installs `cyclonedx-gomod@v1.12.0` with `go install -trimpath` so the tool
+binary hash embedded in each SBOM's `metadata.tools` is reproducible across
+independent clean environments; no provenance field is removed.
+`scripts/verify-release.sh --strict` rejects `dirty_tree` other than `false`,
+missing/duplicate/unexpected checksums or release artifacts, and binds the
+cosign identity and GitHub attestations to the exact repository, `release.yml`
+workflow, tag ref, source commit, and SLSA provenance predicate. Negative tests
+in `scripts/test-verify-release.sh` run in CI and in `make security-assurance`.
 For a quick compile check without packaging, use `make cross-build`; it writes
 all five target binaries under `build/cross/<os>_<arch>/`.
 
@@ -135,9 +143,10 @@ digest and the failing check.
 ## Limitations
 
 - Signing and attestation steps have not been executed from GitHub-hosted
-  runners in this environment. Local validation covered reproducible builds,
-  checksums, SBOM structure, tamper rejection, and fail-closed verification
-  without signatures.
+  runners in this environment. Local validation covered complete artifact
+  reproducibility, checksums, SBOM structure, tamper/unexpected-file rejection,
+  and strict-verifier negative tests using fake `cosign` and `gh` shims; real
+  keyless signatures and GitHub attestations were not produced locally.
 - Multi-architecture container builds, container SBOMs, and image signature
   verification require a Docker builder and were not run locally.
 - Keyless verification depends on GitHub's OIDC issuer and Sigstore public

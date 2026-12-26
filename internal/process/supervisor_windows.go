@@ -7,7 +7,6 @@ package process
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"runtime"
 	"syscall"
@@ -17,19 +16,24 @@ import (
 )
 
 var (
-	modKernel32                 = syscall.NewLazyDLL("kernel32.dll")
-	procCreateJobObjectW        = modKernel32.NewProc("CreateJobObjectW")
-	procSetInformationJobObject = modKernel32.NewProc("SetInformationJobObject")
-	procAssignProcessToJobObj   = modKernel32.NewProc("AssignProcessToJobObject")
-	procTerminateJobObject      = modKernel32.NewProc("TerminateJobObject")
+	modKernel32                  = syscall.NewLazyDLL("kernel32.dll")
+	modNtdll                     = syscall.NewLazyDLL("ntdll.dll")
+	procCreateJobObjectW         = modKernel32.NewProc("CreateJobObjectW")
+	procSetInformationJobObject  = modKernel32.NewProc("SetInformationJobObject")
+	procAssignProcessToJobObj    = modKernel32.NewProc("AssignProcessToJobObject")
+	procTerminateJobObject       = modKernel32.NewProc("TerminateJobObject")
+	procGenerateConsoleCtrlEvent = modKernel32.NewProc("GenerateConsoleCtrlEvent")
+	procNtResumeProcess          = modNtdll.NewProc("NtResumeProcess")
 )
 
 const (
-	winJobObjectExtendedLimitInfo  = 9
-	winJobLimitKillOnJobClose      = 0x00002000
-	winJobLimitProcessMemory       = 0x00000100
-	winProcessSetQuotaAndTerminate = 0x1F0FFF // PROCESS_ALL_ACCESS
-	winCreateNewProcessGroup       = 0x00000200
+	winJobObjectExtendedLimitInfo = 9
+	winJobLimitKillOnJobClose     = 0x00002000
+	winJobLimitProcessMemory      = 0x00000100
+	winProcessAssignRights        = 0x0100 | 0x0001 | 0x0800 // PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME
+	winCreateNewProcessGroup      = 0x00000200
+	winCreateSuspended            = 0x00000004
+	winCtrlBreakEvent             = 1
 )
 
 type winIOCounters struct {
@@ -70,40 +74,49 @@ func ProbeCapabilities() Capabilities {
 		ProcessGroupKill: true,
 		JobObjects:       true,
 		MemoryLimit:      true,
-		HonestSummary:    fmt.Sprintf("windows/%s: Win32 JobObject KILL_ON_JOB_CLOSE + process-group tree kill active; POSIX rlimits/Landlock/Seatbelt unavailable", runtime.GOARCH),
+		HonestSummary:    fmt.Sprintf("windows/%s: suspended-launch Win32 JobObject KILL_ON_JOB_CLOSE + CTRL_BREAK graceful stop + process-group tree kill active; POSIX rlimits/Landlock/Seatbelt unavailable", runtime.GOARCH),
 		Notes: []string{
-			"Windows supervises child trees via Win32 Job Objects (KILL_ON_JOB_CLOSE and optional ProcessMemoryLimit).",
+			"Windows launches children suspended, assigns them to a configured Job Object, and resumes them with NtResumeProcess so no child code runs before Job limits apply.",
+			"Graceful stop sends CTRL_BREAK_EVENT to the child process group; when no console is attached, forced Job Object termination runs after the grace timeout.",
 			"POSIX rlimits, Seatbelt, and Linux Landlock/seccomp do not exist on Windows.",
 		},
 	}
 }
 
 func configureProcessAttrs(cmd *exec.Cmd, _ config.Sandbox, killTree bool) string {
-	if !killTree {
-		return ""
+	// The child is always created suspended and in its own process group so the
+	// Job Object can be assigned before any child code executes and CTRL_BREAK
+	// can target the child group.
+	flags := uint32(winCreateNewProcessGroup | winCreateSuspended)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
+	if killTree {
+		return "win_process_group"
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: winCreateNewProcessGroup,
-	}
-	return "win_process_group"
+	return "win_suspended_launch"
 }
 
-func preparePlatformCommand(command string, args []string, _ string, sb config.Sandbox, _ Capabilities) (string, []string, []string, func(), error) {
+func preparePlatformCommand(_ *exec.Cmd, _ string, sb config.Sandbox, _ Capabilities) ([]string, any, func(), error) {
 	if sb.NetworkMode == config.SandboxNetworkDeny {
-		return "", nil, nil, nil, fmt.Errorf("%w: network_mode=deny is not enforceable on windows; use host firewall or container egress policy", ErrUnsupported)
+		return nil, nil, nil, fmt.Errorf("%w: network_mode=deny is not enforceable on windows; use host firewall or container egress policy", ErrUnsupported)
 	}
-	return command, args, nil, nil, nil
+	return nil, nil, nil, nil
 }
 
-func applyPostStartPlatformLimits(cmd *exec.Cmd, sb config.Sandbox, _ Capabilities) ([]string, any, error) {
+// MaybeRunHelper reports that no platform pre-exec helper is used on Windows.
+func MaybeRunHelper() (bool, int) { return false, 0 }
+
+func applyPostStartPlatformLimits(cmd *exec.Cmd, sb config.Sandbox, _ Capabilities, _ any) ([]string, any, error) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return nil, nil, nil
 	}
 	jobH, _, callErr := procCreateJobObjectW.Call(0, 0)
 	if jobH == 0 {
+		// The child is still suspended; make sure it cannot remain stuck.
+		_ = cmd.Process.Kill()
 		return nil, nil, fmt.Errorf("CreateJobObjectW: %w", callErr)
 	}
 	job := syscall.Handle(jobH)
+	cleanupJob := func() { _ = syscall.CloseHandle(job) }
 
 	var ext winJobExtendedLimitInfo
 	ext.BasicLimitInformation.LimitFlags = winJobLimitKillOnJobClose
@@ -120,34 +133,60 @@ func applyPostStartPlatformLimits(cmd *exec.Cmd, sb config.Sandbox, _ Capabiliti
 		unsafe.Sizeof(ext),
 	)
 	if r1 == 0 {
-		_ = syscall.CloseHandle(job)
+		cleanupJob()
+		_ = cmd.Process.Kill()
 		return nil, nil, fmt.Errorf("SetInformationJobObject: %w", setErr)
 	}
-	procH, err := syscall.OpenProcess(winProcessSetQuotaAndTerminate, false, uint32(cmd.Process.Pid))
+	procH, err := syscall.OpenProcess(winProcessAssignRights, false, uint32(cmd.Process.Pid))
 	if err != nil {
-		_ = syscall.CloseHandle(job)
+		cleanupJob()
+		_ = cmd.Process.Kill()
 		return nil, nil, fmt.Errorf("OpenProcess: %w", err)
 	}
 	defer syscall.CloseHandle(procH)
 
 	a1, _, assignErr := procAssignProcessToJobObj.Call(uintptr(job), uintptr(procH))
 	if a1 == 0 {
-		_ = syscall.CloseHandle(job)
+		cleanupJob()
+		_ = cmd.Process.Kill()
 		return nil, nil, fmt.Errorf("AssignProcessToJobObject: %w", assignErr)
+	}
+	// Resume only after the suspended child belongs to the configured Job Object.
+	status, _, resumeErr := procNtResumeProcess.Call(uintptr(procH))
+	if status != 0 {
+		_, _, _ = procTerminateJobObject.Call(uintptr(job), 1)
+		cleanupJob()
+		_ = cmd.Process.Kill()
+		return nil, nil, fmt.Errorf("NtResumeProcess: status=0x%x err=%v", status, resumeErr)
 	}
 	return applied, job, nil
 }
 
-func signalPlatformGraceful(cmd *exec.Cmd, _ int, _ bool) error {
+func signalPlatformGraceful(cmd *exec.Cmd, pid int, _ bool) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
-	return cmd.Process.Signal(os.Interrupt)
+	if pid <= 0 {
+		pid = cmd.Process.Pid
+	}
+	if pid <= 0 {
+		return nil
+	}
+	// CTRL_BREAK_EVENT targets only the process group created with
+	// CREATE_NEW_PROCESS_GROUP. Unlike os.Interrupt, Go supports this Win32
+	// console-control path for console-attached children.
+	r1, _, callErr := procGenerateConsoleCtrlEvent.Call(uintptr(winCtrlBreakEvent), uintptr(uint32(pid)))
+	if r1 == 0 {
+		return fmt.Errorf("GenerateConsoleCtrlEvent CTRL_BREAK_EVENT: %w", callErr)
+	}
+	return nil
 }
 
 func killPlatformTree(cmd *exec.Cmd, _ int, _ bool, pdata any) error {
 	if job, ok := pdata.(syscall.Handle); ok && job != 0 {
-		_, _, _ = procTerminateJobObject.Call(uintptr(job), 1)
+		if r1, _, _ := procTerminateJobObject.Call(uintptr(job), 1); r1 != 0 {
+			return nil
+		}
 	}
 	if cmd != nil && cmd.Process != nil {
 		return cmd.Process.Kill()

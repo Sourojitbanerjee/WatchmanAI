@@ -26,8 +26,9 @@ func Sign(r *Receipt, priv ed25519.PrivateKey) error {
 	if r == nil {
 		return fmt.Errorf("%w: nil receipt", ErrMalformedReceipt)
 	}
-	if r.SchemaVersion != CurrentSchemaVersion {
-		return fmt.Errorf("%w: got %d, want %d", ErrUnsupportedSchema, r.SchemaVersion, CurrentSchemaVersion)
+	_, sigPrefix, err := receiptDomainPrefixes(r.SchemaVersion)
+	if err != nil {
+		return err
 	}
 	if err := signing.ValidatePrivateKeyConsistency(priv); err != nil {
 		return fmt.Errorf("%w: %v", ErrSignatureInvalid, err)
@@ -52,8 +53,8 @@ func Sign(r *Receipt, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	preimage := make([]byte, 0, len(sigDomainPrefix)+len(core))
-	preimage = append(preimage, sigDomainPrefix...)
+	preimage := make([]byte, 0, len(sigPrefix)+len(core))
+	preimage = append(preimage, sigPrefix...)
 	preimage = append(preimage, core...)
 
 	sigBytes, err := signing.SignBytes(preimage, priv)
@@ -117,8 +118,12 @@ func VerifySignature(r Receipt, trustedKeys ...ed25519.PublicKey) error {
 	if err != nil {
 		return err
 	}
-	preimage := make([]byte, 0, len(sigDomainPrefix)+len(core))
-	preimage = append(preimage, sigDomainPrefix...)
+	_, sigPrefix, err := receiptDomainPrefixes(r.SchemaVersion)
+	if err != nil {
+		return err
+	}
+	preimage := make([]byte, 0, len(sigPrefix)+len(core))
+	preimage = append(preimage, sigPrefix...)
 	preimage = append(preimage, core...)
 	if !ed25519.Verify(matchedKey, preimage, sigBytes) {
 		return fmt.Errorf("%w: ed25519 signature verification failed", ErrSignatureInvalid)

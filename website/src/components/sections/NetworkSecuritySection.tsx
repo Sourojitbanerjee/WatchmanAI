@@ -57,12 +57,12 @@ export function NetworkSecuritySection() {
         const counter = { value: 0 };
         gsap.to(counter, {
           value: target,
-          duration: 0.9,
+          duration: 0.72,
           ease: 'power3.out',
           snap: { value: 1 },
           scrollTrigger: {
             trigger: node,
-            start: 'top 92%',
+            start: 'top 96%',
             once: true,
           },
           onUpdate: () => {
@@ -78,12 +78,13 @@ export function NetworkSecuritySection() {
           { scaleX: 0 },
           {
             scaleX: 1,
-            ease: 'none',
+            duration: 0.68,
+            ease: 'power3.out',
+            clearProps: 'transform',
             scrollTrigger: {
               trigger: barEl,
-              start: 'top 94%',
-              end: 'top 64%',
-              scrub: 0.4,
+              start: 'top 96%',
+              once: true,
             },
           },
         );

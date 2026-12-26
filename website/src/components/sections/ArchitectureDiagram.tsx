@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import visualContainment from '../../assets/visual-containment.jpg';
 import { ARCHITECTURE_STAGES } from '../../data/architecture';
 import type { ArchitectureStageId } from '../../data/architecture';
 import { cn } from '../../lib/cn';
@@ -38,7 +37,7 @@ export function ArchitectureDiagram({
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: frame,
-          start: 'top 82%',
+          start: 'top 92%',
           once: true,
         },
       });
@@ -75,23 +74,7 @@ export function ArchitectureDiagram({
           0.35,
         );
 
-      // Subtle scrubbed parallax between background containment visual, upper boundary, and lower bypass plane
-      gsap.fromTo(
-        '[data-arch-visual]',
-        { yPercent: -8, scale: 1.02 },
-        {
-          yPercent: 8,
-          scale: 1.02,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: frame,
-            start: 'top bottom',
-            end: 'bottom top',
-            scrub: 0.7,
-          },
-        },
-      );
-
+      // Subtle scrubbed parallax between upper boundary and lower bypass plane
       gsap.fromTo(
         '[data-arch-upper]',
         { y: -3 },
@@ -129,15 +112,6 @@ export function ArchitectureDiagram({
   return (
     <div className={styles.wrapper}>
       <div ref={frameRef} className={styles.diagramFrame}>
-        {/* Atmospheric CNC containment rings blending seamlessly into #000000 */}
-        <img
-          src={visualContainment}
-          alt=""
-          aria-hidden="true"
-          data-arch-visual
-          className={styles.bgVisual}
-        />
-
         <div className={styles.svgScroll}>
           <svg
             className={styles.svg}
@@ -164,11 +138,11 @@ export function ArchitectureDiagram({
                 className={cn(styles.bypassArrow, showBypass && styles.bypassArrowActive)}
               />
               <rect
-                x="206"
-                y="238"
-                width="740"
-                height="28"
-                rx="5"
+                x="130"
+                y="237"
+                width="892"
+                height="30"
+                rx="15"
                 className={styles.bypassLabelBg}
               />
               <text

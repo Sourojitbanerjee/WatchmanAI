@@ -12,15 +12,13 @@ interface TextRevealProps {
   delay?: number | undefined;
   /** Optional second muted phrase ("Primary. Muted."). */
   mutedSuffix?: string | undefined;
-  /** Enable Lusion-inspired subtle scroll-linked vertical parallax shift on heading. */
-  parallax?: boolean | undefined;
 }
 
 /**
  * Watchman × Lusion kinetic typography reveal:
  * Descender-safe clip masks paired with Lusion's signature baseline un-rotate
- * (`yPercent: 112` + `rotate: 3.5deg` settling on `power4.out`), weight 400 discipline,
- * and optional gentle vertical scroll parallax.
+ * (`yPercent: 112` + `rotate: 3.5deg` settling on `power4.out`) — keeps the
+ * final heading pinned cleanly in document flow so descenders never collide with lead copy.
  */
 export function TextReveal({
   text,
@@ -30,7 +28,6 @@ export function TextReveal({
   immediate = false,
   delay = 0,
   mutedSuffix,
-  parallax = false,
 }: TextRevealProps) {
   const elRef = useRef<HTMLHeadingElement>(null);
   const Tag = as;
@@ -47,8 +44,8 @@ export function TextReveal({
 
       split.masks.forEach((maskNode) => {
         if (maskNode instanceof HTMLElement) {
-          maskNode.style.paddingBottom = '0.14em';
-          maskNode.style.marginBottom = '-0.14em';
+          maskNode.style.paddingBottom = '0.16em';
+          maskNode.style.marginBottom = '-0.16em';
         }
       });
 
@@ -67,34 +64,17 @@ export function TextReveal({
           : {
               scrollTrigger: {
                 trigger: el,
-                start: 'top 90%',
+                start: 'top 95%',
                 once: true,
               },
             }),
       });
 
-      if (parallax && !immediate) {
-        gsap.fromTo(
-          el,
-          { y: 18 },
-          {
-            y: -18,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: el,
-              start: 'top bottom',
-              end: 'bottom top',
-              scrub: 0.6,
-            },
-          },
-        );
-      }
-
       return () => split.revert();
     }, el);
 
     return () => ctx.revert();
-  }, [delay, immediate, parallax]);
+  }, [delay, immediate]);
 
   return (
     <Tag ref={elRef} id={id} className={className}>

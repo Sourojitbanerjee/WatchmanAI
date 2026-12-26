@@ -96,7 +96,7 @@ export function IntegrationsSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: scope.querySelector('[data-protocol-track]'),
-            start: 'top 88%',
+            start: 'top 94%',
             once: true,
           },
         });
@@ -114,7 +114,7 @@ export function IntegrationsSection() {
             ease: 'power3.out',
             scrollTrigger: {
               trigger: scope.querySelector('[data-spectrum-list]'),
-              start: 'top 86%',
+              start: 'top 94%',
               once: true,
             },
           },

@@ -4,7 +4,7 @@
 }
 
 .commandCol {
-  grid-column: span 6;
+  grid-column: span 7;
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -57,7 +57,7 @@
 }
 
 .directoryCol {
-  grid-column: span 6;
+  grid-column: span 5;
   display: flex;
   flex-direction: column;
   gap: var(--space-xl);
@@ -140,14 +140,16 @@
   transition-duration: var(--dur-micro);
 }
 
-/* Minimal Framer browser-like documentation reader on pure #000 */
+/* Smoked Apple Liquid Glass documentation reader */
 .readerFrame {
   margin-top: var(--space-2xl);
-  border: var(--rule-hair) solid var(--color-glass-border);
-  border-radius: var(--radius-panel);
-  background-color: var(--color-paper-deep);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-showcase);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(120%);
+  -webkit-backdrop-filter: blur(28px) saturate(120%);
   overflow: hidden;
-  box-shadow: var(--shadow-edge-top);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
 }
 
 .readerChrome {
@@ -156,9 +158,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-bottom: var(--rule-hair) solid var(--color-rule-subtle);
-  background-color: var(--color-paper-void);
+  padding: 0.75rem var(--space-lg);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .readerAddress {
@@ -203,8 +205,13 @@
   gap: var(--space-lg);
   padding-inline: var(--space-lg);
   overflow-x: auto;
-  border-bottom: var(--rule-hair) solid var(--color-rule-subtle);
-  background-color: var(--color-paper-deep);
+  scrollbar-width: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.readerTabs::-webkit-scrollbar {
+  display: none;
 }
 
 .readerTab {
@@ -272,10 +279,10 @@
 
 .readerBullets li {
   font-size: var(--text-meta);
-  line-height: 1.56;
-  color: var(--color-muted);
+  line-height: 1.58;
+  color: var(--color-ink-2);
   padding-inline-start: var(--space-md);
-  border-inline-start: 1px solid var(--color-rule);
+  border-inline-start: 1.5px solid rgba(255, 255, 255, 0.22);
 }
 
 .readerSnippet {

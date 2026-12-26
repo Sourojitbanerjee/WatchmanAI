@@ -56,7 +56,40 @@ export function initSmoothScroll(onProgress?: (progress: number) => void): () =>
   gsap.ticker.lagSmoothing(0);
   activeLenis = lenis;
 
+  // Keep ScrollTrigger offsets accurate after web fonts load and dynamic heights change
+  let refreshRaf = 0;
+  const scheduleRefresh = () => {
+    if (refreshRaf) window.cancelAnimationFrame(refreshRaf);
+    refreshRaf = window.requestAnimationFrame(() => {
+      refreshRaf = 0;
+      ScrollTrigger.refresh();
+    });
+  };
+
+  let lastScrollHeight = document.documentElement.scrollHeight;
+  const ro = new ResizeObserver(() => {
+    const nextH = document.documentElement.scrollHeight;
+    if (Math.abs(nextH - lastScrollHeight) > 4) {
+      lastScrollHeight = nextH;
+      scheduleRefresh();
+    }
+  });
+  const mainEl = document.getElementById('main-content');
+  if (mainEl) ro.observe(mainEl);
+
+  let disposed = false;
+  if ('fonts' in document) {
+    void document.fonts.ready.then(() => {
+      if (!disposed) scheduleRefresh();
+    });
+  }
+  window.addEventListener('load', scheduleRefresh, { once: true });
+
   return () => {
+    disposed = true;
+    if (refreshRaf) window.cancelAnimationFrame(refreshRaf);
+    ro.disconnect();
+    window.removeEventListener('load', scheduleRefresh);
     gsap.ticker.remove(tick);
     lenis.destroy();
     if (activeLenis === lenis) {

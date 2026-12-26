@@ -306,8 +306,12 @@ interface ScrollRailProps {
 
 export function ScrollRail({ progress }: ScrollRailProps) {
   const clamped = Math.min(1, Math.max(0, progress));
+  const active = clamped > 0.015;
   return (
-    <div className={styles.scrollRail} aria-hidden="true">
+    <div
+      className={cn(styles.scrollRail, active && styles.scrollRailVisible)}
+      aria-hidden="true"
+    >
       <div className={styles.scrollRailTrack}>
         <div
           className={styles.scrollRailBar}

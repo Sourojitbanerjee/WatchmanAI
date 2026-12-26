@@ -9,7 +9,7 @@ import type { ConsoleEventRow, ConsoleVerdict, ConsoleViewId } from '../../data/
 import { ALL_REGISTERED_PATHS, NETWORK_INVENTORY_STATS } from '../../data/networkPaths';
 import { cn } from '../../lib/cn';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
-import { BorderBeam, KineticPill, ScrambleLabel, SlidingNumber, SpotlightCard, VerdictBadge } from '../ui';
+import { KineticPill, LottieSeal, ScrambleLabel, SlidingNumber, SpotlightCard, VerdictBadge } from '../ui';
 import styles from './ConsoleViews.module.css';
 
 interface ConsoleOverviewProps {
@@ -173,7 +173,10 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
     <>
       <header className={styles.viewHeader}>
         <div className={styles.headerText}>
-          <h1 className={styles.viewTitle}>Security boundary</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem' }}>
+            <LottieSeal tone="approve" size={22} />
+            <h1 className={styles.viewTitle}>Security boundary</h1>
+          </div>
           <p className={styles.viewSub}>
             Derived from 7 repository fixtures, 2 modelled lifecycle states, <code>internal/egress/registry.go</code>, and receipt schema v2
           </p>
@@ -294,8 +297,7 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
 
       {/* Asymmetric telemetry plot (7 cols) + 27-cell discrete Egress Coverage (5 cols) */}
       <div className={styles.gridAsym}>
-        <section className={cn(styles.panel, styles.panelBeam)} aria-labelledby="ribbon-heading">
-          <BorderBeam durationSec={11} />
+        <section className={styles.panel} aria-labelledby="ribbon-heading">
           <div className={styles.panelHead}>
             <div className={styles.panelHeadStack}>
               <h2 id="ribbon-heading" className={styles.panelTitle}>

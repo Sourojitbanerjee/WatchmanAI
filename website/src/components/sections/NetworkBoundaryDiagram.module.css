@@ -1,7 +1,10 @@
 .frame {
-  border: var(--rule-hair) solid var(--color-rule-subtle);
-  border-radius: var(--radius-panel);
-  background-color: #050506;
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-showcase);
+  background: var(--glass-bg);
+  backdrop-filter: blur(26px) saturate(118%);
+  -webkit-backdrop-filter: blur(26px) saturate(118%);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
   padding: var(--space-lg);
   overflow-x: auto;
 }
@@ -14,8 +17,8 @@
 }
 
 .box {
-  fill: var(--color-paper-2);
-  stroke: var(--color-rule);
+  fill: rgba(16, 19, 27, 0.90);
+  stroke: rgba(255, 255, 255, 0.14);
   stroke-width: 1;
   transition-property: stroke, fill, opacity;
   transition-duration: var(--dur-short);
@@ -23,9 +26,9 @@
 }
 
 .boxAccent {
-  fill: var(--color-paper-3);
-  stroke: var(--color-accent);
-  stroke-width: 1.5;
+  fill: rgba(22, 27, 38, 0.96);
+  stroke: var(--color-accent-hi);
+  stroke-width: 1.25;
 }
 
 .boxWarn {
@@ -52,9 +55,10 @@
 }
 
 .sub {
-  fill: var(--color-muted);
+  fill: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: 11px;
+  opacity: 0.86;
 }
 
 .noteText {
@@ -124,13 +128,13 @@
 
 .zoneBoundary {
   fill: none;
-  stroke: var(--color-rule);
+  stroke: rgba(255, 255, 255, 0.16);
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
 
 .zoneLabel {
-  fill: var(--color-muted);
+  fill: var(--color-ink-2);
   font-family: var(--font-body);
   font-size: 11px;
   font-weight: 500;

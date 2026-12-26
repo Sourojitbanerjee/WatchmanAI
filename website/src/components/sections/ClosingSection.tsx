@@ -69,7 +69,7 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: headingEl,
-            start: 'top 86%',
+            start: 'top 94%',
             once: true,
           },
         });
@@ -86,7 +86,7 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: copyEl,
-            start: 'top 90%',
+            start: 'top 95%',
             once: true,
           },
         });

@@ -7,7 +7,7 @@
 .header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   margin-bottom: var(--space-xl);
 }
 
@@ -27,19 +27,23 @@
 
 .eyebrowText {
   font-family: var(--font-mono);
-  font-size: var(--text-meta);
+  font-size: 0.71875rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--color-muted);
 }
 
 .lead {
+  font-family: var(--font-body);
   font-size: var(--text-lead);
-  line-height: 1.48;
-  letter-spacing: -0.012em;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
   color: var(--color-ink-2);
   max-width: 58ch;
 }
 
-/* De-boxed archival band — horizontal hairlines frame the open stage directly on warm stone */
+/* Apple gallery white × OpenSRE hairline structure */
 .chainBand {
   border-top: var(--rule-hair) solid var(--color-rule-strong);
   border-bottom: var(--rule-hair) solid var(--color-rule);
@@ -89,80 +93,94 @@
   gap: var(--space-xs);
   min-height: 2.25rem;
   padding-inline: var(--space-md);
-  border: var(--rule-hair) solid var(--color-rule-strong);
+  border: 1px solid rgba(17, 24, 39, 0.14);
   border-radius: var(--radius-pill);
-  background-color: transparent;
+  background-color: #f5f5f7;
   color: var(--color-ink);
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
   cursor: pointer;
   white-space: nowrap;
-  transition-property: background-color, border-color, color;
-  transition-duration: var(--dur-micro);
-  transition-timing-function: var(--ease-out);
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
+}
+
+.simBtn:active {
+  transform: scale(0.98);
 }
 
 .simBtn:hover {
-  background-color: var(--color-paper-2);
-  border-color: var(--color-ink);
+  background-color: #e8e8ed;
+  border-color: rgba(17, 24, 39, 0.26);
 }
 
 .simBtnQuiet {
+  background-color: transparent;
   border-color: transparent;
   color: var(--color-ink-2);
 }
 
 .simBtnQuiet:hover {
+  background-color: #f5f5f7;
   border-color: var(--color-rule);
   color: var(--color-ink);
 }
 
 .simBtnDanger {
-  background-color: var(--color-block-tint);
+  background-color: #fff3f3;
   border-color: var(--color-block);
   color: var(--color-block);
 }
 
 .simBtnDanger:hover {
-  background-color: var(--color-block-tint);
+  background-color: #ffe9e9;
   border-color: var(--color-block);
 }
 
 .simBtnAccent {
-  background-color: var(--color-approve-tint);
+  background-color: #f0f6ff;
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
 
 .simBtnAccent:hover {
-  background-color: var(--color-approve-tint);
+  background-color: #e3efff;
   border-color: var(--color-accent);
 }
 
 .stateBanner {
-  padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
-  border-inline-start: 2px solid var(--color-rule-strong);
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-inline-start: 3px solid var(--color-allow);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fafbfc 0%, #f3f5f8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  line-height: 1.48;
-  color: var(--color-ink-2);
+  line-height: 1.5;
+  color: var(--color-ink);
   margin-bottom: var(--space-lg);
-  transition-property: border-color, color, background-color;
-  transition-duration: var(--dur-short);
+  transition:
+    border-color var(--dur-short) var(--ease-out),
+    color var(--dur-short) var(--ease-out),
+    background var(--dur-short) var(--ease-out);
 }
 
 .stateBannerDanger {
+  border-color: var(--color-block-border);
   border-inline-start-color: var(--color-block);
   color: var(--color-block);
-  background-color: var(--color-block-tint);
-  padding-inline: var(--space-sm);
+  background-color: #fff5f5;
 }
 
 .stateBannerAccent {
+  border-color: var(--color-approve-border);
   border-inline-start-color: var(--color-accent);
   color: var(--color-accent);
-  background-color: var(--color-approve-tint);
-  padding-inline: var(--space-sm);
+  background-color: #f2f7ff;
 }
 
 .chainGrid {
@@ -174,33 +192,37 @@
   padding-block: var(--space-xs) var(--space-xl);
 }
 
-/* Open archival surface steps with sharp top rule bars — zero nested outer boxes */
+/* Apple Light Liquid Glass product-spec cards — crisp white, crystal elevation, AA+ contrast */
 .record {
   padding: var(--space-lg);
-  border-top: 2px solid var(--color-ink);
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
-  background-color: var(--color-paper-2);
-  box-shadow: 0 18px 40px -28px rgba(10, 10, 12, 0.22);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f9fb 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 2px rgba(10, 12, 18, 0.04),
+    0 20px 44px -24px rgba(10, 12, 18, 0.13);
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
   min-width: 0;
   transform-style: preserve-3d;
-  transition-property: border-color, background-color, box-shadow;
-  transition-duration: var(--dur-short);
-  transition-timing-function: var(--ease-out);
+  transition:
+    border-color var(--dur-short) var(--ease-out),
+    background var(--dur-short) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out);
 }
 
 .recordTampered {
-  border-top-color: var(--color-block);
-  background-color: var(--color-block-tint);
-  box-shadow: 0 20px 44px -26px rgba(166, 38, 38, 0.22);
+  border-color: var(--color-block-border);
+  background-color: #fff6f6;
+  box-shadow: 0 20px 44px -26px rgba(192, 35, 44, 0.18);
 }
 
 .recordCorrection {
-  border-top-color: var(--color-accent);
-  background-color: var(--color-approve-tint);
-  box-shadow: 0 20px 44px -26px rgba(29, 93, 150, 0.2);
+  border-color: var(--color-approve-border);
+  background-color: #f3f8ff;
+  box-shadow: 0 20px 44px -26px rgba(0, 102, 204, 0.16);
 }
 
 .recordHead {
@@ -243,16 +265,18 @@
 }
 
 .metaKey {
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
   font-weight: var(--weight-medium);
-  color: var(--color-muted);
+  letter-spacing: 0.02em;
+  color: #4b5563;
 }
 
 .metaVal {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  line-height: 1.42;
-  color: var(--color-ink);
+  line-height: 1.44;
+  color: #090b10;
   overflow-wrap: anywhere;
 }
 
@@ -280,8 +304,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding-block: var(--space-md);
-  border-top: var(--rule-hair) solid var(--color-rule);
+  margin-bottom: var(--space-lg);
+  padding: 0.875rem 1.125rem;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fafbfc 0%, #f3f5f8 100%);
+  box-shadow: inset 0 1px 0 #ffffff;
 }
 
 .cliLine {
@@ -366,9 +394,10 @@
   padding-block: var(--space-sm);
   border-bottom: var(--rule-hair) solid var(--color-rule);
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-template-columns: 8.75rem minmax(0, 1fr);
   gap: var(--space-md);
-  align-items: start;
+  align-items: center;
+  justify-items: start;
 }
 
 .statusMeaning {
@@ -402,8 +431,10 @@
   padding: var(--space-sm) var(--space-sm) var(--space-xs);
   border-bottom: var(--rule-hair) solid var(--color-rule-strong);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.71875rem;
   font-weight: var(--weight-medium);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--color-muted);
   white-space: nowrap;
 }
@@ -453,10 +484,11 @@
 .ownerReceiver {
   display: inline-flex;
   align-items: center;
-  padding: 0.0625rem 0.5rem;
+  padding: 0.125rem 0.5rem;
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.71875rem;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
 }
 

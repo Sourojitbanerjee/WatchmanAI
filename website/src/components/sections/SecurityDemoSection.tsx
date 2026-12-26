@@ -191,7 +191,7 @@ export function SecurityDemoSection() {
           clearProps: 'transform',
           scrollTrigger: {
             trigger: bench,
-            start: 'top 85%',
+            start: 'top 94%',
             once: true,
           },
         },

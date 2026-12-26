@@ -67,28 +67,28 @@
 }
 
 .fadeLeft {
-  mask-image: linear-gradient(to right, transparent 0, #000000 3rem, #000000 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000000 3rem, #000000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000000 4.5rem, #000000 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000000 4.5rem, #000000 100%);
 }
 
 .fadeRight {
-  mask-image: linear-gradient(to right, #000000 0, #000000 calc(100% - 3rem), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000000 0, #000000 calc(100% - 3rem), transparent 100%);
+  mask-image: linear-gradient(to right, #000000 0, #000000 calc(100% - 5rem), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000000 0, #000000 calc(100% - 5rem), transparent 100%);
 }
 
 .fadeLeft.fadeRight {
   mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000000 3rem,
-    #000000 calc(100% - 3rem),
+    #000000 4.5rem,
+    #000000 calc(100% - 5rem),
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000000 3rem,
-    #000000 calc(100% - 3rem),
+    #000000 4.5rem,
+    #000000 calc(100% - 5rem),
     transparent 100%
   );
 }
@@ -119,12 +119,14 @@
 
 .card {
   width: 100%;
-  min-height: 22rem;
+  min-height: 22.5rem;
   padding: var(--space-lg);
   border-radius: var(--radius-showcase);
-  border: var(--rule-hair) solid var(--color-rule);
-  background: linear-gradient(180deg, #0d0d10 0%, #070709 100%);
-  box-shadow: var(--shadow-edge-top);
+  border: 1px solid var(--color-glass-border);
+  background: var(--glass-bg-card);
+  backdrop-filter: blur(22px) saturate(118%);
+  -webkit-backdrop-filter: blur(22px) saturate(118%);
+  box-shadow: var(--glass-specular), 0 22px 48px -28px rgba(0, 0, 0, 0.85);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -135,20 +137,29 @@
   transition:
     transform var(--dur-short) var(--ease-out),
     border-color var(--dur-micro) var(--ease-out),
-    background-color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out),
     box-shadow var(--dur-short) var(--ease-out);
 }
 
 .card:hover {
-  transform: scale(1.018);
-  border-color: var(--color-rule-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 24px 48px -28px rgba(0, 0, 0, 0.9);
+  transform: scale(1.012);
+  border-color: var(--color-glass-border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 28px 56px -26px rgba(0, 0, 0, 0.92);
 }
 
 .cardSelected {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: linear-gradient(180deg, #131317 0%, #09090c 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.32);
+  background: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.088) 0%,
+    rgba(16, 19, 26, 0.84) 44%,
+    rgba(8, 10, 14, 0.92) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 26px 52px -26px rgba(0, 0, 0, 0.92);
 }
 
 .cardTop {
@@ -194,10 +205,10 @@
 
 .cardSummary {
   font-size: var(--text-label);
-  line-height: 1.48;
+  line-height: 1.54;
   color: var(--color-ink-2);
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -284,22 +295,26 @@
   width: 2.5rem;
   height: 2.5rem;
   border-radius: var(--radius-pill);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--color-glass-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   color: var(--color-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition:
-    background-color var(--dur-micro) var(--ease-out),
+    background var(--dur-micro) var(--ease-out),
     border-color var(--dur-micro) var(--ease-out),
     opacity var(--dur-micro) var(--ease-out),
     transform var(--dur-micro) var(--ease-out);
 }
 
 .arrowBtn:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--color-glass-border-strong);
   transform: scale(1.04);
 }
 
@@ -309,12 +324,16 @@
   cursor: default;
 }
 
-/* De-boxed hairline detail sheet directly on #000000 */
+/* Apple Liquid Glass detail showcase panel */
 .detailSheet {
   margin-top: var(--space-xl);
-  padding-block: var(--space-xl);
-  border-top: var(--rule-hair) solid var(--color-rule);
-  border-bottom: var(--rule-hair) solid var(--color-rule-subtle);
+  padding: var(--space-xl);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-showcase);
+  background: var(--glass-bg);
+  backdrop-filter: blur(26px) saturate(118%);
+  -webkit-backdrop-filter: blur(26px) saturate(118%);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
   display: grid;
   grid-template-columns: minmax(0, 4.6fr) minmax(0, 7.4fr);
   gap: var(--space-2xl);
@@ -351,24 +370,6 @@
   line-height: 1.55;
   color: var(--color-ink-2);
   max-width: 44ch;
-}
-
-.containmentVisualWrap {
-  margin-top: var(--space-md);
-  width: min(14.5rem, 100%);
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse 84% 84% at 50% 50%, #000000 58%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 84% 84% at 50% 50%, #000000 58%, transparent 100%);
-}
-
-.containmentVisual {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  mix-blend-mode: lighten;
-  opacity: 0.78;
 }
 
 .detailContentCol {
@@ -512,10 +513,6 @@
   .detailSheet {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-lg);
-  }
-
-  .containmentVisualWrap {
-    display: none;
   }
 
   .exclusions {

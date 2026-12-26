@@ -11,7 +11,6 @@ import {
   Plus,
   Shield,
 } from 'lucide-react';
-import visualContainment from '../../assets/visual-containment.jpg';
 import {
   CAPABILITY_FILTERS,
   CAPABILITY_ITEMS,
@@ -21,7 +20,7 @@ import type { CapabilityItem, CapabilityStatus } from '../../data/capabilities';
 import { cn } from '../../lib/cn';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
 import { DURATION, EASE_OUT } from '../../lib/motion';
-import { SectionShell } from '../ui';
+import { SectionShell, ThreeCapabilityCore } from '../ui';
 import styles from './CapabilitiesSection.module.css';
 
 type FilterId = 'all' | CapabilityStatus;
@@ -103,7 +102,7 @@ export function CapabilitiesSection() {
         clearProps: 'transform,opacity',
         scrollTrigger: {
           trigger: scope.querySelector('[data-cap-track]'),
-          start: 'top 86%',
+          start: 'top 94%',
           once: true,
         },
       });
@@ -291,15 +290,7 @@ export function CapabilitiesSection() {
                   <h3 className={styles.sheetTitle}>{activeItem.domain}</h3>
                   <p className={styles.sheetSummary}>{activeItem.summary}</p>
 
-                  <div className={styles.containmentVisualWrap} aria-hidden="true">
-                    <img
-                      src={visualContainment}
-                      alt=""
-                      className={styles.containmentVisual}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  </div>
+                  <ThreeCapabilityCore status={activeItem.status} />
                 </div>
 
                 <div className={styles.detailContentCol}>

@@ -2,42 +2,23 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-panel);
-  background-color: var(--color-paper-void);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-showcase);
+  background: var(--glass-bg);
+  backdrop-filter: blur(26px) saturate(118%);
+  -webkit-backdrop-filter: blur(26px) saturate(118%);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
   overflow: hidden;
 }
 
 .diagramFrame {
   position: relative;
   overflow: hidden;
-  background-color: var(--color-paper-void);
+  background-color: transparent;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
   background-size: 36px 36px;
-}
-
-/* Machined containment rings blending quietly into the right edge on #000000 */
-.bgVisual {
-  position: absolute;
-  right: -5%;
-  top: 50%;
-  transform: translateY(-50%);
-  width: min(36rem, 52%);
-  height: auto;
-  opacity: 0.22;
-  mix-blend-mode: lighten;
-  pointer-events: none;
-  user-select: none;
-  mask-image:
-    radial-gradient(ellipse 72% 72% at 62% 50%, #000 32%, transparent 94%),
-    linear-gradient(to right, transparent 0%, #000 42%, #000 100%);
-  mask-composite: intersect;
-  -webkit-mask-image:
-    radial-gradient(ellipse 72% 72% at 62% 50%, #000 32%, transparent 94%),
-    linear-gradient(to right, transparent 0%, #000 42%, #000 100%);
-  -webkit-mask-composite: source-in;
 }
 
 .svgScroll {
@@ -223,13 +204,13 @@
 }
 
 .bypassLabelBg {
-  fill: #050506;
-  stroke: rgba(255, 255, 255, 0.08);
+  fill: #090b10;
+  stroke: rgba(255, 255, 255, 0.14);
   stroke-width: 1;
 }
 
 .bypassLabel {
-  fill: var(--color-muted);
+  fill: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: 10.2px;
   transition-property: fill;
@@ -245,21 +226,21 @@
 }
 
 .nodeRect {
-  fill: #08080a;
-  stroke: rgba(255, 255, 255, 0.11);
+  fill: rgba(16, 19, 27, 0.92);
+  stroke: rgba(255, 255, 255, 0.16);
   stroke-width: 1;
   transition-property: fill, stroke;
   transition-duration: var(--dur-short);
 }
 
 .nodeGroup:hover .nodeRect {
-  fill: #101013;
-  stroke: rgba(255, 255, 255, 0.24);
+  fill: rgba(24, 29, 40, 0.96);
+  stroke: rgba(255, 255, 255, 0.30);
 }
 
 .nodeActive .nodeRect {
-  fill: #101014;
-  stroke: var(--color-accent);
+  fill: rgba(22, 27, 38, 0.98);
+  stroke: var(--color-accent-hi);
   stroke-width: 1.25;
 }
 
@@ -315,8 +296,8 @@
   padding: 0;
   min-inline-size: 0;
   border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: #030304;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.022);
 }
 
 .selectorButton {
@@ -324,7 +305,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.1875rem;
+  gap: 0.25rem;
   padding: var(--space-md) var(--space-md);
   border: 0;
   border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
@@ -341,14 +322,18 @@
 }
 
 .selectorButton:hover {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: rgba(255, 255, 255, 0.045);
   color: var(--color-ink);
 }
 
 .selectorActive {
-  background-color: rgba(255, 255, 255, 0.045);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
   color: var(--color-ink);
-  box-shadow: inset 0 2px 0 var(--color-accent);
+  box-shadow: inset 0 2px 0 var(--color-accent-hi);
 }
 
 .selectorIndex {
@@ -393,12 +378,6 @@
 @media (max-width: 39.99rem) {
   .svgScroll {
     padding: var(--space-md);
-  }
-
-  .bgVisual {
-    width: 85%;
-    right: -12%;
-    opacity: 0.16;
   }
 
   .selectorStrip {

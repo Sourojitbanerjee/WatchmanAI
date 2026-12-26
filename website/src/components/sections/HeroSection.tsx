@@ -1,27 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import visualBoundary from '../../assets/visual-boundary.jpg';
 import { REPO_URL } from '../../data/navigation';
 import type { HeroPreviewCase } from '../../data/heroPreview';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
-import { cn } from '../../lib/cn';
 import {
   CrosshairRow,
   KineticPill,
+  OglAuraCanvas,
   RollingText,
   ScrambleLabel,
   TextReveal,
-  ThreeBoundaryScene,
 } from '../ui';
 import { HeroBoundaryPreview } from './HeroBoundaryPreview';
 import styles from './HeroSection.module.css';
 
 const HERO_SPECS = ['Go 1.26', 'Receipt v2', 'Apache-2.0', 'Pre-release'] as const;
 
-export function HeroSection() {
+interface HeroSectionProps {
+  onOpenConsole?: () => void;
+}
+
+export function HeroSection({ onOpenConsole }: HeroSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
-  const visualParallaxRef = useRef<HTMLDivElement>(null);
-  const visualImageRef = useRef<HTMLImageElement>(null);
-  const ambientGlowRef = useRef<HTMLDivElement>(null);
   const copyGroupRef = useRef<HTMLDivElement>(null);
   const previewColumnRef = useRef<HTMLDivElement>(null);
   const [activeTone, setActiveTone] = useState<HeroPreviewCase['id']>('block');
@@ -46,51 +45,23 @@ export function HeroSection() {
 
       if (previewColumnRef.current) {
         gsap.from(previewColumnRef.current, {
-          y: 24,
+          y: 26,
           opacity: 0,
           scale: 0.985,
-          duration: 0.95,
-          delay: 0.18,
-          ease: 'power3.out',
+          duration: 0.98,
+          delay: 0.14,
+          ease: 'power4.out',
           clearProps: 'transform,opacity',
         });
-      }
 
-      if (visualImageRef.current) {
-        gsap.from(visualImageRef.current, {
-          opacity: 0,
-          scale: 0.95,
-          duration: 1.2,
-          ease: 'power2.out',
-          clearProps: 'transform,opacity',
-        });
-      }
-
-      if (visualParallaxRef.current) {
-        gsap.to(visualParallaxRef.current, {
-          yPercent: 14,
-          scale: 1.07,
-          opacity: 0.16,
+        gsap.to(previewColumnRef.current, {
+          y: -28,
           ease: 'none',
           scrollTrigger: {
             trigger: section,
             start: 'top top',
             end: 'bottom top',
-            scrub: 0.65,
-          },
-        });
-      }
-
-      if (ambientGlowRef.current) {
-        gsap.to(ambientGlowRef.current, {
-          yPercent: 18,
-          opacity: 0.22,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: section,
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.8,
+            scrub: 0.55,
           },
         });
       }
@@ -106,33 +77,8 @@ export function HeroSection() {
       aria-labelledby="hero-heading"
       className={styles.hero}
     >
-      <ThreeBoundaryScene tone={activeTone} />
-
-      <div
-        ref={ambientGlowRef}
-        className={cn(
-          styles.ambientTone,
-          activeTone === 'block' && styles.ambientBlock,
-          activeTone === 'allow' && styles.ambientAllow,
-          activeTone === 'approve' && styles.ambientApprove,
-        )}
-        aria-hidden="true"
-      />
-
-      <div className={styles.visualStage} aria-hidden="true">
-        <div ref={visualParallaxRef} className={styles.visualParallax}>
-          <img
-            ref={visualImageRef}
-            src={visualBoundary}
-            alt=""
-            className={styles.visualImage}
-            loading="eager"
-            decoding="async"
-          />
-        </div>
-      </div>
-
-      <div className={styles.vignette} aria-hidden="true" />
+      {/* Pure Lusion-tier OGL silk-obsidian GLSL backdrop — zero photo slab bleed */}
+      <OglAuraCanvas tone={activeTone} />
 
       <div className={`container grid-12 ${styles.inner}`}>
         <div ref={copyGroupRef} className={styles.copyColumn}>
@@ -162,12 +108,17 @@ export function HeroSection() {
               label="View on GitHub"
               tone="light"
             />
-            <KineticPill
-              href="#demo"
-              label="Walkthrough"
-              tone="dark"
-            />
-            <a href="#/console" className={styles.ctaLink}>
+            <KineticPill href="#demo" label="Walkthrough" tone="dark" />
+            <a
+              href="#/console"
+              className={styles.ctaLink}
+              onClick={(e) => {
+                if (onOpenConsole) {
+                  e.preventDefault();
+                  onOpenConsole();
+                }
+              }}
+            >
               <RollingText text="Open Console" />
             </a>
           </div>

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { SiteFooter } from './components/layout/SiteFooter';
 import { SiteHeader } from './components/layout/SiteHeader';
 import { ArchitectureSection } from './components/sections/ArchitectureSection';
@@ -10,8 +10,8 @@ import { HeroSection } from './components/sections/HeroSection';
 import { IntegrationsSection } from './components/sections/IntegrationsSection';
 import { NetworkSecuritySection } from './components/sections/NetworkSecuritySection';
 import { SecurityDemoSection } from './components/sections/SecurityDemoSection';
-import { CommandPalette, ScrollRail } from './components/ui';
-import { initSmoothScroll, smoothScrollToAnchor } from './lib/gsapEngine';
+import { CommandPalette, CurtainTransition, ScrollRail } from './components/ui';
+import { initSmoothScroll, prefersReducedMotion, smoothScrollToAnchor } from './lib/gsapEngine';
 import type { ConsoleViewId } from './data/consoleData';
 
 const ConsoleApp = lazy(async () => {
@@ -43,10 +43,10 @@ function parseHashRoute(): { mode: 'site' | 'console'; view: ConsoleViewId } {
 }
 
 /**
- * Dual-surface WatchmanAI frontend:
- *  - Default route (`/`): Pure obsidian #000 Apple × Framer × Palantir experience powered by Lenis + GSAP ScrollTrigger + Three.js.
- *  - Console route (`#/console`): Linear/Bloomberg-inspired simulated operations workspace (lazy-loaded).
- *  - Global `⌘K` / `Ctrl+K` Command Palette links both surfaces cleanly.
+ * Dual-surface WatchmanAI frontend (v7.0):
+ *  - Default route (`/`): Luxury smoked-obsidian experience powered by OGL, Three.js, Lottie, GSAP, Lenis, and Motion.
+ *  - Console route (`#/console`): Precision inspection workspace (lazy-loaded).
+ *  - Barba-inspired GSAP `CurtainTransition` bridges surface switches cleanly inside React 19.
  */
 export function App() {
   const initial = parseHashRoute();
@@ -55,27 +55,67 @@ export function App() {
   const [consoleEventId, setConsoleEventId] = useState<string | undefined>(undefined);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [transition, setTransition] = useState<{ key: string; label: string }>({
+    key: 'init',
+    label: 'Watchman',
+  });
+  const pendingTimerRef = useRef<number | null>(null);
 
-  const openConsole = useCallback((view: ConsoleViewId = 'overview', eventId?: string) => {
-    setMode('console');
-    setConsoleView(view);
-    setConsoleEventId(eventId);
-    window.location.hash = view === 'overview' ? '/console' : `/console/${view}`;
-    window.scrollTo({ top: 0 });
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+    };
   }, []);
 
-  const openSite = useCallback((anchor?: string) => {
-    setMode('site');
-    if (anchor) {
-      window.location.hash = anchor;
-      window.setTimeout(() => smoothScrollToAnchor(anchor), 40);
-    } else {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      window.scrollTo({ top: 0 });
-    }
-  }, []);
+  const openConsole = useCallback(
+    (view: ConsoleViewId = 'overview', eventId?: string) => {
+      const swap = () => {
+        setMode('console');
+        setConsoleView(view);
+        setConsoleEventId(eventId);
+        window.location.hash = view === 'overview' ? '/console' : `/console/${view}`;
+        window.scrollTo({ top: 0 });
+      };
 
-  // Initialize Lenis smooth inertia scroll synchronized to GSAP ScrollTrigger on marketing site only
+      if (mode === 'console' || prefersReducedMotion()) {
+        swap();
+        return;
+      }
+
+      setTransition({ key: `to-console-${Date.now()}`, label: 'Watchman Console' });
+      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = window.setTimeout(swap, 290);
+    },
+    [mode],
+  );
+
+  const openSite = useCallback(
+    (anchor?: string) => {
+      const swap = () => {
+        setMode('site');
+        if (anchor) {
+          window.location.hash = anchor;
+          window.setTimeout(() => smoothScrollToAnchor(anchor), 50);
+        } else {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          window.scrollTo({ top: 0 });
+        }
+      };
+
+      if (mode === 'site' || prefersReducedMotion()) {
+        swap();
+        return;
+      }
+
+      setTransition({ key: `to-site-${Date.now()}`, label: 'Watchman Overview' });
+      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = window.setTimeout(swap, 290);
+    },
+    [mode],
+  );
+
   useEffect(() => {
     if (mode !== 'site') return;
     return initSmoothScroll((p) => setScrollProgress(p));
@@ -109,6 +149,8 @@ export function App() {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
+
+      <CurtainTransition transitionKey={transition.key} label={transition.label} />
 
       {mode === 'console' ? (
         <Suspense
@@ -145,7 +187,7 @@ export function App() {
           />
           <ScrollRail progress={scrollProgress} />
           <main id="main-content">
-            <HeroSection />
+            <HeroSection onOpenConsole={() => openConsole('overview')} />
             <SecurityDemoSection />
             <ArchitectureSection />
             <CapabilitiesSection />

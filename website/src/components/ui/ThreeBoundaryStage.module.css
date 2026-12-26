@@ -1,0 +1,160 @@
+.stage {
+  position: relative;
+  height: 15.25rem;
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 6, 9, 0.58) 0%,
+    rgba(3, 4, 7, 0.72) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -22px 44px rgba(0, 0, 0, 0.45);
+}
+
+.canvasHost {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Subtle concave optical depth vignette letting liquid silk show through */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 88% 82% at 50% 48%,
+    transparent 42%,
+    rgba(5, 7, 13, 0.36) 100%
+  );
+}
+
+.cornerLeft,
+.cornerRight {
+  position: absolute;
+  top: 0.875rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  pointer-events: none;
+}
+
+.cornerLeft {
+  left: 1rem;
+  align-items: flex-start;
+}
+
+.cornerRight {
+  right: 1rem;
+  align-items: flex-end;
+}
+
+.cornerKicker {
+  font-family: var(--font-mono);
+  font-size: 0.65625rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(244, 246, 250, 0.5);
+}
+
+.cornerValue {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+}
+
+.cornerValue[data-tone='block'] {
+  color: var(--color-block);
+}
+
+.cornerValue[data-tone='allow'] {
+  color: var(--color-allow);
+}
+
+.cornerValue[data-tone='approve'] {
+  color: var(--color-approve);
+}
+
+.stageMark {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 0.65625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(244, 246, 250, 0.42);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Reduced-motion / WebGL-unavailable luxury hardware fallback */
+.fallbackStage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(108, 182, 255, 0.09), transparent 70%);
+}
+
+.stage[data-tone='block'] .fallbackStage {
+  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(206, 216, 236, 0.08), transparent 70%);
+}
+
+.stage[data-tone='allow'] .fallbackStage {
+  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(48, 209, 88, 0.11), transparent 70%);
+}
+
+.fallbackBracket,
+.fallbackBracketRight {
+  width: 0.9rem;
+  height: 5.5rem;
+  border: 2px solid rgba(244, 246, 250, 0.72);
+  border-right: 0;
+  border-radius: 3px 0 0 3px;
+}
+
+.fallbackBracketRight {
+  transform: rotate(180deg);
+}
+
+.fallbackSeam {
+  width: 2px;
+  height: 6.2rem;
+  border-radius: 2px;
+  background-color: var(--color-accent);
+  box-shadow: 0 0 18px var(--color-accent);
+}
+
+.stage[data-tone='block'] .fallbackSeam {
+  background-color: var(--color-block);
+  box-shadow: 0 0 18px var(--color-block);
+}
+
+.stage[data-tone='allow'] .fallbackSeam {
+  background-color: var(--color-allow);
+  box-shadow: 0 0 18px var(--color-allow);
+}
+
+@media (max-width: 39.99rem) {
+  .stage {
+    height: 13.25rem;
+  }
+}

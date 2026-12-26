@@ -11,85 +11,108 @@
 :root {
   color-scheme: dark;
 
-  /* Cool smoked-obsidian surface ladder */
-  --color-paper-void: #050608;
-  --color-paper: #08090c;
-  --color-paper-deep: #0d1016;
-  --color-paper-2: #12161f;
-  --color-paper-3: #181d29;
-  --color-paper-4: #202636;
+  /* Pure neutral obsidian-graphite ramp (zero muddy purple/brown cast) */
+  --color-paper-void: #050507;
+  --color-paper: #07080a;
+  --color-paper-deep: #0b0c10;
+  --color-paper-2: #111319;
+  --color-paper-3: #171a22;
+  --color-paper-4: #1e222d;
 
   /* Crisp luminance wireframes */
-  --color-rule-subtle: rgba(244, 246, 250, 0.07);
-  --color-rule: rgba(244, 246, 250, 0.12);
-  --color-rule-strong: rgba(244, 246, 250, 0.24);
+  --color-rule-subtle: rgba(255, 255, 255, 0.068);
+  --color-rule: rgba(255, 255, 255, 0.11);
+  --color-rule-strong: rgba(255, 255, 255, 0.21);
 
-  /* Stark WCAG AA+ ink hierarchy inspired by Lusion's crisp white/silver contrast */
-  --color-ink: #f5f7fb;       /* ~18.7:1 on #08090c */
-  --color-ink-2: #cdd3df;     /* ~12.8:1 on #08090c */
-  --color-muted: #969eae;     /* ~7.4:1 on #08090c, ~6.4:1 on #12161f */
-  --color-faint: #6f7787;     /* dividers, crosshairs, disabled */
+  /* Stark crisp monochrome ink ramp (Apple Pro high-legibility AAA/AA+ on obsidian) */
+  --color-ink: #f8f9fb;       /* ~19.3:1 on #07080a */
+  --color-ink-2: #d4d9e3;     /* ~13.9:1 on #07080a */
+  --color-muted: #9fa6b5;     /* ~8.0:1 on #07080a, ~7.2:1 on #111319 */
+  --color-faint: #788091;
 
-  /* Precision Cobalt accent: bridges Palantir Blueprint with Lusion's electric blue `#1a2ffb` */
-  --color-accent: #5ca8ff;
-  --color-accent-hi: #96cbff;
-  --color-accent-flood: #1a4fff; /* Lusion-inspired crisp button flood fill on hover */
-  --color-accent-dim: #2457a8;
-  --color-accent-ink: #05080f;
-  --color-focus: #8ac6ff;
+  /* Precision Apple Pro sapphire accent */
+  --color-accent: #409cff;
+  --color-accent-hi: #80bfff;
+  --color-accent-flood: #0a58ff;
+  --color-accent-dim: #1d4ed8;
+  --color-accent-ink: #05070a;
+  --color-focus: #6cb4ff;
 
-  /* Six unmistakably distinct CVD-safe enforcement hues */
-  --color-allow: #43df9f;     /* R6 — Emerald Mint */
-  --color-warn: #f7c04a;      /* R5 — Amber */
-  --color-approve: #78c0ff;   /* R4 — Cobalt */
-  --color-contain: #ff8b57;   /* R2 — Signal Orange */
-  --color-block: #ff757f;     /* R3 — Coral-Red */
-  --color-kill: #ff5fa3;      /* R1 — Critical Magenta */
+  /* Six pure, zero-mud CVD-safe enforcement hues (crisp crimson, emerald, gold, sapphire) */
+  --color-allow: #30d158;     /* R6 — Pure Emerald */
+  --color-warn: #ffd043;      /* R5 — Pure Gold Amber */
+  --color-approve: #409cff;   /* R4 — Optical Sapphire */
+  --color-contain: #ff8f40;   /* R2 — Signal Tangerine */
+  --color-block: #ff4558;     /* R3 — Pure Signal Crimson (zero salmon-pink) */
+  --color-kill: #f43f8e;      /* R1 — Critical Magenta */
 
   /* Crisp syntax tokens */
-  --color-syn-key: #96cbff;
-  --color-syn-str: #7de0b8;
-  --color-syn-num: #f4c977;
-  --color-syn-bool: #8bbcf7;
-  --color-syn-comment: #767f90;
-  --color-syn-punct: #868fa0;
-  --color-syn-flag: #82d7ea;
-  --color-syn-header: #bce0ff;
+  --color-syn-key: #82bfff;
+  --color-syn-str: #6ee7a0;
+  --color-syn-num: #ffd66b;
+  --color-syn-bool: #7ab8ff;
+  --color-syn-comment: #767d8c;
+  --color-syn-punct: #868e9e;
+  --color-syn-flag: #7ad8ef;
+  --color-syn-header: #b8dcff;
 
-  /* Smoked-obsidian translucent layers */
-  --color-glass-nav: rgba(8, 9, 12, 0.80);
-  --color-glass-panel: rgba(13, 16, 22, 0.84);
-  --color-glass-inspector: rgba(13, 16, 22, 0.92);
-  --color-glass-border: rgba(244, 246, 250, 0.10);
-  --color-glass-border-strong: rgba(244, 246, 250, 0.20);
-  --color-glass-edge: rgba(244, 246, 250, 0.13);
-  --color-glass-sheen: rgba(244, 246, 250, 0.05);
-  --color-glass-sheen-end: rgba(244, 246, 250, 0);
-  --color-grid-line: rgba(244, 246, 250, 0.036);
+  /* Crystal-clear dark Apple Liquid Glass tokens (zero milky white wash) */
+  --color-glass-nav: rgba(7, 8, 11, 0.62);
+  --color-glass-panel: rgba(11, 13, 18, 0.56);
+  --color-glass-inspector: rgba(11, 13, 18, 0.72);
+  --color-glass-border: rgba(255, 255, 255, 0.13);
+  --color-glass-border-strong: rgba(255, 255, 255, 0.24);
+  --color-glass-edge: rgba(255, 255, 255, 0.30);
+  --color-glass-sheen: rgba(255, 255, 255, 0.05);
+  --color-glass-sheen-end: rgba(255, 255, 255, 0);
+  --color-grid-line: rgba(255, 255, 255, 0.032);
+  --glass-bg: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.052) 0%,
+    rgba(12, 14, 19, 0.74) 36%,
+    rgba(6, 7, 10, 0.88) 100%
+  );
+  --glass-bg-card: linear-gradient(
+    166deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(13, 15, 20, 0.76) 46%,
+    rgba(7, 8, 11, 0.88) 100%
+  );
+  --glass-bg-inset: linear-gradient(
+    180deg,
+    rgba(4, 5, 8, 0.76) 0%,
+    rgba(6, 7, 10, 0.88) 100%
+  );
+  --glass-specular:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.045);
+  --glass-shadow:
+    0 28px 68px -28px rgba(0, 0, 0, 0.88),
+    0 0 0 0.5px rgba(255, 255, 255, 0.05);
 
-  /* Tinted semantic surfaces & borders */
-  --color-accent-tint: rgba(92, 168, 255, 0.12);
-  --color-accent-border: rgba(92, 168, 255, 0.36);
-  --color-allow-tint: rgba(67, 223, 159, 0.10);
-  --color-allow-border: rgba(67, 223, 159, 0.34);
-  --color-warn-tint: rgba(247, 192, 74, 0.10);
-  --color-warn-border: rgba(247, 192, 74, 0.34);
-  --color-approve-tint: rgba(120, 192, 255, 0.12);
-  --color-approve-border: rgba(120, 192, 255, 0.34);
-  --color-contain-tint: rgba(255, 139, 87, 0.12);
-  --color-contain-border: rgba(255, 139, 87, 0.38);
-  --color-block-tint: rgba(255, 117, 127, 0.11);
-  --color-block-border: rgba(255, 117, 127, 0.36);
-  --color-kill-tint: rgba(255, 95, 163, 0.14);
-  --color-kill-border: rgba(255, 95, 163, 0.48);
+  /* Clean semantic tints (never muddy mauve/brown) */
+  --color-accent-tint: rgba(64, 156, 255, 0.12);
+  --color-accent-border: rgba(64, 156, 255, 0.36);
+  --color-allow-tint: rgba(48, 209, 88, 0.10);
+  --color-allow-border: rgba(48, 209, 88, 0.34);
+  --color-warn-tint: rgba(255, 208, 67, 0.10);
+  --color-warn-border: rgba(255, 208, 67, 0.34);
+  --color-approve-tint: rgba(64, 156, 255, 0.12);
+  --color-approve-border: rgba(64, 156, 255, 0.36);
+  --color-contain-tint: rgba(255, 143, 64, 0.11);
+  --color-contain-border: rgba(255, 143, 64, 0.36);
+  --color-block-tint: rgba(255, 69, 88, 0.11);
+  --color-block-border: rgba(255, 69, 88, 0.38);
+  --color-kill-tint: rgba(244, 63, 142, 0.13);
+  --color-kill-border: rgba(244, 63, 142, 0.44);
 
   --color-shadow-float: rgba(0, 0, 0, 0.80);
   --color-shadow-deep: 0 36px 88px -32px rgba(0, 0, 0, 0.90);
 
-  /* Watchman v6.0 Typography: Aeonik-class Geist Variable + Inter opsz + Lusion's exact IBM Plex Mono */
-  --font-display: "Geist Variable", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-body: "Inter Variable", "Geist Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "IBM Plex Mono", "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Watchman v7.2 Typography: Apple SF Pro-grade Inter Tight + Inter opsz + JetBrains Mono */
+  --font-display: "Inter Tight Variable", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Monumental Lusion-proportioned fluid display scale (weight 400 discipline!) */
   --text-display: clamp(3rem, 5.4vw, 5.125rem);
@@ -159,34 +182,34 @@
   --dur-lusion: 400ms;
   --dur-long: 540ms;
 
-  /* Lusion-inspired cool off-white archival polarity flip (`#f0f1f6`, echoing `#f0f1fa`) */
-  --color-archival-paper: #f0f1f6;
-  --color-archival-paper-2: #e6e8f0;
-  --color-archival-paper-3: #d9dce8;
-  --color-archival-rule: rgba(8, 10, 16, 0.12);
-  --color-archival-rule-strong: rgba(8, 10, 16, 0.28);
-  --color-archival-ink: #07080c;
-  --color-archival-ink-2: #2f3442;
-  --color-archival-muted: #52596b;
-  --color-archival-accent: #143ce6;
-  --color-archival-allow: #0e6644;
-  --color-archival-allow-tint: rgba(14, 102, 68, 0.09);
-  --color-archival-allow-border: rgba(14, 102, 68, 0.30);
-  --color-archival-warn: #8a5209;
-  --color-archival-warn-tint: rgba(138, 82, 9, 0.09);
-  --color-archival-warn-border: rgba(138, 82, 9, 0.30);
-  --color-archival-contain: #b43c12;
-  --color-archival-contain-tint: rgba(180, 60, 18, 0.09);
-  --color-archival-contain-border: rgba(180, 60, 18, 0.30);
-  --color-archival-block: #a61e2b;
-  --color-archival-block-tint: rgba(166, 30, 43, 0.09);
-  --color-archival-block-border: rgba(166, 30, 43, 0.30);
-  --color-archival-kill: #a31552;
-  --color-archival-kill-tint: rgba(163, 21, 82, 0.10);
-  --color-archival-kill-border: rgba(163, 21, 82, 0.36);
-  --color-archival-approve: #143ce6;
-  --color-archival-approve-tint: rgba(20, 60, 230, 0.09);
-  --color-archival-approve-border: rgba(20, 60, 230, 0.30);
+  /* Apple × OpenSRE pure-white Evidence surface tokens (pure jewel hues, zero muddy pastels) */
+  --color-archival-paper: #ffffff;
+  --color-archival-paper-2: #f6f7f9;
+  --color-archival-paper-3: #ebedf2;
+  --color-archival-rule: rgba(15, 23, 42, 0.095);
+  --color-archival-rule-strong: rgba(15, 23, 42, 0.19);
+  --color-archival-ink: #090b10;
+  --color-archival-ink-2: #2f3745;
+  --color-archival-muted: #505868;
+  --color-archival-accent: #0060c8;
+  --color-archival-allow: #057a55;
+  --color-archival-allow-tint: rgba(5, 122, 85, 0.055);
+  --color-archival-allow-border: rgba(5, 122, 85, 0.22);
+  --color-archival-warn: #b45309;
+  --color-archival-warn-tint: rgba(217, 119, 6, 0.065);
+  --color-archival-warn-border: rgba(217, 119, 6, 0.24);
+  --color-archival-contain: #c2410c;
+  --color-archival-contain-tint: rgba(194, 65, 12, 0.06);
+  --color-archival-contain-border: rgba(194, 65, 12, 0.22);
+  --color-archival-block: #c81e1e;
+  --color-archival-block-tint: rgba(200, 30, 30, 0.055);
+  --color-archival-block-border: rgba(200, 30, 30, 0.22);
+  --color-archival-kill: #be185d;
+  --color-archival-kill-tint: rgba(190, 24, 93, 0.06);
+  --color-archival-kill-border: rgba(190, 24, 93, 0.24);
+  --color-archival-approve: #0060c8;
+  --color-archival-approve-tint: rgba(0, 96, 200, 0.06);
+  --color-archival-approve-border: rgba(0, 96, 200, 0.24);
 }
 
 [data-surface='archival'] {
@@ -202,7 +225,8 @@
   --color-ink-2: var(--color-archival-ink-2);
   --color-muted: var(--color-archival-muted);
   --color-accent: var(--color-archival-accent);
-  --color-accent-ink: #f5f7fb;
+  --color-accent-hi: #0052a3;
+  --color-accent-ink: #ffffff;
   --color-focus: var(--color-archival-accent);
   --color-allow: var(--color-archival-allow);
   --color-allow-tint: var(--color-archival-allow-tint);

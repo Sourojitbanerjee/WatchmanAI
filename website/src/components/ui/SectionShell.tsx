@@ -69,7 +69,6 @@ export function SectionShell({
             id={headingId}
             text={title}
             mutedSuffix={mutedTitle}
-            parallax
           />
           {lead && <p className={styles.lead}>{lead}</p>}
         </div>

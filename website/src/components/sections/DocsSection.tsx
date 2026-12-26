@@ -145,7 +145,7 @@ export function DocsSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: layoutEl,
-            start: 'top 84%',
+            start: 'top 94%',
             once: true,
           },
         });
@@ -161,7 +161,7 @@ export function DocsSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: layoutEl,
-            start: 'top 82%',
+            start: 'top 94%',
             once: true,
           },
         });
@@ -177,7 +177,7 @@ export function DocsSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: readerEl,
-            start: 'top 86%',
+            start: 'top 94%',
             once: true,
           },
         });

@@ -1,0 +1,35 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: #050608;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 46% 44% at 72% 46%, rgba(64, 156, 255, 0.12), transparent 68%),
+    linear-gradient(180deg, #050507 0%, #07080a 100%);
+  transition: background 500ms var(--ease-out);
+}
+
+.fallback[data-tone='block'] {
+  background:
+    radial-gradient(ellipse 42% 40% at 72% 46%, rgba(196, 206, 226, 0.10), transparent 65%),
+    linear-gradient(180deg, #050507 0%, #07080a 100%);
+}
+
+.fallback[data-tone='allow'] {
+  background:
+    radial-gradient(ellipse 40% 38% at 72% 46%, rgba(48, 209, 88, 0.10), transparent 65%),
+    linear-gradient(180deg, #050507 0%, #07080a 100%);
+}

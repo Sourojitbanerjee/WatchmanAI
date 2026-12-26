@@ -16,8 +16,36 @@ html {
   -webkit-text-size-adjust: 100%;
   font-synthesis: none;
   font-optical-sizing: auto;
-  font-feature-settings: "cv01" 1, "cv05" 1, "cv09" 1, "cv11" 1, "ss03" 1;
-  scrollbar-color: rgba(146, 153, 168, 0.34) #08090c;
+  font-feature-settings: "cv01" 1, "cv02" 1, "cv05" 1, "cv09" 1, "cv11" 1, "ss03" 1;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+/* Sleek Apple-style thin translucent scrollbars (eliminates thick grey OS bars) */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-surface='archival'] *::-webkit-scrollbar-thumb {
+  background-color: rgba(15, 23, 42, 0.16);
+}
+
+[data-surface='archival'] *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(15, 23, 42, 0.28);
 }
 
 body {
@@ -74,25 +102,29 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-medium);
   color: var(--color-ink);
   overflow-wrap: break-word;
   min-width: 0;
   text-wrap: balance;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
 }
 
-/* Lusion Aeonik-inspired weight 400 monumental display rhythm */
+/* Apple SF Pro Display-grade optical tracking on Inter Tight Variable */
 h1 {
   font-size: var(--text-display);
-  line-height: 0.99;
-  letter-spacing: -0.034em;
+  font-weight: var(--weight-medium);
+  line-height: 1.01;
+  letter-spacing: -0.032em;
   max-width: 15ch;
 }
 
 h2 {
   font-size: var(--text-section);
-  line-height: 1.02;
-  letter-spacing: -0.03em;
+  font-weight: var(--weight-medium);
+  line-height: 1.1;
+  letter-spacing: -0.028em;
   max-width: 22ch;
 }
 
@@ -188,7 +220,7 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision syntax token colors calibrated for #000 obsidian */
+/* Precision syntax token colors calibrated for smoked-obsidian surfaces */
 .tok-key { color: var(--color-syn-key); }
 .tok-str { color: var(--color-syn-str); }
 .tok-num { color: var(--color-syn-num); }

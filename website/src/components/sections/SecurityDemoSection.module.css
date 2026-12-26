@@ -38,11 +38,14 @@
   text-decoration-color: var(--color-accent);
 }
 
-/* Single outer hairline sheet on pure #000000 — zero nested rounded boxes inside */
+/* Apple Liquid Glass inspection workbench */
 .workbench {
-  background-color: var(--color-paper-deep);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-panel);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(122%);
+  -webkit-backdrop-filter: blur(28px) saturate(122%);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-showcase);
+  box-shadow: var(--glass-specular), var(--glass-shadow);
   overflow: hidden;
 }
 
@@ -54,8 +57,8 @@
   justify-content: space-between;
   gap: var(--space-sm) var(--space-md);
   padding: 0.75rem var(--space-lg);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: #030304;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.028);
 }
 
 .pathMeta {
@@ -154,11 +157,11 @@
 
 /* Left scenario rail */
 .rail {
-  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.09);
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background-color: var(--color-paper-deep);
+  background: rgba(255, 255, 255, 0.014);
 }
 
 .railGroup + .railGroup {
@@ -214,12 +217,17 @@
 }
 
 .scenarioButton:hover {
-  background-color: rgba(255, 255, 255, 0.025);
+  background-color: rgba(255, 255, 255, 0.036);
   color: var(--color-ink);
 }
 
 .scenarioActive {
-  background-color: rgba(255, 255, 255, 0.04);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--color-ink);
 }
 
@@ -228,7 +236,7 @@
   inset-block: 0;
   left: 0;
   width: 2px;
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-hi);
 }
 
 .scenarioMeta {
@@ -288,7 +296,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background-color: var(--color-paper-deep);
+  background: transparent;
 }
 
 /* Monumental Framer focal status readout */
@@ -627,7 +635,7 @@
 .bentoSplit {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-columns: minmax(0, 6.2fr) minmax(0, 5.8fr);
 }
 
 .splitMain {
@@ -829,7 +837,7 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  background-color: #030304;
+  background: var(--glass-bg-inset);
 }
 
 .codeViewport {
@@ -860,12 +868,14 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  background-color: transparent;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .flatCodeBlock > div:first-child {
-  background-color: transparent;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding-inline: var(--space-lg);
 }
 
@@ -873,11 +883,19 @@
   padding: var(--space-md) var(--space-lg);
   font-size: 0.78125rem;
   line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+.flatCodeBlock pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .flatCodeBlock > div:last-of-type {
-  background-color: transparent;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.015);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-inline: var(--space-lg);
 }
 
@@ -889,8 +907,8 @@
   width: 100%;
   padding: 0.625rem var(--space-lg);
   border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  background-color: #030304;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.018);
   color: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -919,8 +937,8 @@
 .outcomeStrip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: #030304;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .outcomeCell {

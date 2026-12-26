@@ -15,6 +15,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'vendor-three';
+          if (id.includes('node_modules/ogl')) return 'vendor-ogl';
+          if (id.includes('node_modules/lottie-web')) return 'vendor-lottie';
           if (id.includes('node_modules/gsap') || id.includes('node_modules/lenis')) {
             return 'vendor-gsap';
           }

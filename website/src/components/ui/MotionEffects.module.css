@@ -299,15 +299,21 @@
   white-space: nowrap;
 }
 
-/* Lusion fixed right-edge vertical precision scroll rail */
+/* Lusion fixed right-edge vertical precision scroll rail — fades in gently once scrolling */
 .scrollRail {
   position: fixed;
-  right: 0.75rem;
+  right: 0.625rem;
   top: 50%;
   transform: translateY(-50%);
   z-index: var(--z-sticky);
   pointer-events: none;
   display: none;
+  opacity: 0;
+  transition: opacity 320ms var(--ease-out);
+}
+
+.scrollRailVisible {
+  opacity: 1;
 }
 
 .scrollRailTrack {

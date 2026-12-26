@@ -2,18 +2,16 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 
-/* Self-hosted fonts (Watchman v6.0 × Lusion craft):
- * - Geist Variable: crisp Aeonik-class geometric neo-grotesk for display & UI headings (400/500)
- * - Inter Variable w/ opsz: ultra-legible body/UI chrome
- * - IBM Plex Mono (400/500): Lusion's exact technical mono for telemetry, code, tags & crosshairs
+/* Self-hosted variable fonts (Watchman v7.2 — Apple × OpenSRE Typography):
+ * - Inter Tight Variable: compressed optical display face (closest open-source match to Apple SF Pro Display)
+ * - Inter Variable w/ opsz: neutral, ultra-legible body & UI chrome with optical sizing
+ * - JetBrains Mono Variable: OpenSRE-grade engineered monospace for code, hashes & tabular telemetry
  */
 import './styles/tokens.css';
 
-import '@fontsource-variable/geist';
+import '@fontsource-variable/inter-tight';
 import '@fontsource-variable/inter/opsz.css';
-import '@fontsource/ibm-plex-mono/latin-400.css';
-import '@fontsource/ibm-plex-mono/latin-500.css';
-import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/jetbrains-mono';
 
 import './styles/base.css';
 import './styles/layout.css';

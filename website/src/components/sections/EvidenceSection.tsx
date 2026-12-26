@@ -96,7 +96,7 @@ export function EvidenceSection() {
         clearProps: 'transform,opacity',
         scrollTrigger: {
           trigger: gridEl,
-          start: 'top 84%',
+          start: 'top 94%',
           once: true,
         },
       });
@@ -112,7 +112,7 @@ export function EvidenceSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: gridEl,
-            start: 'top 84%',
+            start: 'top 94%',
             once: true,
           },
         });
@@ -129,7 +129,7 @@ export function EvidenceSection() {
           clearProps: 'transform,opacity',
           scrollTrigger: {
             trigger: lowerEl,
-            start: 'top 85%',
+            start: 'top 94%',
             once: true,
           },
         });

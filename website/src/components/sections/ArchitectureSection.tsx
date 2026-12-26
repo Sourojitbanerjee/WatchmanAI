@@ -51,7 +51,7 @@ export function ArchitectureSection() {
           clearProps: 'transform',
           scrollTrigger: {
             trigger: el,
-            start: 'top 86%',
+            start: 'top 94%',
             once: true,
           },
         },

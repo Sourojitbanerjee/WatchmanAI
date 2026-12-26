@@ -106,9 +106,10 @@ implemented.
 
 ## Platform
 
-- POSIX file modes and advisory locks are enforced on Unix. On Windows these are
-  no-ops; use NTFS ACLs and do not share the evidence directory between
-  processes.
+- POSIX file modes and ownership checks are enforced on Unix. On Windows these
+  checks are no-ops, and the `LockFileEx` per-write lock path is compiled but not
+  runtime-validated; use NTFS ACLs and do not share the evidence directory
+  between processes.
 - `js/wasm` compiles but cannot spawn subprocesses and does not enforce file
   modes.
 - Linux process isolation depends on kernel features (`prlimit`, process
@@ -120,7 +121,8 @@ implemented.
   `sandbox.network_mode: deny` adds `(deny network*)` and fails closed if
   `sandbox-exec` is unavailable. Linux rlimits and Landlock do not exist there.
 - Windows uses Job Objects and `network_mode: deny` is unsupported (fails closed
-  with `ErrUnsupported`); use host firewall or container egress policy.
+  with `ErrUnsupported`); use host firewall or container egress policy. Job
+  Object and graceful child-signal paths are compiled but not runtime-validated.
 - Phase 16 tests cover the Linux/macOS/other platform paths at compile and
   unit/race level where available, but Windows-specific process/ACL behavior
   (T-14) has not been executed on a native Windows runner and remains open.
@@ -134,11 +136,16 @@ implemented.
 - The init container runs as root to fix volume ownership and secret modes. It
   drops all capabilities except `CHOWN`; this is a deliberate, documented
   privilege.
-- Container images are built and smoke-tested only where a Docker daemon is
-  available. The Stage 6E/6F environment had no Docker daemon, so the image was
-  not built or run here.
-- Base images are pinned by tag, not digest, in the repository Dockerfile.
-  Release builds should pass digest-pinned `GO_IMAGE` and `RUNTIME_IMAGE`.
+- Container images, Compose, and a single-node kind cluster were runtime-validated
+  in Phase 17 on Linux arm64 hosts. Linux amd64 container runtime, multi-node
+  clusters, other CNI/storage combinations, and production deployment remain
+  unverified; see [Platform support](platform-support.md) and the
+  [Phase 17 deployment validation report](phase17-deployment-validation-report.md).
+- The Dockerfile default `GO_IMAGE` and `RUNTIME_IMAGE` are pinned by
+  multi-architecture index digest, and the Kubernetes init container is
+  digest-pinned. The Kubernetes deployment image reference remains a release
+  placeholder (`watchman:0.0.0-dev`) until the owner approves a release digest.
+- Container images are not claimed to be bit-for-bit reproducible.
 
 ## Test coverage status (Phase 16)
 
@@ -155,9 +162,11 @@ implemented.
 - T-14 remains **open**: Windows compilation is checked, but Windows runtime
   process, ACL, symlink, and network behavior has not been tested on a native
   Windows runner.
-- Cross-platform runtime coverage is still limited to the local host; no
-  native Linux network-namespace runtime, Docker daemon, or Kubernetes cluster
-  test was run in Phase 16.
+- Cross-platform runtime coverage was still limited to the local host in
+  Phase 16; no native Linux network-namespace runtime, Docker daemon, or
+  Kubernetes cluster test was run in Phase 16. Later stages added Phase 17
+  Docker/Compose/kind validation on Linux arm64 and Stage 19 platform runtime
+  checks; see [Platform support](platform-support.md).
 
 ## Supply chain and releases
 

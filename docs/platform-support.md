@@ -8,11 +8,14 @@ works on a platform.
 
 | Operating system | Architecture | Release artifact | Compile verification | Runtime verification status |
 |---|---|---|---|---|
-| macOS | arm64 | `watchman_<VERSION>_darwin_arm64.tar.gz` | Cross-build and CI compile | Binary version smoke tested locally; no macOS CI runner yet |
-| macOS | amd64 | `watchman_<VERSION>_darwin_amd64.tar.gz` | Cross-build and CI compile | Compile only; no macOS runner runtime test |
-| Linux | amd64 | `watchman_<VERSION>_linux_amd64.tar.gz` | CI and local cross-build | Primary CI test target, race tests, container smoke on Linux runner |
-| Linux | arm64 | `watchman_<VERSION>_linux_arm64.tar.gz` | Cross-build and multi-architecture container build | Compile/build only; no native arm64 runtime test in CI |
-| Windows | amd64 | `watchman_<VERSION>_windows_amd64.zip` | Cross-build and CI compile | Compile only; no Windows runner runtime test |
+| macOS | arm64 | `watchman_<VERSION>_darwin_arm64.tar.gz` | Cross-build and CI compile | Stage 19 full local runtime checks passed on macOS 27.3 arm64; no macOS CI runner yet |
+| macOS | amd64 | `watchman_<VERSION>_darwin_amd64.tar.gz` | Cross-build and CI compile | Compile only; no amd64 runtime test (no Rosetta or Intel host in Stage 19) |
+| Linux | amd64 | `watchman_<VERSION>_linux_amd64.tar.gz` | CI and local cross-build | CI workflow runs tests, race tests, and container smoke on Ubuntu amd64; Stage 19 local runtime checks passed only under QEMU user-mode emulation, not native amd64 |
+| Linux | arm64 | `watchman_<VERSION>_linux_arm64.tar.gz` | Cross-build and multi-architecture container build | Stage 19 full local runtime checks passed on an Ubuntu 25.10 arm64 VM; no native arm64 runtime job in CI |
+| Windows | amd64 | `watchman_<VERSION>_windows_amd64.zip` | Cross-build and CI compile; Windows test binaries compile | Compile only; no Windows runtime execution (Stage 19 did not run on Windows) |
+
+Stage 19 evidence, commands, and remaining gaps are recorded in
+[phase19-platform-validation-report.md](phase19-platform-validation-report.md).
 
 ### Not distributed as release binaries
 
@@ -21,15 +24,19 @@ works on a platform.
 - `js/wasm` compiles in CI but cannot spawn subprocesses and is not a release
   artifact.
 - Container images are built for Linux amd64 and Linux arm64 only. The release
-  workflow exports an OCI archive; it does not push to a registry.
+  workflow exports an OCI archive; it does not push to a registry. Stage 19
+  validated the Linux release binaries, not container images or Kubernetes
+  manifests; those runtime claims remain based on Stage 17.
 
 ## Build requirements
 
 - **Go toolchain:** `go1.26.12`, pinned in `go.mod` (`toolchain`), `Makefile`
   (`GO_TOOLCHAIN`), `Dockerfile` (`GO_IMAGE`), and CI/release workflows. The
   toolchain check script enforces exact patch agreement for release inputs.
-- **Build mode:** `CGO_ENABLED=0`. Binaries are static Go builds with no C
-  toolchain requirement.
+- **Build mode:** `CGO_ENABLED=0`. Linux and Windows binaries are static Go
+  builds. macOS binaries link only Apple system libraries (libSystem,
+  CoreFoundation, Security, libresolv); no C toolchain or third-party C library
+  is required.
 - **Make targets:** `make build` builds the host binary; `make cross-build`
   builds all five supported targets under `build/cross/<os>_<arch>/`;
   `VERSION=<semver> make release-artifacts` invokes `scripts/release-build.sh`
@@ -48,8 +55,9 @@ works on a platform.
 
 ## Runtime requirements
 
-- A static Watchman binary; no Go runtime installation, C library, or package
-  manager is required on the target host.
+- A Watchman binary; no Go runtime installation or package manager is required
+  on the target host. Linux and Windows binaries are static; macOS binaries use
+  only Apple system libraries.
 - No root privilege is required for the Watchman process. Run it as a dedicated
   unprivileged user.
 - Writable directories for evidence storage and the remote-delivery queue, with
@@ -57,8 +65,10 @@ works on a platform.
   and token files must not be group- or world-writable; token files must reject
   symlinks and unsafe permissions.
 - Filesystem support for the configured evidence path and advisory file locks
-  on Unix. On Windows, POSIX modes and `flock` are not enforced; use NTFS ACLs
-  and do not share an evidence directory between processes.
+  on Unix. On Windows, POSIX permission/ownership checks are not enforced. The
+  recorder has a Windows `LockFileEx` per-write path in source, but it is not
+  runtime-validated. Use NTFS ACLs and do not share an evidence directory
+  between processes.
 - Network access to configured upstreams, DNS resolvers, remote evidence sinks,
   and telemetry endpoints. TLS verification uses the host trust store unless
   custom CA files are configured.
@@ -71,34 +81,49 @@ works on a platform.
 ### macOS (arm64 and amd64)
 
 - Process supervision uses `Setpgid` and optional `/usr/bin/sandbox-exec`
-  Seatbelt filesystem profiles. Seatbelt is not a network sandbox.
+  Seatbelt profiles for filesystem restrictions and for the all-or-nothing
+  `sandbox.network_mode=deny` child network block. Seatbelt is not a per-rule
+  network policy engine.
 - macOS does not provide Linux `prlimit64`, Landlock, user namespaces, or
   seccomp. Strict sandbox mode fails closed if `/usr/bin/sandbox-exec` is
   unavailable; best-effort mode continues without it.
 - Release binaries are not code-signed or notarized. Gatekeeper may block a
   downloaded binary until the operator allows it. Builds from source avoid the
   quarantine attribute.
-- No macOS CI runtime job exists yet; arm64 local smoke testing does not prove
-  amd64 runtime behavior.
+- No macOS CI runtime job exists yet. Stage 19 ran the full local runtime
+  harness on macOS 27.3 arm64; macOS amd64 has only been compiled, so arm64
+  results do not prove amd64 runtime behavior.
 
 ### Linux (amd64 and arm64)
 
 - Process supervision uses process groups, `PR_SET_PDEATHSIG`, and `prlimit64`.
   Landlock, seccomp, and user-namespace confinement are not applied by Watchman;
   use container or kernel isolation for untrusted children.
-- Only Linux amd64 runs the full CI tests and container smoke test. Linux arm64
-  is cross-built and included in the multi-architecture container build, but
-  native arm64 runtime behavior is not yet tested in CI.
+- Only Linux amd64 runs the full CI tests and container smoke test in the
+  workflow configuration. Linux arm64 passed Stage 19 local runtime checks on
+  Ubuntu 25.10 arm64 (Lima VM), but native arm64 runtime behavior is still not
+  tested in CI. Stage 19 Linux amd64 runtime checks ran under QEMU user-mode
+  emulation on arm64, not on native amd64 hardware; the `ubuntu-24.04` CI job is
+  the intended native amd64 test path.
 - Kernel features and container runtimes can differ across distributions.
 
 ### Windows (amd64)
 
 - Process supervision uses Win32 Job Objects (`KILL_ON_JOB_CLOSE`, optional
-  memory limit) and process groups.
-- POSIX file modes and advisory locks are no-ops. Use NTFS ACLs and do not share
-  one evidence directory between processes.
-- No Windows CI runtime tests, Authenticode signing, installer, or package
-  manager distribution exists yet.
+  memory limit) and process groups. Stage 19 compiled the Windows source and
+  Windows test binaries but did not execute them. Source review notes that the
+  graceful child signal path uses `os.Interrupt`, which Go's Windows
+  `Process.Signal` does not support; forced Job Object termination still runs
+  after the grace timeout, but graceful child termination needs a Windows
+  runtime test.
+- POSIX file modes and ownership checks are no-ops. The recorder has a Windows
+  `LockFileEx` per-write lock path in source, but locking behavior is not
+  runtime-tested. Use NTFS ACLs and do not share one evidence directory between
+  processes.
+- No Windows CI runtime tests, Authenticode signing, installer, Windows service
+  manager, or package manager distribution exists yet. The CLI runs in the
+  foreground; Windows shutdown handles `os.Interrupt` only and has no `SIGUSR1`
+  kill-switch toggle.
 - `scripts/release-build.sh` and the Makefile require a Unix-like shell; native
   Windows release artifact creation is not currently automated.
 

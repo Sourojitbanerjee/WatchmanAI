@@ -106,10 +106,10 @@ patch is pinned by the `toolchain` directive and build scripts.
   and standard library. A failure blocks CI. Findings are real call paths, but
   reachability analysis can still miss risky code that is only called through
   reflection or generated code.
-- **gitleaks** (`v2.3.9`, default rules plus `.gitleaks.toml`): narrow
-  allowlists for synthetic DLP and content-entropy test fixtures. No broad path
-  exclusions. A finding must be fixed or explicitly, narrowly allowlisted with
-  a reason.
+- **gitleaks** (`v2.3.9`, default rules plus `.gitleaks.toml`): exact
+  allowlists for synthetic DLP/redaction/content-entropy test fixtures and the
+  public RFC 6455 WebSocket sample nonce. No path allowlists. A finding must be
+  fixed or explicitly, narrowly allowlisted with a reason.
 - No overlapping scanners are added. Dependabot or CodeQL can be enabled in
   repository settings; they are not configured here.
 

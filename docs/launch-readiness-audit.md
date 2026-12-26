@@ -8,6 +8,8 @@
 - Review-only public launch materials: [public-launch-materials.md](public-launch-materials.md).
 - Review-only release execution plan: [first-release-execution-plan.md](first-release-execution-plan.md).
 
+> Historical snapshot: this audit records evidence as of 2026-12-22 (Phase 14.1). Later validation is recorded in [Platform support](platform-support.md), the [Phase 17 deployment validation report](phase17-deployment-validation-report.md), the [Stage 19 platform validation report](phase19-platform-validation-report.md), and the [Stage 20 repository governance report](phase20-repository-governance-report.md). Current repository settings verified in Stage 20 are recorded in the Stage 20 report; this audit's counts and open checks are not current status by themselves.
+
 ## Prior reports and records reviewed
 
 - Phase 6F production-readiness record: `docs/production-readiness.md`.

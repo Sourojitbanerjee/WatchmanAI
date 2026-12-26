@@ -1,22 +1,25 @@
 # Copyright 2026 Sourojit Banerjee
 # SPDX-License-Identifier: Apache-2.0
 #
-# Extends the default gitleaks rules. The allowlists below cover only synthetic
-# test fixtures: one DLP test file path and two exact content-entropy fixture
-# values. Do not add broad path, regex, or entropy exclusions.
+# Extends the default gitleaks rules. The allowlists below cover only exact
+# synthetic test fixture values and the public RFC 6455 WebSocket sample nonce.
+# Do not add broad path, regex, or entropy exclusions.
 
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Synthetic high-entropy fixtures used by DLP scanner tests"
-paths = [
-  '''internal/scanner/dlp_test\.go''',
-]
-
-[[allowlists]]
-description = "Exact synthetic content-entropy fixture values used in tests"
+description = "Exact synthetic test fixture values used by DLP and content-entropy tests"
 regexes = [
   '''Zq7Lm2Xp9Rt4Vw8Yb1Nc6Hk3Df5Gs0Jd''',
   '''AbCdEfGh1234567890IjKlMnOpQrStUv''',
+  '''s3cr3t-Pr0d-T0k3n-X9yZ1234''',
+  '''E2E_SECRET_ABCDEFGHIJKLMNOP''',
+  '''phase112RedactSecret''',
+]
+
+[[allowlists]]
+description = "Public RFC 6455 WebSocket sample nonce used in protocol tests"
+regexes = [
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]

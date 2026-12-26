@@ -125,14 +125,17 @@ When approved, the release workflow is designed to produce archives for Linux am
 - Prompt-injection and DLP detection are pattern- and heuristic-based. They can miss new or transformed payloads and can produce false positives.
 - Streaming inspection has a bounded window. Content already forwarded cannot be retracted.
 - Remote evidence delivery does not prove receiver-side retention or immutability.
-- Container and Kubernetes runtime behavior, Windows runtime behavior, and the GitHub-hosted release signing path have not been validated in the authoring environment.
+- Container and Kubernetes runtime behavior was validated in Stage 17 on Linux
+  arm64 hosts and a single-node kind cluster. Linux amd64 container runtime,
+  Windows runtime behavior, and the GitHub-hosted release signing path remain
+  unvalidated.
 - No independent external security audit has been performed.
 
 See the full [known limitations](known-limitations.md) and [platform support](platform-support.md) for details.
 
 ### Verification status
 
-Local repository checks passed for security assurance, race tests, integration tests, reproducibility checks, configuration validation, and documentation checks. These are local results. The signed release workflow and live container and cluster tests remain release gates.
+Local repository checks passed for security assurance, race tests, integration tests, reproducibility checks, configuration validation, and documentation checks. These are local results. The signed release workflow, strict artifact verification, and Linux amd64 container runtime validation remain open release gates; Stage 17 recorded Linux arm64 container and single-node kind results.
 
 ### Installation and disclosure
 
@@ -246,7 +249,7 @@ docker compose config
 kubectl kustomize deploy/kubernetes/
 ```
 
-The Docker image and live Compose or Kubernetes deployment were not executed in the authoring environment. Treat the supplied configurations as starting points and test them in your environment. See [Docker Deployment](deployment-docker.md), [Kubernetes Deployment](deployment-kubernetes.md), and [Container Security](container-security.md).
+Stage 17 validated the image, Compose, and Kubernetes manifests on Linux arm64 hosts and a single-node kind cluster. Linux amd64 container runtime, multi-node clusters, other CNI/storage combinations, and production deployment remain unverified. Treat the supplied configurations as starting points and test them in your environment. See [Docker Deployment](deployment-docker.md), [Kubernetes Deployment](deployment-kubernetes.md), [Container Security](container-security.md), and [Platform Support](platform-support.md).
 
 ## 6. Demonstration Instructions
 
@@ -286,8 +289,8 @@ Watchman is a boundary for mediated paths, not a guarantee of agent security. Th
 - **WebSocket limits:** binary frames are blocked by default; if explicitly allowed, their content is not inspected. HTTP/2 extended CONNECT and HTTP/3/QUIC are not supported.
 - **MCP and A2A limits:** tool policy, session binding, and tool-chain detection are opt-in. Baselines use operator-supplied target strings and hashes, not cryptographic server identity. Pattern checks are heuristic.
 - **Evidence limits:** remote delivery does not prove retention or immutability. A local attacker with the signing key can rewrite the local chain. Single-writer evidence storage limits horizontal scaling. `fail_closed` can reduce availability when evidence storage fails.
-- **Platform limits:** Windows does not enforce POSIX modes or advisory locks; use NTFS ACLs. Linux Landlock, seccomp, and user namespaces are not applied by Watchman. macOS Seatbelt is not a network sandbox. `js/wasm` cannot spawn subprocesses. Local runtime verification exists for macOS arm64. The Linux amd64 CI workflow is configured for tests, race tests, and container smoke, but GitHub-hosted workflows were not executed in the authoring environment. Linux arm64, macOS amd64, and Windows amd64 have compile coverage but no runtime CI jobs yet.
-- **Deployment and release limits:** Docker and Kubernetes runtime behavior is not validated in the authoring environment. Base images are tag-pinned, not digest-pinned. Container images are not claimed reproducible. Keyless signing and GitHub attestations have not been executed on a reviewed release tag. SBOM checks are structural. No independent external security audit has been performed.
+- **Platform limits:** Windows POSIX file modes and ownership checks are not enforced, and the Windows `LockFileEx` and Job Object paths are compiled but not runtime-validated; use NTFS ACLs. Linux Landlock, seccomp, and user namespaces are not applied by Watchman; `sandbox.network_mode: deny` uses `CLONE_NEWNET` and fails closed without `CAP_SYS_ADMIN`. macOS Seatbelt applies filesystem profiles and an all-or-nothing child network deny, not per-rule network policy. `js/wasm` cannot spawn subprocesses. Stage 19 local runtime checks passed on macOS arm64, Linux arm64 (VM), and Linux amd64 (QEMU); native Linux amd64, macOS amd64, and Windows runtime remain unverified, and CI has no macOS, Windows, or Linux arm64 runtime job.
+- **Deployment and release limits:** Stage 17 validated Docker, Compose, and a single-node kind cluster on Linux arm64; Linux amd64 container runtime, multi-node CNI/storage behavior, and production deployment require further validation. Base images and the Kubernetes init container are digest-pinned, but the deployment Watchman image reference is a release placeholder. Container images are not claimed reproducible. Keyless signing and GitHub attestations have not been executed on a reviewed release tag. SBOM checks are structural. No independent external security audit has been performed.
 
 ## 8. Security Disclosure
 

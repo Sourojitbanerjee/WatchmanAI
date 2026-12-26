@@ -6,6 +6,7 @@
 - Proposed release title: **Watchman v0.1.0 — Open-source security boundary for AI agents**.
 - Launch readiness report: **NOT READY**. See [Launch Readiness Audit](launch-readiness-audit.md).
 - Publication status: no commit, tag, GitHub release, container image, package, or announcement was created.
+- Repository audit note: the verification counts and tool availability below are a 2026-12-22 snapshot. See [Repository governance report](phase20-repository-governance-report.md) for the Stage 20 audit.
 
 ## 1. Verification of the Approved Candidate and Launch Audit
 
@@ -95,14 +96,17 @@ The planned asset list is in section 4. Download links, checksums, and signature
 - Prompt-injection and DLP detection are pattern- and heuristic-based. They can miss new or transformed payloads and can produce false positives.
 - Streaming inspection has a bounded window, and content already forwarded cannot be retracted.
 - Remote evidence delivery does not prove receiver-side retention or immutability.
-- Container and Kubernetes runtime behavior, Windows runtime behavior, and the GitHub-hosted release signing path were not validated in the authoring environment.
+- Container and Kubernetes runtime behavior was validated in Stage 17 on Linux
+  arm64 hosts and a single-node kind cluster. Linux amd64 container runtime,
+  Windows runtime behavior, and the GitHub-hosted release signing path remain
+  unvalidated.
 - No independent external security audit has been performed.
 
 The full register is in [Known Limitations](known-limitations.md). Include the deployment guardrails for R-01 and R-02 in the final notes.
 
 ### Verification and release status
 
-Local checks in the authoring environment passed for security assurance, race tests, integration tests, reproducibility checks, configuration validation, documentation links, and the local demonstration. These are local results. The signed release workflow, strict artifact verification, container build, and live deployment checks remain release gates.
+Local checks in the authoring environment passed for security assurance, race tests, integration tests, reproducibility checks, configuration validation, documentation links, and the local demonstration. These are local results. The signed release workflow, strict artifact verification, and Linux amd64 container runtime validation remain open release gates; Stage 17 recorded Linux arm64 container and single-node kind results.
 
 ## 4. Binary Artifact List
 
@@ -215,10 +219,10 @@ Full commands and trust limits are in [Artifact Verification](artifact-verificat
   - `watchman_0.1.0_container-metadata.json`
   - `watchman_0.1.0_container-digests.txt`
   - `watchman_0.1.0_container-digests.txt.bundle`
-- **Base images:** `golang:1.26.12-bookworm` and `gcr.io/distroless/static-debian12:nonroot`. They are pinned by tag, not digest. Pin both by digest before a release that includes container artifacts.
+- **Base images:** `golang:1.26.12-bookworm` and `gcr.io/distroless/static-debian12:nonroot`. The Dockerfile defaults pin both by multi-architecture index digest; keep them reviewed and digest-pinned before a release that includes container artifacts.
 - **Runtime properties:** runs as uid `65532:65532`, read-only root filesystem, no added capabilities, single evidence writer, health check on liveness, ports 8888, 8081, and 9090.
 - **Publication:** the release workflow exports an OCI archive only. It does not push to a container registry. Do not publish a container image without separate owner approval and registry verification.
-- **Status:** **not built or runtime-tested** here because the Docker daemon is unavailable. The draft-release job in the release workflow downloads only the binary `release-bundle`; container artifacts are a separate workflow artifact. If containers are in scope, attach and verify the container bundle separately; if they are out of scope, state that in the release notes and owner approval.
+- **Status:** Stage 17 built and runtime-tested the image, Compose, and a single-node kind cluster on Linux arm64; Linux amd64 container runtime was not exercised. The draft-release job in the release workflow downloads only the binary `release-bundle`; container artifacts are a separate workflow artifact. If containers are in scope, attach and verify the container bundle separately; if they are out of scope, state that in the release notes and owner approval.
 
 ## 8. Installation Instructions
 
@@ -268,8 +272,8 @@ The first release must keep these limitations visible in the release notes, READ
 - Prompt-injection and DLP detection use patterns and heuristics. They can miss novel or transformed payloads and can produce false positives.
 - Streaming inspection covers a bounded window (default 512 bytes). Forwarded content cannot be retracted. Binary WebSocket frames are blocked by default and are not inspected if explicitly allowed.
 - Remote evidence delivery does not prove receiver-side retention or immutability. Evidence uses one writer and one Kubernetes replica. A local attacker with the signing key can rewrite the local chain.
-- Platform limits: Windows does not enforce POSIX modes or advisory locks; Linux Landlock, seccomp, and user namespaces are not applied; macOS Seatbelt is not a network sandbox; `js/wasm` cannot spawn subprocesses. Runtime CI gaps remain.
-- Deployment and release limits: container and Kubernetes runtime behavior is unverified; base images are tag-pinned; container images are not claimed reproducible; release signing and attestations have not run on a reviewed tag; SBOM checks are structural; no independent external security audit has been performed.
+- Platform limits: Windows POSIX file modes and ownership checks are not enforced, and the Windows `LockFileEx` and Job Object paths are compiled but not runtime-validated; use NTFS ACLs. Linux Landlock, seccomp, and user namespaces are not applied; `sandbox.network_mode: deny` uses `CLONE_NEWNET` and fails closed without `CAP_SYS_ADMIN`. macOS Seatbelt applies filesystem profiles and an all-or-nothing child network deny, not per-rule network policy; `js/wasm` cannot spawn subprocesses. Stage 19 local runtime checks passed on macOS arm64, Linux arm64 (VM), and Linux amd64 (QEMU); native Linux amd64, macOS amd64, and Windows runtime remain unverified, and CI has no macOS, Windows, or Linux arm64 runtime job.
+- Deployment and release limits: Stage 17 validated Docker, Compose, and a single-node kind cluster on Linux arm64; Linux amd64 container runtime, multi-node CNI/storage behavior, and production deployment remain unverified. Base images and the Kubernetes init container are digest-pinned, but the deployment Watchman image reference is a release placeholder. Container images are not claimed reproducible; release signing and attestations have not run on a reviewed tag; SBOM checks are structural; no independent external security audit has been performed.
 
 See [Known Limitations](known-limitations.md), [Platform Support](platform-support.md), [Threat Model](threat-model.md), and the [Security Review Readiness Package](security-review/README.md).
 
@@ -315,7 +319,7 @@ No rollback is needed now because nothing has been published.
 - [ ] Review, commit, and freeze the complete intended source tree as `<APPROVED_COMMIT>`; working tree is clean.
 - [ ] Move `CHANGELOG.md` entries from `Unreleased` to dated `0.1.0`; finalize release notes and release title.
 - [ ] Re-run checks from `<APPROVED_COMMIT>` with Go 1.26.12: toolchain, source headers, formatting, tidy, vet, tests, race tests, staticcheck, govulncheck, integration tests, documentation checks, and reproducibility.
-- [ ] Decide container and Kubernetes scope; pin base image digests and run runtime tests if in scope, or state exclusion.
+- [ ] Decide container and Kubernetes scope; verify digest pins and Linux amd64 container runtime testing if in scope, or state exclusion.
 - [ ] Pin deployment image references or document placeholder handling.
 - [ ] Project owner approves `<APPROVED_COMMIT>`, `v0.1.0`, release notes, and publication plan.
 

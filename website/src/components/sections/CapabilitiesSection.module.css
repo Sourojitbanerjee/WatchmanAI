@@ -245,7 +245,7 @@
 .plusButtonActive {
   background-color: var(--color-ink);
   border-color: var(--color-ink);
-  color: #000000;
+  color: var(--color-accent-ink);
   transform: rotate(45deg);
 }
 

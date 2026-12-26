@@ -90,7 +90,10 @@ export function PolicyDecisionsView() {
             <div className={styles.resultBox} aria-live="polite">
               <span className={styles.kpiLabel}>Computed Watchman outcome</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-                <VerdictBadge label={computed.verdict} tone={verdictTone(computed.verdict)} />
+                <VerdictBadge
+                  label={computed.verdict === 'REQUIRE_APPROVAL' ? 'APPROVAL' : computed.verdict}
+                  tone={verdictTone(computed.verdict)}
+                />
               </div>
               <p className={styles.noteText}>{computed.reason}</p>
             </div>
@@ -140,11 +143,11 @@ export function PolicyDecisionsView() {
           <span className={styles.panelTitle}>Immutable safety floor (<code>enforce: false</code> invariants)</span>
           <span className={styles.panelMeta}>Cannot downgrade via ordinary YAML</span>
         </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.dataTable}>
-            <thead>
-              <tr>
-                <th scope="col">Protection</th>
+          <div className={styles.tableWrap} data-lenis-prevent>
+            <table className={styles.dataTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Protection</th>
                 <th scope="col">Behavior when enforce: false</th>
                 <th scope="col">Reason code</th>
               </tr>

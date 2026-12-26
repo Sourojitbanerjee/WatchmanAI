@@ -1,5 +1,6 @@
 .section {
-  padding-block: var(--space-2xl);
+  padding-block: var(--space-3xl);
+  background-color: var(--color-archival-paper);
   border-top: var(--rule-hair) solid var(--color-archival-rule);
 }
 

@@ -6,18 +6,21 @@ interface TextRevealProps {
   as?: 'h1' | 'h2' | 'h3';
   id?: string | undefined;
   className?: string | undefined;
-  /** Immediate mount reveal for hero; ScrollTrigger scrub/reveal below the fold. */
+  /** Immediate mount reveal for hero; ScrollTrigger reveal below the fold. */
   immediate?: boolean | undefined;
   /** Optional slight base delay in seconds. */
   delay?: number | undefined;
-  /** Optional second muted phrase appended Apple-keynote style ("Primary. Muted."). */
+  /** Optional second muted phrase ("Primary. Muted."). */
   mutedSuffix?: string | undefined;
+  /** Enable Lusion-inspired subtle scroll-linked vertical parallax shift on heading. */
+  parallax?: boolean | undefined;
 }
 
 /**
- * GSAP SplitText kinetic typography reveal matching Apple/Framer polish:
- * clean line-masked upward word glide using transform + opacity only,
- * reverting cleanly on unmount and honoring prefers-reduced-motion.
+ * Watchman × Lusion kinetic typography reveal:
+ * Descender-safe clip masks paired with Lusion's signature baseline un-rotate
+ * (`yPercent: 112` + `rotate: 3.5deg` settling on `power4.out`), weight 400 discipline,
+ * and optional gentle vertical scroll parallax.
  */
 export function TextReveal({
   text,
@@ -27,6 +30,7 @@ export function TextReveal({
   immediate = false,
   delay = 0,
   mutedSuffix,
+  parallax = false,
 }: TextRevealProps) {
   const elRef = useRef<HTMLHeadingElement>(null);
   const Tag = as;
@@ -41,10 +45,19 @@ export function TextReveal({
         mask: 'words',
       });
 
+      split.masks.forEach((maskNode) => {
+        if (maskNode instanceof HTMLElement) {
+          maskNode.style.paddingBottom = '0.14em';
+          maskNode.style.marginBottom = '-0.14em';
+        }
+      });
+
       gsap.from(split.words, {
-        yPercent: 108,
+        yPercent: 112,
+        rotate: immediate ? 4.5 : 3,
+        transformOrigin: '0% 100%',
         opacity: 0,
-        duration: immediate ? 0.85 : 0.72,
+        duration: immediate ? 0.88 : 0.72,
         stagger: immediate ? 0.045 : 0.032,
         delay,
         ease: 'power4.out',
@@ -54,17 +67,34 @@ export function TextReveal({
           : {
               scrollTrigger: {
                 trigger: el,
-                start: 'top 88%',
+                start: 'top 90%',
                 once: true,
               },
             }),
       });
 
+      if (parallax && !immediate) {
+        gsap.fromTo(
+          el,
+          { y: 18 },
+          {
+            y: -18,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.6,
+            },
+          },
+        );
+      }
+
       return () => split.revert();
     }, el);
 
     return () => ctx.revert();
-  }, [delay, immediate]);
+  }, [delay, immediate, parallax]);
 
   return (
     <Tag ref={elRef} id={id} className={className}>

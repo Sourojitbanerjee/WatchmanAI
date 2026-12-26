@@ -11,11 +11,11 @@ interface ThreeBoundarySceneProps {
 function hexForTone(tone: 'block' | 'allow' | 'approve'): number {
   switch (tone) {
     case 'block':
-      return 0xe4716d;
+      return 0xf05d67;
     case 'allow':
-      return 0x5dc49c;
+      return 0x34d399;
     case 'approve':
-      return 0x7cb6e8;
+      return 0x6cb6ff;
   }
 }
 
@@ -96,11 +96,11 @@ export function ThreeBoundaryScene({ tone }: ThreeBoundarySceneProps) {
 
     const innerRingGeo = new THREE.TorusGeometry(2.65, 0.008, 12, 96);
     const innerRingMat = new THREE.MeshStandardMaterial({
-      color: 0x9ccaf0,
+      color: 0x6cb6ff,
       metalness: 0.85,
-      roughness: 0.3,
+      roughness: 0.28,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.26,
     });
     const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
     innerRing.rotation.x = -Math.PI * 0.28;

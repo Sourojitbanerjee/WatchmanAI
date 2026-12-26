@@ -40,7 +40,7 @@
 
 /* Single outer hairline sheet on pure #000000 — zero nested rounded boxes inside */
 .workbench {
-  background-color: #000000;
+  background-color: var(--color-paper-deep);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-panel);
   overflow: hidden;
@@ -158,7 +158,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background-color: #000000;
+  background-color: var(--color-paper-deep);
 }
 
 .railGroup + .railGroup {
@@ -288,7 +288,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background-color: #000000;
+  background-color: var(--color-paper-deep);
 }
 
 /* Monumental Framer focal status readout */

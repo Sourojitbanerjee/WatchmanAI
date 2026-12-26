@@ -203,7 +203,7 @@ export function SystemStatusView() {
             ))}
           </div>
         </div>
-        <div className={styles.tableWrap}>
+        <div className={styles.tableWrap} data-lenis-prevent>
           <table className={cn(styles.dataTable, styles.compactTable)}>
             <thead>
               <tr>

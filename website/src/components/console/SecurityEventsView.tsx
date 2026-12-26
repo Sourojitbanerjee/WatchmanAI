@@ -81,7 +81,7 @@ export function SecurityEventsView({
         <div>
           <h1 className={styles.viewTitle}>Security events</h1>
           <p className={styles.viewSub}>
-            Filterable, sortable ledger of documented local fixtures plus 2 modelled lifecycle states (<code>CONTAIN</code>, <code>KILL_SWITCH</code>).
+            Filterable, sortable ledger of 7 documented fixtures plus 2 modelled lifecycle states (<code>CONTAIN</code>, <code>KILL_SWITCH</code>)
           </p>
         </div>
         <button
@@ -171,7 +171,7 @@ export function SecurityEventsView({
               </button>
             </div>
           ) : (
-            <div className={styles.tableWrap}>
+            <div className={styles.tableWrap} data-lenis-prevent>
               <table className={cn(styles.dataTable, compact && styles.compactTable)}>
                 <thead>
                   <tr>
@@ -205,7 +205,6 @@ export function SecurityEventsView({
                         <ArrowUpDown size={11} aria-hidden="true" />
                       </button>
                     </th>
-                    <th scope="col">Source</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -218,7 +217,7 @@ export function SecurityEventsView({
                       )}
                       onClick={() => setSelectedId(ev.id)}
                     >
-                      <td className={styles.monoCell}>#{ev.seq}</td>
+                      <td className={styles.seqCell}>0{ev.seq}</td>
                       <td className={styles.monoCell}>{ev.operation}</td>
                       <td>
                         <VerdictBadge
@@ -226,13 +225,8 @@ export function SecurityEventsView({
                           tone={ev.tone}
                         />
                       </td>
-                      <td className={styles.monoCell}>{ev.transport}</td>
-                      <td className={styles.monoCell}>{ev.reasonCode}</td>
-                      <td>
-                        <span className={styles.badgeText}>
-                          {ev.source === 'modelled_lifecycle' ? 'modelled' : 'fixture'}
-                        </span>
-                      </td>
+                      <td className={styles.mutedMonoCell}>{ev.transport}</td>
+                      <td className={styles.mutedMonoCell}>{ev.reasonCode}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -245,8 +239,11 @@ export function SecurityEventsView({
         {selected && (
           <aside className={styles.inspectorPane} aria-label="Selected event detail">
             <div className={styles.panelHead}>
-              <span className={styles.panelTitle}>Event inspector · #{selected.seq}</span>
-              <VerdictBadge label={selected.verdict} tone={selected.tone} />
+              <span className={styles.panelTitle}>Event inspector · 0{selected.seq}</span>
+              <VerdictBadge
+                label={selected.verdict === 'REQUIRE_APPROVAL' ? 'APPROVAL' : selected.verdict}
+                tone={selected.tone}
+              />
             </div>
             <div className={styles.inspectorBody}>
               <p className={styles.noteText}>{selected.summary}</p>
@@ -270,6 +267,10 @@ export function SecurityEventsView({
                 <div className={styles.kvRow}>
                   <dt>Layer</dt>
                   <dd>{selected.layer}</dd>
+                </div>
+                <div className={styles.kvRow}>
+                  <dt>Source</dt>
+                  <dd>{selected.source === 'modelled_lifecycle' ? 'Modelled lifecycle' : 'Documented fixture'}</dd>
                 </div>
                 <div className={styles.kvRow}>
                   <dt>Upstream</dt>

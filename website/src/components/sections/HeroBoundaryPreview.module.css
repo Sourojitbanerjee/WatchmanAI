@@ -15,8 +15,8 @@
   border-radius: 20px;
   background: linear-gradient(
     180deg,
-    rgba(16, 16, 20, 0.72) 0%,
-    rgba(7, 7, 10, 0.82) 100%
+    rgba(16, 20, 29, 0.90) 0%,
+    rgba(9, 11, 17, 0.95) 100%
   );
   backdrop-filter: blur(28px) saturate(135%);
   -webkit-backdrop-filter: blur(28px) saturate(135%);
@@ -133,7 +133,7 @@
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: rgba(245, 245, 247, 0.56);
+  color: var(--color-muted);
   font-family: var(--font-body);
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
@@ -176,7 +176,7 @@
 }
 
 .gateLabel {
-  fill: rgba(245, 245, 247, 0.46);
+  fill: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.04em;
@@ -207,7 +207,7 @@
 }
 
 .nodeKicker {
-  fill: rgba(245, 245, 247, 0.44);
+  fill: var(--color-muted);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.07em;
@@ -429,7 +429,7 @@
 .stageIndex {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
-  color: rgba(245, 245, 247, 0.36);
+  color: var(--color-muted);
   font-variant-numeric: tabular-nums;
   transition: color var(--dur-micro) var(--ease-out);
 }
@@ -550,7 +550,7 @@
   font-family: var(--font-body);
   font-size: var(--text-meta);
   line-height: 1.48;
-  color: rgba(245, 245, 247, 0.56);
+  color: var(--color-muted);
   max-width: 58ch;
 }
 

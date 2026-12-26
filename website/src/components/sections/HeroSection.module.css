@@ -1,13 +1,21 @@
 .hero {
   position: relative;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
   min-height: 100svh;
   padding-top: calc(var(--nav-height) + var(--space-xl));
-  padding-bottom: clamp(3.5rem, 6vw, 5.5rem);
+  padding-bottom: var(--space-md);
   overflow: clip;
   background-color: var(--color-paper);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--color-rule-subtle);
+}
+
+.heroFloor {
+  position: relative;
+  z-index: var(--z-raised);
+  margin-top: auto;
+  padding-top: var(--space-xl);
 }
 
 /* Whisper-quiet verdict illumination behind the optical seam */
@@ -25,27 +33,27 @@
 
 .ambientBlock {
   background: radial-gradient(
-    ellipse 42% 48% at 54% 48%,
-    rgba(228, 113, 109, 0.085) 0%,
-    rgba(228, 113, 109, 0.025) 38%,
+    ellipse 44% 50% at 54% 48%,
+    rgba(240, 93, 103, 0.10) 0%,
+    rgba(240, 93, 103, 0.025) 38%,
     transparent 72%
   );
 }
 
 .ambientAllow {
   background: radial-gradient(
-    ellipse 42% 48% at 54% 48%,
-    rgba(93, 196, 156, 0.08) 0%,
-    rgba(93, 196, 156, 0.022) 38%,
+    ellipse 44% 50% at 54% 48%,
+    rgba(52, 211, 153, 0.095) 0%,
+    rgba(52, 211, 153, 0.025) 38%,
     transparent 72%
   );
 }
 
 .ambientApprove {
   background: radial-gradient(
-    ellipse 42% 48% at 54% 48%,
-    rgba(124, 182, 232, 0.095) 0%,
-    rgba(124, 182, 232, 0.028) 38%,
+    ellipse 44% 50% at 54% 48%,
+    rgba(108, 182, 255, 0.11) 0%,
+    rgba(108, 182, 255, 0.03) 38%,
     transparent 72%
   );
 }
@@ -102,16 +110,16 @@
   background:
     linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.82) 0%,
-      rgba(0, 0, 0, 0.42) 34%,
-      rgba(0, 0, 0, 0) 60%
+      rgba(8, 9, 12, 0.86) 0%,
+      rgba(8, 9, 12, 0.44) 36%,
+      rgba(8, 9, 12, 0) 62%
     ),
     linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.58) 0%,
-      rgba(0, 0, 0, 0) 18%,
-      rgba(0, 0, 0, 0) 76%,
-      #000000 100%
+      rgba(8, 9, 12, 0.62) 0%,
+      rgba(8, 9, 12, 0) 18%,
+      rgba(8, 9, 12, 0) 74%,
+      var(--color-paper) 100%
     );
 }
 
@@ -145,18 +153,18 @@
 
 .eyebrowText {
   font-family: var(--font-mono);
-  font-size: var(--text-meta);
-  font-weight: var(--weight-regular);
-  letter-spacing: 0.015em;
-  color: rgba(245, 245, 247, 0.68);
+  font-size: 0.71875rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.08em;
+  color: var(--color-ink-2);
 }
 
 .headline {
   font-family: var(--font-display);
-  font-size: clamp(2.75rem, 4.45vw, 4.4rem);
-  font-weight: var(--weight-medium);
+  font-size: clamp(2.85rem, 4.65vw, 4.65rem);
+  font-weight: var(--weight-regular);
   line-height: 0.99;
-  letter-spacing: -0.044em;
+  letter-spacing: -0.036em;
   color: var(--color-ink);
   max-width: 14ch;
   min-width: 0;
@@ -170,7 +178,7 @@
   font-weight: var(--weight-regular);
   line-height: 1.56;
   letter-spacing: -0.008em;
-  color: rgba(245, 245, 247, 0.64);
+  color: var(--color-ink-2);
   max-width: 41ch;
 }
 
@@ -210,7 +218,7 @@
   border-radius: var(--radius-pill);
   border: 1px solid #f5f5f7;
   background-color: #f5f5f7;
-  color: #000000;
+  color: var(--color-accent-ink);
 }
 
 .ctaPrimary:hover {
@@ -310,7 +318,7 @@
         rgba(0, 0, 0, 0.64) 0%,
         rgba(0, 0, 0, 0.25) 36%,
         rgba(0, 0, 0, 0.72) 84%,
-        #000000 100%
+        #08090c 100%
       );
   }
 

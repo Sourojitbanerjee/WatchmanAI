@@ -4,14 +4,14 @@
   gap: 0;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-panel);
-  background-color: #000000;
+  background-color: var(--color-paper-void);
   overflow: hidden;
 }
 
 .diagramFrame {
   position: relative;
   overflow: hidden;
-  background-color: #000000;
+  background-color: var(--color-paper-void);
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);

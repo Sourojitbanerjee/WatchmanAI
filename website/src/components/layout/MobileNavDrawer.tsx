@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { PRIMARY_NAV_ITEMS, REPO_URL } from '../../data/navigation';
+import { lockPageScroll } from '../../lib/gsapEngine';
 import { DURATION, EASE_OUT } from '../../lib/motion';
 import { Button } from '../ui';
 import styles from './MobileNavDrawer.module.css';
@@ -17,6 +18,7 @@ export function MobileNavDrawer({ id, open, onClose, onOpenConsole }: MobileNavD
 
   useEffect(() => {
     if (!open) return;
+    const unlock = lockPageScroll();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -25,7 +27,10 @@ export function MobileNavDrawer({ id, open, onClose, onOpenConsole }: MobileNavD
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      unlock();
+    };
   }, [open, onClose]);
 
   const panelMotion = prefersReduced

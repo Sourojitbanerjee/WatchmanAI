@@ -49,7 +49,7 @@
 .primary {
   background-color: var(--color-ink);
   border-color: var(--color-ink);
-  color: #000000;
+  color: var(--color-accent-ink);
 }
 
 .primary:hover:not(:disabled):not([aria-disabled='true']) {

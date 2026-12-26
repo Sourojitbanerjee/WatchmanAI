@@ -1,7 +1,7 @@
 .wrapper {
-  border: var(--rule-hair) solid rgba(255, 255, 255, 0.09);
+  border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
-  background-color: #050506;
+  background-color: var(--color-paper-void);
   overflow: hidden;
   box-shadow: var(--shadow-edge-top);
 }
@@ -41,7 +41,7 @@
   font-family: var(--font-body);
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
-  color: var(--color-muted);
+  color: var(--color-ink-2);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

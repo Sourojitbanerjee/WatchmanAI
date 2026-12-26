@@ -4,7 +4,7 @@ import visualRibbon from '../../assets/visual-ribbon.jpg';
 import { CONTRIBUTING_URL } from '../../data/documentation';
 import { DOCS_URL, REPO_URL } from '../../data/navigation';
 import { gsap, SplitText, prefersReducedMotion } from '../../lib/gsapEngine';
-import { WatchmanMark } from '../ui';
+import { CrosshairRow, KineticPill, RollingText, WatchmanMark } from '../ui';
 import styles from './ClosingSection.module.css';
 
 interface ClosingSectionProps {
@@ -30,9 +30,9 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
       if (ribbonEl) {
         gsap.fromTo(
           ribbonEl,
-          { y: -40, scale: 1.06 },
+          { y: -42, scale: 1.08 },
           {
-            y: 40,
+            y: 42,
             scale: 1.0,
             ease: 'none',
             scrollTrigger: {
@@ -51,10 +51,19 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
           mask: 'words',
         });
 
+        split.masks.forEach((maskNode) => {
+          if (maskNode instanceof HTMLElement) {
+            maskNode.style.paddingBottom = '0.14em';
+            maskNode.style.marginBottom = '-0.14em';
+          }
+        });
+
         gsap.from(split.words, {
-          yPercent: 108,
+          yPercent: 112,
+          rotate: 4.5,
+          transformOrigin: '0% 100%',
           opacity: 0,
-          duration: 0.82,
+          duration: 0.88,
           stagger: 0.055,
           ease: 'power4.out',
           clearProps: 'transform,opacity',
@@ -68,9 +77,9 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
 
       if (copyEl) {
         gsap.from(copyEl.children, {
-          y: 16,
+          y: 18,
           opacity: 0,
-          duration: 0.68,
+          duration: 0.72,
           stagger: 0.08,
           delay: 0.14,
           ease: 'power3.out',
@@ -109,9 +118,13 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
         <div className={styles.scrim} />
       </div>
 
+      <div className={`container ${styles.crossFrame}`}>
+        <CrosshairRow count={5} />
+      </div>
+
       <div className={`container ${styles.inner}`}>
         <div className={styles.markWrap} aria-hidden="true">
-          <WatchmanMark size={26} />
+          <WatchmanMark size={28} />
         </div>
 
         <h2 ref={headingRef} id="closing-heading" className={styles.headline}>
@@ -125,29 +138,27 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
           </p>
 
           <div className={styles.actions}>
-            <a
+            <KineticPill
               href={REPO_URL}
-              className={styles.pillPrimary}
               target="_blank"
               rel="noopener noreferrer"
-            >
-              View on GitHub
-            </a>
-            <a
+              label="View on GitHub"
+              tone="light"
+            />
+            <KineticPill
               href={DOCS_URL}
-              className={styles.pillSecondary}
               target="_blank"
               rel="noopener noreferrer"
-            >
-              Browse docs
-            </a>
+              label="Browse docs"
+              tone="dark"
+            />
             {onOpenConsole && (
               <button
                 type="button"
                 className={styles.pillQuiet}
                 onClick={onOpenConsole}
               >
-                Open Console UI
+                <RollingText text="Open Console" />
               </button>
             )}
           </div>
@@ -158,10 +169,14 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span>Contribute on GitHub</span>
-            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+            <RollingText text="Contribute on GitHub" />
+            <ArrowUpRight size={13} strokeWidth={1.6} aria-hidden="true" />
           </a>
         </div>
+      </div>
+
+      <div className={`container ${styles.crossFrame}`}>
+        <CrosshairRow label="Continue to footer" count={4} />
       </div>
     </section>
   );

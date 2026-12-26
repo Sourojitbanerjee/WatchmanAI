@@ -201,8 +201,8 @@ export function RemoteVerificationView() {
           <span className={styles.panelTitle}>Remote assurance levels (1–6)</span>
           <span className={styles.panelMeta}>docs/remote-evidence.md</span>
         </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.dataTable}>
+          <div className={styles.tableWrap} data-lenis-prevent>
+            <table className={styles.dataTable}>
             <thead>
               <tr>
                 <th scope="col">Level</th>

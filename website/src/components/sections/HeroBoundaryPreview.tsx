@@ -6,7 +6,7 @@ import type { HeroPreviewCase, HeroPreviewStage } from '../../data/heroPreview';
 import { cn } from '../../lib/cn';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
 import { tokenizeCode } from '../../lib/syntax';
-import { VerdictBadge } from '../ui';
+import { BorderBeam, VerdictBadge } from '../ui';
 import styles from './HeroBoundaryPreview.module.css';
 
 interface HeroBoundaryPreviewProps {
@@ -220,6 +220,7 @@ export function HeroBoundaryPreview({ onToneChange }: HeroBoundaryPreviewProps) 
   return (
     <figure className={styles.figure} data-slot="hero" data-kind="product">
       <div className={styles.panel}>
+        <BorderBeam durationSec={12} />
         {/* Single clean header bar with tone dot + endpoint + Block|Allow|Approve pill switch */}
         <div className={styles.topBar}>
           <div className={styles.endpointWrap}>

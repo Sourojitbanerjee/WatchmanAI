@@ -19,10 +19,14 @@ type RegistryFilter = 'exceptions' | 'all' | PathClassification;
 
 function classBadgeText(c: PathClassification): string {
   switch (c) {
-    case 'FULLY_ENFORCED': return 'ENFORCED';
-    case 'PARTIALLY_ENFORCED': return 'PARTIAL';
-    case 'UNPROTECTED': return 'UNPROTECTED';
-    case 'UNSUPPORTED': return 'UNSUPPORTED';
+    case 'FULLY_ENFORCED':
+      return 'ENFORCED';
+    case 'PARTIALLY_ENFORCED':
+      return 'PARTIAL';
+    case 'UNPROTECTED':
+      return 'UNPROTECTED';
+    case 'UNSUPPORTED':
+      return 'UNSUPPORTED';
   }
 }
 
@@ -53,12 +57,12 @@ export function NetworkSecuritySection() {
         const counter = { value: 0 };
         gsap.to(counter, {
           value: target,
-          duration: 1.05,
+          duration: 0.9,
           ease: 'power3.out',
           snap: { value: 1 },
           scrollTrigger: {
             trigger: node,
-            start: 'top 90%',
+            start: 'top 92%',
             once: true,
           },
           onUpdate: () => {
@@ -78,8 +82,8 @@ export function NetworkSecuritySection() {
             scrollTrigger: {
               trigger: barEl,
               start: 'top 94%',
-              end: 'top 58%',
-              scrub: 0.45,
+              end: 'top 64%',
+              scrub: 0.4,
             },
           },
         );
@@ -89,13 +93,15 @@ export function NetworkSecuritySection() {
     return () => ctx.revert();
   }, []);
 
+  const isKpiScoped = registryFilter !== 'all' && registryFilter !== 'exceptions';
+
   return (
     <SectionShell
       id="network"
       headingId="network-heading"
       eyebrow="Egress coverage"
       title="Every network path,"
-      mutedTitle="classified honestly."
+      mutedTitle="mapped end to end."
       lead="Watchman verifies destinations and pins concrete IP addresses before dialing. Traffic that bypasses the proxy stays outside this boundary."
       surface="paper"
       ruleTop
@@ -153,13 +159,13 @@ export function NetworkSecuritySection() {
           </m.div>
         </AnimatePresence>
 
-        {/* Framer + Bloomberg obsidian telemetry inventory */}
+        {/* Egress inventory — crisp stepped obsidian KPI cards + unclipped hairline table */}
         <div className={styles.inventoryBlock}>
           <div className={styles.inventoryHeader}>
             <div>
               <h3 className={styles.inventoryTitle}>All 27 registered egress paths</h3>
               <p className={styles.inventorySub}>
-                Sourced directly from <code>internal/egress/registry.go</code>. Click any KPI or bar segment to filter.
+                Sourced directly from <code>internal/egress/registry.go</code>. Select any category card or segment to filter.
               </p>
             </div>
             <a
@@ -169,18 +175,14 @@ export function NetworkSecuritySection() {
               rel="noopener noreferrer"
             >
               <span>phase-8.3-completion-report.md</span>
-              <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+              <ArrowUpRight size={13} strokeWidth={1.6} aria-hidden="true" />
             </a>
           </div>
 
-          {/* Framer-scale KPI numerals counting up smoothly via GSAP ScrollTrigger */}
           <div className={styles.statsGrid}>
             {NETWORK_INVENTORY_STATS.map((stat) => {
               const selected = registryFilter === stat.classification;
-              const dimmed =
-                registryFilter !== 'all' &&
-                registryFilter !== 'exceptions' &&
-                !selected;
+              const dimmed = isKpiScoped && !selected;
               return (
                 <button
                   key={stat.classification}
@@ -195,9 +197,13 @@ export function NetworkSecuritySection() {
                     dimmed && styles.statCellDim,
                   )}
                   onClick={() =>
-                    setRegistryFilter(selected ? 'all' : stat.classification)
+                    setRegistryFilter(selected ? 'exceptions' : stat.classification)
                   }
                 >
+                  <div className={styles.statTopRow}>
+                    <span className={styles.statLabel}>{stat.label}</span>
+                    {selected && <span className={styles.statActiveTag}>Filtered</span>}
+                  </div>
                   <span className={styles.statValueWrap}>
                     <span className="sr-only">{stat.count}</span>
                     <span
@@ -209,22 +215,18 @@ export function NetworkSecuritySection() {
                     </span>
                     <span className={styles.statTotal} aria-hidden="true">/ 27</span>
                   </span>
-                  <span className={styles.statLabel}>{stat.label}</span>
                   <span className={styles.statDetail}>{stat.detail}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Scrubbed 27-segment proportional bar */}
+          {/* Scrubbed 27-segment proportional discrete bar */}
           <fieldset ref={distBarRef} className={styles.distBar}>
             <legend className="sr-only">Egress path classification distribution</legend>
             {NETWORK_INVENTORY_STATS.map((stat) => {
               const selected = registryFilter === stat.classification;
-              const dimmed =
-                registryFilter !== 'all' &&
-                registryFilter !== 'exceptions' &&
-                !selected;
+              const dimmed = isKpiScoped && !selected;
               return (
                 <button
                   key={stat.classification}
@@ -237,7 +239,7 @@ export function NetworkSecuritySection() {
                     dimmed && styles.distGroupDim,
                   )}
                   onClick={() =>
-                    setRegistryFilter(selected ? 'all' : stat.classification)
+                    setRegistryFilter(selected ? 'exceptions' : stat.classification)
                   }
                   title={`${stat.label}: ${stat.count} of 27 paths`}
                 >
@@ -262,7 +264,7 @@ export function NetworkSecuritySection() {
             })}
           </fieldset>
 
-          {/* De-boxed single-axis hairline registry table on #000000 */}
+          {/* Unclipped full-height hairline registry table — zero sliced rows */}
           <div className={styles.registryWrap}>
             <div className={styles.registryToolbar}>
               <fieldset className={styles.registryFilters}>
@@ -294,7 +296,7 @@ export function NetworkSecuritySection() {
               </fieldset>
             </div>
 
-            <div className={styles.tableScroll} data-lenis-prevent>
+            <div className={styles.tableScroll}>
               <table className={styles.registryTable}>
                 <thead>
                   <tr>

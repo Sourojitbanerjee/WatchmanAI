@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
 import visualBoundary from '../../assets/visual-boundary.jpg';
 import { REPO_URL } from '../../data/navigation';
 import type { HeroPreviewCase } from '../../data/heroPreview';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
 import { cn } from '../../lib/cn';
-import { TextReveal, ThreeBoundaryScene } from '../ui';
+import {
+  CrosshairRow,
+  KineticPill,
+  RollingText,
+  ScrambleLabel,
+  TextReveal,
+  ThreeBoundaryScene,
+} from '../ui';
 import { HeroBoundaryPreview } from './HeroBoundaryPreview';
 import styles from './HeroSection.module.css';
 
@@ -132,7 +138,7 @@ export function HeroSection() {
         <div ref={copyGroupRef} className={styles.copyColumn}>
           <div className={styles.eyebrow} data-hero-intro>
             <span className={styles.eyebrowRule} aria-hidden="true" />
-            <span className={styles.eyebrowText}>Open-source · Go 1.26</span>
+            <ScrambleLabel text="OPEN-SOURCE · GO 1.26" className={styles.eyebrowText} />
           </div>
 
           <TextReveal
@@ -149,20 +155,20 @@ export function HeroSection() {
           </p>
 
           <div className={styles.actions} data-hero-intro>
-            <a
+            <KineticPill
               href={REPO_URL}
-              className={styles.ctaPrimary}
               target="_blank"
               rel="noopener noreferrer"
-            >
-              View on GitHub
-            </a>
-            <a href="#demo" className={styles.ctaSecondary}>
-              <span>Walkthrough</span>
-              <ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />
-            </a>
+              label="View on GitHub"
+              tone="light"
+            />
+            <KineticPill
+              href="#demo"
+              label="Walkthrough"
+              tone="dark"
+            />
             <a href="#/console" className={styles.ctaLink}>
-              Open Console
+              <RollingText text="Open Console" />
             </a>
           </div>
 
@@ -183,6 +189,10 @@ export function HeroSection() {
         <div ref={previewColumnRef} className={styles.visualColumn}>
           <HeroBoundaryPreview onToneChange={setActiveTone} />
         </div>
+      </div>
+
+      <div className={`container ${styles.heroFloor}`}>
+        <CrosshairRow label="Scroll to explore" count={4} />
       </div>
     </section>
   );

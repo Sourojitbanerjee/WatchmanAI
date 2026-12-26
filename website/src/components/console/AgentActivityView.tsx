@@ -83,12 +83,12 @@ export function AgentActivityView() {
         </div>
       </div>
 
-      <div className={styles.panel}>
-        <div className={styles.panelHead}>
-          <span className={styles.panelTitle}>Simulated session & ConnRegistry table</span>
-          <span className={styles.panelMeta}>Phase 16 T-08 model</span>
-        </div>
-        <div className={styles.tableWrap}>
+        <div className={styles.panel}>
+          <div className={styles.panelHead}>
+            <span className={styles.panelTitle}>Simulated session & ConnRegistry table</span>
+            <span className={styles.panelMeta}>Phase 16 T-08 model</span>
+          </div>
+          <div className={styles.tableWrap} data-lenis-prevent>
           <table className={styles.dataTable}>
             <thead>
               <tr>

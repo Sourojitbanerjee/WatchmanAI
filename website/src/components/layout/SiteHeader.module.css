@@ -12,15 +12,15 @@
 }
 
 .scrolled {
-  border-bottom-color: rgba(255, 255, 255, 0.09);
-  background-color: rgba(0, 0, 0, 0.82);
+  border-bottom-color: var(--color-rule);
+  background-color: var(--color-glass-nav);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
   backdrop-filter: saturate(180%) blur(24px);
 }
 
 @supports not (backdrop-filter: blur(1px)) {
   .scrolled {
-    background-color: #050506;
+    background-color: #0d1016;
   }
 }
 
@@ -28,8 +28,8 @@
   position: absolute;
   bottom: -1px;
   inset-inline: 0;
-  height: 1px;
-  background-color: rgba(255, 255, 255, 0.45);
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--color-accent-flood), var(--color-accent));
   transform-origin: left center;
   pointer-events: none;
 }
@@ -104,10 +104,10 @@
   position: absolute;
   left: 50%;
   bottom: 0;
-  width: 3px;
-  height: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
-  background-color: var(--color-ink);
+  background-color: var(--color-accent);
   transform: translateX(-50%);
 }
 
@@ -174,7 +174,7 @@
   padding-inline: 0.875rem;
   border-radius: var(--radius-pill);
   background-color: var(--color-ink);
-  color: #000000;
+  color: var(--color-accent-ink);
   font-size: 0.8125rem;
   font-weight: var(--weight-medium);
   letter-spacing: -0.01em;

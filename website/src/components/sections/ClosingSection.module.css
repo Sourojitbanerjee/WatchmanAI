@@ -3,7 +3,15 @@
   overflow: clip;
   background-color: var(--color-paper-void);
   border-top: var(--rule-hair) solid var(--color-rule-subtle);
-  padding-block: clamp(6rem, 13vw, 11rem);
+  padding-block: clamp(3rem, 6vw, 4.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(3.5rem, 8vw, 6.5rem);
+}
+
+.crossFrame {
+  position: relative;
+  z-index: var(--z-base);
 }
 
 .backdrop {
@@ -58,15 +66,15 @@
 
 .headline {
   font-family: var(--font-display);
-  font-size: clamp(2.75rem, 6.8vw, 6.25rem);
-  font-weight: var(--weight-medium);
+  font-size: clamp(3rem, 7.6vw, 6.85rem);
+  font-weight: var(--weight-regular);
   line-height: 0.96;
-  letter-spacing: -0.044em;
+  letter-spacing: -0.036em;
   max-width: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.04em;
+  gap: 0.03em;
 }
 
 .linePrimary {

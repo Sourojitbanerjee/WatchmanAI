@@ -10,6 +10,7 @@ gsap.registerPlugin(ScrollTrigger, SplitText, DrawSVGPlugin, ScrambleTextPlugin)
 export { gsap, ScrollTrigger, SplitText, DrawSVGPlugin, ScrambleTextPlugin };
 
 let activeLenis: Lenis | null = null;
+let scrollLockCount = 0;
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined') return false;
@@ -19,6 +20,7 @@ export function prefersReducedMotion(): boolean {
 /**
  * Mounts Lenis smooth inertia scroll synchronized directly to GSAP's ticker
  * so ScrollTrigger scrubs and pinned timelines stay 1:1 locked with zero jitter.
+ * Elements bearing `data-lenis-prevent` scroll independently without leaking wheel events.
  */
 export function initSmoothScroll(onProgress?: (progress: number) => void): () => void {
   if (prefersReducedMotion()) {
@@ -36,6 +38,9 @@ export function initSmoothScroll(onProgress?: (progress: number) => void): () =>
     easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
     smoothWheel: true,
     touchMultiplier: 1.35,
+    prevent: (node) =>
+      node instanceof HTMLElement &&
+      Boolean(node.closest('[data-lenis-prevent], [role="dialog"], dialog[open]')),
   });
 
   lenis.on('scroll', (e: { progress: number }) => {
@@ -60,6 +65,37 @@ export function initSmoothScroll(onProgress?: (progress: number) => void): () =>
   };
 }
 
+/**
+ * Reference-counted scroll lock for modals, drawers, and Command Palette.
+ * Halts both Lenis inertia scroll and native body scrolling so inner lists never leak.
+ */
+export function lockPageScroll(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  scrollLockCount += 1;
+  if (scrollLockCount === 1) {
+    const scrollbarW = window.innerWidth - document.documentElement.clientWidth;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    if (scrollbarW > 0) {
+      document.body.style.paddingRight = `${scrollbarW}px`;
+    }
+    activeLenis?.stop();
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    scrollLockCount = Math.max(0, scrollLockCount - 1);
+    if (scrollLockCount === 0) {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      document.body.style.paddingRight = '';
+      activeLenis?.start();
+    }
+  };
+}
+
 export function smoothScrollToAnchor(id: string): void {
   const target = document.getElementById(id);
   if (!target) {
@@ -68,7 +104,7 @@ export function smoothScrollToAnchor(id: string): void {
     return;
   }
   if (activeLenis && !prefersReducedMotion()) {
-    activeLenis.scrollTo(target, { offset: -64, duration: 0.95 });
+    activeLenis.scrollTo(target, { offset: -64, duration: 0.92 });
   } else {
     target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }

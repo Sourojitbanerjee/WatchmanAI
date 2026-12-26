@@ -1,14 +1,14 @@
-/* Technical monochrome chips with crisp semantic border cues and distinct icon shapes */
+/* Six unmistakably distinct enforcement states pairing crisp hue, border, and icon shape */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: var(--space-2xs) var(--space-xs);
+  padding: 0.1875rem 0.5rem;
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-xs);
   background-color: var(--color-paper-3);
   color: var(--color-ink);
-  font-size: var(--text-meta);
+  font-size: 0.71875rem;
   line-height: 1.25;
   white-space: nowrap;
 }
@@ -18,6 +18,7 @@
   font-size: inherit;
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   color: var(--color-ink);
 }
 
@@ -32,6 +33,9 @@
 .allow .icon {
   color: var(--color-allow);
 }
+.allow .code {
+  color: var(--color-allow);
+}
 
 .warn {
   border-color: var(--color-warn-border);
@@ -40,13 +44,8 @@
 .warn .icon {
   color: var(--color-warn);
 }
-
-.block {
-  border-color: var(--color-block-border);
-  background-color: var(--color-block-tint);
-}
-.block .icon {
-  color: var(--color-block);
+.warn .code {
+  color: var(--color-warn);
 }
 
 .approve {
@@ -56,21 +55,41 @@
 .approve .icon {
   color: var(--color-approve);
 }
+.approve .code {
+  color: var(--color-approve);
+}
 
 .contain {
-  border-color: var(--color-warn-border);
-  background-color: var(--color-warn-tint);
+  border-color: var(--color-contain-border);
+  background-color: var(--color-contain-tint);
 }
 .contain .icon {
-  color: var(--color-warn);
+  color: var(--color-contain);
+}
+.contain .code {
+  color: var(--color-contain);
+}
+
+.block {
+  border-color: var(--color-block-border);
+  background-color: var(--color-block-tint);
+}
+.block .icon {
+  color: var(--color-block);
+}
+.block .code {
+  color: var(--color-block);
 }
 
 .killswitch {
-  border-color: var(--color-block);
-  background-color: var(--color-block-tint);
+  border-color: var(--color-kill-border);
+  background-color: var(--color-kill-tint);
 }
 .killswitch .icon {
-  color: var(--color-block);
+  color: var(--color-kill);
+}
+.killswitch .code {
+  color: var(--color-kill);
 }
 
 .neutral .icon {
@@ -83,4 +102,7 @@
 }
 .accent .icon {
   color: var(--color-accent);
+}
+.accent .code {
+  color: var(--color-accent-hi);
 }

@@ -1,97 +1,114 @@
-/* Watchman Design System v4.0 — Pure Obsidian (#000000) Apple × Framer × Palantir × Linear × Bloomberg.
- * Typography: Geist Variable (optical tight display), Inter Variable w/ opsz (refined UI/body), Geist Mono Variable (code/wire).
+/* Watchman Design System v6.0 — Lusion Craft × Watchman Tactical Observatory
+ * Synthesizes:
+ *   - Lusion (Aeonik-class 400/500 monumental display scale, IBM Plex Mono metadata,
+ *     crisp light/dark polarity shift `#f0f1f6` <-> `#08090c`, electric cobalt flood accent,
+ *     `+` spatial crosshair framing, rolling double-line links, clip-mask baseline un-rotate reveals)
+ *   - Linear / Apple HIG (stepped smoked-obsidian surface ladder, AA+ ink ramp, calm spacing)
+ *   - Bloomberg / Palantir (6 unmistakably distinct CVD-safe enforcement hues, tabular precision)
+ *   - Beam AI / Motion Primitives / Skiper (subtle perimeter beam, pointer spotlight, sliding figures)
  */
 
 :root {
   color-scheme: dark;
 
-  /* True Framer/Apple obsidian ramp: pure #000 void + surgical micro-stepped planes */
-  --color-paper-void: #000000;
-  --color-paper-deep: #050506;
-  --color-paper: #000000;
-  --color-paper-2: #0a0a0c;
-  --color-paper-3: #121215;
-  --color-paper-4: #1a1a1f;
+  /* Cool smoked-obsidian surface ladder */
+  --color-paper-void: #050608;
+  --color-paper: #08090c;
+  --color-paper-deep: #0d1016;
+  --color-paper-2: #12161f;
+  --color-paper-3: #181d29;
+  --color-paper-4: #202636;
 
-  --color-rule: rgba(255, 255, 255, 0.11);
-  --color-rule-subtle: rgba(255, 255, 255, 0.075);
-  --color-rule-strong: rgba(255, 255, 255, 0.22);
+  /* Crisp luminance wireframes */
+  --color-rule-subtle: rgba(244, 246, 250, 0.07);
+  --color-rule: rgba(244, 246, 250, 0.12);
+  --color-rule-strong: rgba(244, 246, 250, 0.24);
 
-  /* Crisp Apple/Framer alabaster ink & neutral cool silvers */
-  --color-ink: #f5f5f7;
-  --color-ink-2: #a1a1aa;
-  --color-muted: #71717a;
+  /* Stark WCAG AA+ ink hierarchy inspired by Lusion's crisp white/silver contrast */
+  --color-ink: #f5f7fb;       /* ~18.7:1 on #08090c */
+  --color-ink-2: #cdd3df;     /* ~12.8:1 on #08090c */
+  --color-muted: #969eae;     /* ~7.4:1 on #08090c, ~6.4:1 on #12161f */
+  --color-faint: #6f7787;     /* dividers, crosshairs, disabled */
 
-  /* Restrained cool slate-blue precision accent */
-  --color-accent: #7cb6e8;
-  --color-accent-hi: #a9d0f2;
-  --color-accent-dim: #3d6d96;
-  --color-accent-ink: #050506;
-  --color-focus: #8cc2f0;
+  /* Precision Cobalt accent: bridges Palantir Blueprint with Lusion's electric blue `#1a2ffb` */
+  --color-accent: #5ca8ff;
+  --color-accent-hi: #96cbff;
+  --color-accent-flood: #1a4fff; /* Lusion-inspired crisp button flood fill on hover */
+  --color-accent-dim: #2457a8;
+  --color-accent-ink: #05080f;
+  --color-focus: #8ac6ff;
 
-  /* Semantic verdict tones — understated, high-contrast, never neon */
-  --color-allow: #5dc49c;
-  --color-warn: #e0b266;
-  --color-block: #e4716d;
-  --color-approve: #7cb6e8;
+  /* Six unmistakably distinct CVD-safe enforcement hues */
+  --color-allow: #43df9f;     /* R6 — Emerald Mint */
+  --color-warn: #f7c04a;      /* R5 — Amber */
+  --color-approve: #78c0ff;   /* R4 — Cobalt */
+  --color-contain: #ff8b57;   /* R2 — Signal Orange */
+  --color-block: #ff757f;     /* R3 — Coral-Red */
+  --color-kill: #ff5fa3;      /* R1 — Critical Magenta */
 
-  /* Crisp syntax tokens calibrated for #000000 */
-  --color-syn-key: #9ccaf0;
-  --color-syn-str: #8ed4b4;
-  --color-syn-num: #ecc889;
-  --color-syn-bool: #8bbcf0;
-  --color-syn-comment: #62626c;
-  --color-syn-punct: #767682;
-  --color-syn-flag: #96d1e8;
-  --color-syn-header: #b8dcfa;
+  /* Crisp syntax tokens */
+  --color-syn-key: #96cbff;
+  --color-syn-str: #7de0b8;
+  --color-syn-num: #f4c977;
+  --color-syn-bool: #8bbcf7;
+  --color-syn-comment: #767f90;
+  --color-syn-punct: #868fa0;
+  --color-syn-flag: #82d7ea;
+  --color-syn-header: #bce0ff;
 
-  /* Selective translucent materials (high-blur smoked obsidian) */
-  --color-glass-nav: rgba(0, 0, 0, 0.80);
-  --color-glass-panel: rgba(10, 10, 12, 0.78);
-  --color-glass-inspector: rgba(8, 8, 10, 0.84);
-  --color-glass-border: rgba(255, 255, 255, 0.09);
-  --color-glass-border-strong: rgba(255, 255, 255, 0.16);
-  --color-glass-edge: rgba(255, 255, 255, 0.13);
-  --color-glass-sheen: rgba(255, 255, 255, 0.045);
-  --color-glass-sheen-end: rgba(255, 255, 255, 0);
-  --color-grid-line: rgba(255, 255, 255, 0.032);
+  /* Smoked-obsidian translucent layers */
+  --color-glass-nav: rgba(8, 9, 12, 0.80);
+  --color-glass-panel: rgba(13, 16, 22, 0.84);
+  --color-glass-inspector: rgba(13, 16, 22, 0.92);
+  --color-glass-border: rgba(244, 246, 250, 0.10);
+  --color-glass-border-strong: rgba(244, 246, 250, 0.20);
+  --color-glass-edge: rgba(244, 246, 250, 0.13);
+  --color-glass-sheen: rgba(244, 246, 250, 0.05);
+  --color-glass-sheen-end: rgba(244, 246, 250, 0);
+  --color-grid-line: rgba(244, 246, 250, 0.036);
 
-  --color-accent-tint: rgba(124, 182, 232, 0.10);
-  --color-accent-border: rgba(124, 182, 232, 0.30);
-  --color-allow-tint: rgba(93, 196, 156, 0.09);
-  --color-allow-border: rgba(93, 196, 156, 0.28);
-  --color-warn-tint: rgba(224, 178, 102, 0.09);
-  --color-warn-border: rgba(224, 178, 102, 0.28);
-  --color-block-tint: rgba(228, 113, 109, 0.10);
-  --color-block-border: rgba(228, 113, 109, 0.30);
-  --color-approve-tint: rgba(124, 182, 232, 0.10);
-  --color-approve-border: rgba(124, 182, 232, 0.30);
+  /* Tinted semantic surfaces & borders */
+  --color-accent-tint: rgba(92, 168, 255, 0.12);
+  --color-accent-border: rgba(92, 168, 255, 0.36);
+  --color-allow-tint: rgba(67, 223, 159, 0.10);
+  --color-allow-border: rgba(67, 223, 159, 0.34);
+  --color-warn-tint: rgba(247, 192, 74, 0.10);
+  --color-warn-border: rgba(247, 192, 74, 0.34);
+  --color-approve-tint: rgba(120, 192, 255, 0.12);
+  --color-approve-border: rgba(120, 192, 255, 0.34);
+  --color-contain-tint: rgba(255, 139, 87, 0.12);
+  --color-contain-border: rgba(255, 139, 87, 0.38);
+  --color-block-tint: rgba(255, 117, 127, 0.11);
+  --color-block-border: rgba(255, 117, 127, 0.36);
+  --color-kill-tint: rgba(255, 95, 163, 0.14);
+  --color-kill-border: rgba(255, 95, 163, 0.48);
 
-  --color-shadow-float: rgba(0, 0, 0, 0.85);
-  --color-shadow-deep: 0 36px 80px -32px rgba(0, 0, 0, 0.92);
+  --color-shadow-float: rgba(0, 0, 0, 0.80);
+  --color-shadow-deep: 0 36px 88px -32px rgba(0, 0, 0, 0.90);
 
-  /* Typography: Apple/Framer/Linear tier self-hosted variable fonts */
+  /* Watchman v6.0 Typography: Aeonik-class Geist Variable + Inter opsz + Lusion's exact IBM Plex Mono */
   --font-display: "Geist Variable", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-body: "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body: "Inter Variable", "Geist Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Fluid Apple/Framer display scale */
-  --text-display: clamp(3rem, 6.2vw, 5.5rem);
-  --text-section: clamp(2.125rem, 3.8vw, 3.25rem);
-  --text-title: clamp(1.1875rem, 1.5vw, 1.4375rem);
+  /* Monumental Lusion-proportioned fluid display scale (weight 400 discipline!) */
+  --text-display: clamp(3rem, 5.4vw, 5.125rem);
+  --text-section: clamp(2.5rem, 5vw, 4.5rem);
+  --text-title: clamp(1.25rem, 1.55vw, 1.5rem);
   --text-lead: clamp(1.0625rem, 1.25vw, 1.25rem);
   --text-body: 0.9375rem;
   --text-label: 0.875rem;
+  --text-ui: 0.8125rem;
   --text-code: 0.8125rem;
   --text-meta: 0.75rem;
   --text-wordmark: 0.96875rem;
 
-  /* Weights */
+  /* Calm weights inspired by Lusion Aeonik (400 headings, 500 interactive pills & chrome) */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
 
-  /* 4px Spacing scale */
+  /* Strict 4px spacing scale */
   --space-3xs: 0.125rem;
   --space-2xs: 0.25rem;
   --space-xs: 0.5rem;
@@ -104,28 +121,26 @@
   --space-4xl: 8rem;
 
   /* Layout metrics */
-  --container-max: 88rem;
-  --container-gutter: clamp(1.25rem, 3.8vw, 3.5rem);
-  --nav-height: 3.5rem; /* Crisp Apple/Framer 56px bar */
-  --control-height: 2.625rem;
-  --control-height-compact: 2rem;
+  --container-max: 90rem;
+  --container-gutter: clamp(1.25rem, 4.4vw, 4.5rem);
+  --nav-height: 4rem;
+  --control-height: 2.75rem;
+  --control-height-compact: 2.125rem;
   --gap-columns: var(--space-xl);
 
-  /* Concentric Apple/Framer radii */
-  --radius-xs: 0.25rem;
+  /* Concentric radii (matching Lusion's crisp 15-20px panels & full pills) */
+  --radius-xs: 0.375rem;
   --radius-control: 0.5rem;
-  --radius-card: 0.875rem;
-  --radius-panel: 1.25rem;
+  --radius-card: 0.9375rem;   /* 15px — Lusion card metric */
+  --radius-panel: 1.25rem;    /* 20px — Lusion global radius */
   --radius-showcase: 1.5rem;
   --radius-pill: 9999px;
 
-  /* Specular edge highlights */
   --shadow-edge-top: inset 0 1px 0 var(--color-glass-edge);
-  --shadow-float: 0 28px 64px -28px var(--color-shadow-float);
+  --shadow-float: 0 28px 64px -24px var(--color-shadow-float);
 
   --rule-hair: 1px;
 
-  /* Z-index ladder */
   --z-base: 1;
   --z-raised: 10;
   --z-dropdown: 100;
@@ -135,34 +150,43 @@
   --z-toast: 500;
   --z-tooltip: 600;
 
-  /* Apple/Framer smooth exponential curve */
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-micro: 140ms;
-  --dur-short: 240ms;
-  --dur-long: 520ms;
+  /* Lusion-tuned curves */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-lusion: cubic-bezier(0.35, 0, 0, 1);
+  --ease-snap: cubic-bezier(0.4, 0, 0.1, 1);
+  --dur-micro: 160ms;
+  --dur-short: 280ms;
+  --dur-lusion: 400ms;
+  --dur-long: 540ms;
 
-  /* Selective warm soft-stone archival band tokens (Evidence section only) */
-  --color-archival-paper: #f5f5f3;
-  --color-archival-paper-2: #ecece8;
-  --color-archival-paper-3: #e2e2dd;
-  --color-archival-rule: rgba(0, 0, 0, 0.12);
-  --color-archival-rule-strong: rgba(0, 0, 0, 0.28);
-  --color-archival-ink: #0a0a0c;
-  --color-archival-ink-2: #3a3a40;
-  --color-archival-muted: #62626b;
-  --color-archival-accent: #1d5d96;
-  --color-archival-allow: #146c4c;
-  --color-archival-allow-tint: rgba(20, 108, 76, 0.08);
-  --color-archival-allow-border: rgba(20, 108, 76, 0.28);
-  --color-archival-warn: #8f5c10;
-  --color-archival-warn-tint: rgba(143, 92, 16, 0.08);
-  --color-archival-warn-border: rgba(143, 92, 16, 0.28);
-  --color-archival-block: #a62626;
-  --color-archival-block-tint: rgba(166, 38, 38, 0.08);
-  --color-archival-block-border: rgba(166, 38, 38, 0.28);
-  --color-archival-approve: #1d5d96;
-  --color-archival-approve-tint: rgba(29, 93, 150, 0.08);
-  --color-archival-approve-border: rgba(29, 93, 150, 0.28);
+  /* Lusion-inspired cool off-white archival polarity flip (`#f0f1f6`, echoing `#f0f1fa`) */
+  --color-archival-paper: #f0f1f6;
+  --color-archival-paper-2: #e6e8f0;
+  --color-archival-paper-3: #d9dce8;
+  --color-archival-rule: rgba(8, 10, 16, 0.12);
+  --color-archival-rule-strong: rgba(8, 10, 16, 0.28);
+  --color-archival-ink: #07080c;
+  --color-archival-ink-2: #2f3442;
+  --color-archival-muted: #52596b;
+  --color-archival-accent: #143ce6;
+  --color-archival-allow: #0e6644;
+  --color-archival-allow-tint: rgba(14, 102, 68, 0.09);
+  --color-archival-allow-border: rgba(14, 102, 68, 0.30);
+  --color-archival-warn: #8a5209;
+  --color-archival-warn-tint: rgba(138, 82, 9, 0.09);
+  --color-archival-warn-border: rgba(138, 82, 9, 0.30);
+  --color-archival-contain: #b43c12;
+  --color-archival-contain-tint: rgba(180, 60, 18, 0.09);
+  --color-archival-contain-border: rgba(180, 60, 18, 0.30);
+  --color-archival-block: #a61e2b;
+  --color-archival-block-tint: rgba(166, 30, 43, 0.09);
+  --color-archival-block-border: rgba(166, 30, 43, 0.30);
+  --color-archival-kill: #a31552;
+  --color-archival-kill-tint: rgba(163, 21, 82, 0.10);
+  --color-archival-kill-border: rgba(163, 21, 82, 0.36);
+  --color-archival-approve: #143ce6;
+  --color-archival-approve-tint: rgba(20, 60, 230, 0.09);
+  --color-archival-approve-border: rgba(20, 60, 230, 0.30);
 }
 
 [data-surface='archival'] {
@@ -178,7 +202,7 @@
   --color-ink-2: var(--color-archival-ink-2);
   --color-muted: var(--color-archival-muted);
   --color-accent: var(--color-archival-accent);
-  --color-accent-ink: var(--color-archival-paper);
+  --color-accent-ink: #f5f7fb;
   --color-focus: var(--color-archival-accent);
   --color-allow: var(--color-archival-allow);
   --color-allow-tint: var(--color-archival-allow-tint);
@@ -186,9 +210,15 @@
   --color-warn: var(--color-archival-warn);
   --color-warn-tint: var(--color-archival-warn-tint);
   --color-warn-border: var(--color-archival-warn-border);
+  --color-contain: var(--color-archival-contain);
+  --color-contain-tint: var(--color-archival-contain-tint);
+  --color-contain-border: var(--color-archival-contain-border);
   --color-block: var(--color-archival-block);
   --color-block-tint: var(--color-archival-block-tint);
   --color-block-border: var(--color-archival-block-border);
+  --color-kill: var(--color-archival-kill);
+  --color-kill-tint: var(--color-archival-kill-tint);
+  --color-kill-border: var(--color-archival-kill-border);
   --color-approve: var(--color-archival-approve);
   --color-approve-tint: var(--color-archival-approve-tint);
   --color-approve-border: var(--color-archival-approve-border);

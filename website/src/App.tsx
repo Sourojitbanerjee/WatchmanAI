@@ -10,7 +10,7 @@ import { HeroSection } from './components/sections/HeroSection';
 import { IntegrationsSection } from './components/sections/IntegrationsSection';
 import { NetworkSecuritySection } from './components/sections/NetworkSecuritySection';
 import { SecurityDemoSection } from './components/sections/SecurityDemoSection';
-import { CommandPalette } from './components/ui';
+import { CommandPalette, ScrollRail } from './components/ui';
 import { initSmoothScroll, smoothScrollToAnchor } from './lib/gsapEngine';
 import type { ConsoleViewId } from './data/consoleData';
 
@@ -118,7 +118,7 @@ export function App() {
                 minHeight: '100svh',
                 display: 'grid',
                 placeItems: 'center',
-                backgroundColor: '#000000',
+                backgroundColor: 'var(--color-paper)',
                 color: 'var(--color-muted)',
                 fontFamily: 'var(--font-mono)',
                 fontSize: 'var(--text-meta)',
@@ -143,6 +143,7 @@ export function App() {
             onOpenConsole={() => openConsole('overview')}
             onOpenCommand={() => setCmdOpen(true)}
           />
+          <ScrollRail progress={scrollProgress} />
           <main id="main-content">
             <HeroSection />
             <SecurityDemoSection />
@@ -154,7 +155,10 @@ export function App() {
             <DocsSection />
             <ClosingSection onOpenConsole={() => openConsole('overview')} />
           </main>
-          <SiteFooter />
+          <SiteFooter
+            scrollProgress={scrollProgress}
+            onOpenConsole={() => openConsole('overview')}
+          />
         </>
       )}
 

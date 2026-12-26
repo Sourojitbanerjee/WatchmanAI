@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { m, useReducedMotion } from 'motion/react';
-import { ArrowUpRight, LayoutDashboard, Menu, Search, X } from 'lucide-react';
+import { LayoutDashboard, Menu, Search, X } from 'lucide-react';
 import { PRIMARY_NAV_ITEMS, REPO_URL } from '../../data/navigation';
 import { useScrolled } from '../../hooks/useScrolled';
 import { smoothScrollToAnchor } from '../../lib/gsapEngine';
 import { cn } from '../../lib/cn';
 import { DURATION, EASE_OUT } from '../../lib/motion';
-import { WatchmanMark } from '../ui';
+import { KineticPill, RollingText, WatchmanMark } from '../ui';
 import { MobileNavDrawer } from './MobileNavDrawer';
 import styles from './SiteHeader.module.css';
 
@@ -126,7 +126,7 @@ export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: Sit
                         }
                       }}
                     >
-                      <span>{item.label}</span>
+                      <RollingText text={item.label} />
                       {isActive && (
                         <m.span
                           layoutId="header-nav-indicator"
@@ -159,18 +159,18 @@ export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: Sit
                 className={styles.consoleBtn}
                 onClick={onOpenConsole}
               >
-                <span>Console</span>
+                <RollingText text="Console" />
               </button>
 
-              <a
+              <KineticPill
                 href={REPO_URL}
-                className={styles.githubPill}
                 target="_blank"
                 rel="noopener noreferrer"
-              >
-                <span>GitHub</span>
-                <ArrowUpRight size={12} strokeWidth={1.8} aria-hidden="true" />
-              </a>
+                label="GitHub"
+                tone="light"
+                compact
+                ariaLabel="View Watchman on GitHub"
+              />
             </div>
           </nav>
 

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Compass,
+  CornerDownLeft,
   FileCode2,
   GitBranch,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  X,
 } from 'lucide-react';
 import { DOC_GROUPS, QUICK_START_COMMANDS } from '../../data/documentation';
 import { DEMO_SCENARIOS } from '../../data/demoScenarios';
@@ -21,14 +23,16 @@ import { REPO_URL } from '../../data/navigation';
 import type { ConsoleViewId } from '../../data/consoleData';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import { cn } from '../../lib/cn';
+import { lockPageScroll } from '../../lib/gsapEngine';
 import { DURATION, EASE_OUT } from '../../lib/motion';
 import styles from './CommandPalette.module.css';
 
 interface CommandItem {
   readonly id: string;
-  readonly group: 'Console' | 'Website' | 'Fixtures' | 'Docs' | 'Actions';
+  readonly group: 'Actions' | 'Console' | 'Website' | 'Fixtures' | 'Docs';
   readonly title: string;
   readonly subtitle: string;
+  readonly shortcut?: readonly string[];
   readonly meta?: string;
   readonly keywords: string;
   readonly icon: typeof Search;
@@ -43,14 +47,22 @@ interface CommandPaletteProps {
   onOpenSite: (anchor?: string) => void;
 }
 
+const DISPLAY_REPO_URL = REPO_URL.replace(/^https?:\/\//, '');
+
 export function CommandPalette(props: CommandPaletteProps) {
   const prefersReduced = useReducedMotion();
+
+  useEffect(() => {
+    if (!props.open) return;
+    return lockPageScroll();
+  }, [props.open]);
 
   return (
     <AnimatePresence>
       {props.open && (
         <m.div
           className={styles.backdrop}
+          data-lenis-prevent
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -74,6 +86,7 @@ function CommandPalettePanel({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const { copy } = useCopyToClipboard();
 
   const items = useMemo<CommandItem[]>(() => {
@@ -82,25 +95,71 @@ function CommandPalettePanel({
       fn();
     };
 
+    const actionItems: CommandItem[] = [
+      mode === 'site'
+        ? {
+            id: 'a-switch',
+            group: 'Actions',
+            title: 'Open Watchman Console',
+            subtitle: 'Fixture workspace, event ledger, and policy simulator',
+            keywords: 'open console app workspace dashboard',
+            icon: LayoutDashboard,
+            run: closeAnd(() => onOpenConsole('overview')),
+          }
+        : {
+            id: 'a-switch',
+            group: 'Actions',
+            title: 'Return to Website',
+            subtitle: 'Product overview, walkthrough, and egress coverage',
+            keywords: 'website marketing landing home',
+            icon: Compass,
+            run: closeAnd(() => onOpenSite('top')),
+          },
+      {
+        id: 'a-copy',
+        group: 'Actions',
+        title: 'Copy quickstart commands',
+        subtitle: 'go build, check, test, explain, run',
+        meta: 'Copy',
+        keywords: 'copy cli build quickstart',
+        icon: Terminal,
+        run: closeAnd(() => {
+          void copy(QUICK_START_COMMANDS);
+        }),
+      },
+      {
+        id: 'a-gh',
+        group: 'Actions',
+        title: 'Open GitHub repository',
+        subtitle: DISPLAY_REPO_URL,
+        meta: 'GitHub',
+        keywords: 'github repo source code',
+        icon: GitBranch,
+        run: closeAnd(() => {
+          window.open(REPO_URL, '_blank', 'noopener,noreferrer');
+        }),
+      },
+    ];
+
     const consoleItems: CommandItem[] = [
-      { id: 'c-overview', group: 'Console', title: 'Console Overview', subtitle: 'Simulated summary, 6-state matrix & 27-path bar', meta: 'G O', keywords: 'console dashboard app overview', icon: LayoutDashboard, run: closeAnd(() => onOpenConsole('overview')) },
-      { id: 'c-events', group: 'Console', title: 'Security Events', subtitle: 'Sortable fixture ledger & detail inspector', meta: 'G E', keywords: 'events logs table filter allow block warn', icon: ShieldAlert, run: closeAnd(() => onOpenConsole('events')) },
-      { id: 'c-policies', group: 'Console', title: 'Policy Decisions', subtitle: 'Precedence ladder & deterministic evaluator', meta: 'G P', keywords: 'policy rules precedence simulator safety floor', icon: Lock, run: closeAnd(() => onOpenConsole('policies')) },
-      { id: 'c-agents', group: 'Console', title: 'Agent Activity', subtitle: 'Sessions, ConnRegistry & kill switch simulation', meta: 'G A', keywords: 'agents sessions kill switch contain sandbox', icon: Activity, run: closeAnd(() => onOpenConsole('agents')) },
-      { id: 'c-evidence', group: 'Console', title: 'Audit Evidence', subtitle: 'Receipt v2 chain tamper & correction simulator', meta: 'G V', keywords: 'evidence receipt v2 ed25519 chain flight recorder', icon: ShieldCheck, run: closeAnd(() => onOpenConsole('evidence')) },
-      { id: 'c-remote', group: 'Console', title: 'Remote Verification', subtitle: '6-level assurance boundary & sinks', meta: 'G R', keywords: 'remote sink webhook syslog splunk elastic s3', icon: Compass, run: closeAnd(() => onOpenConsole('remote')) },
-      { id: 'c-config', group: 'Console', title: 'Configuration Presets', subtitle: 'Inspect all 7 verbatim YAML files in configs/', meta: 'G C', keywords: 'yaml config strict balanced audit cursor claude hostile', icon: FileCode2, run: closeAnd(() => onOpenConsole('config')) },
-      { id: 'c-system', group: 'Console', title: 'System Status & Egress', subtitle: 'Platform matrix & 27 registered network paths', meta: 'G S', keywords: 'status platform linux macos windows wasm egress registry', icon: Server, run: closeAnd(() => onOpenConsole('system')) },
+      { id: 'c-overview', group: 'Console', title: 'Console overview', subtitle: 'Enforcement summary, 6-state matrix, and egress map', shortcut: ['G', 'O'], keywords: 'console dashboard app overview', icon: LayoutDashboard, run: closeAnd(() => onOpenConsole('overview')) },
+      { id: 'c-events', group: 'Console', title: 'Security events', subtitle: 'Sortable fixture ledger and receipt v2 inspector', shortcut: ['G', 'E'], keywords: 'events logs table filter allow block warn contain kill', icon: ShieldAlert, run: closeAnd(() => onOpenConsole('events')) },
+      { id: 'c-policies', group: 'Console', title: 'Policy decisions', subtitle: 'Precedence ladder and deterministic evaluator', shortcut: ['G', 'P'], keywords: 'policy rules precedence simulator safety floor', icon: Lock, run: closeAnd(() => onOpenConsole('policies')) },
+      { id: 'c-agents', group: 'Console', title: 'Agent activity', subtitle: 'Tracked sessions, ConnRegistry, and kill switch simulation', shortcut: ['G', 'A'], keywords: 'agents sessions kill switch contain sandbox', icon: Activity, run: closeAnd(() => onOpenConsole('agents')) },
+      { id: 'c-evidence', group: 'Console', title: 'Audit evidence', subtitle: 'Receipt v2 chain tamper and correction simulator', shortcut: ['G', 'V'], keywords: 'evidence receipt v2 ed25519 chain flight recorder', icon: ShieldCheck, run: closeAnd(() => onOpenConsole('evidence')) },
+      { id: 'c-remote', group: 'Console', title: 'Remote verification', subtitle: 'Six-level assurance boundary and supported sinks', shortcut: ['G', 'R'], keywords: 'remote sink webhook syslog splunk elastic s3', icon: Compass, run: closeAnd(() => onOpenConsole('remote')) },
+      { id: 'c-config', group: 'Console', title: 'Configuration presets', subtitle: 'Inspect all 7 starter YAML files in configs/', shortcut: ['G', 'C'], keywords: 'yaml config strict balanced audit cursor claude hostile', icon: FileCode2, run: closeAnd(() => onOpenConsole('config')) },
+      { id: 'c-system', group: 'Console', title: 'System status and egress', subtitle: 'Platform matrix and 27 registered network paths', shortcut: ['G', 'S'], keywords: 'status platform linux macos windows wasm egress registry', icon: Server, run: closeAnd(() => onOpenConsole('system')) },
     ];
 
     const siteItems: CommandItem[] = [
-      { id: 's-top', group: 'Website', title: 'Hero & Boundary Preview', subtitle: 'Overview section', meta: '#top', keywords: 'home hero top website', icon: Compass, run: closeAnd(() => onOpenSite('top')) },
-      { id: 's-demo', group: 'Website', title: 'Security Walkthrough', subtitle: '7-case interactive fixture bench', meta: '#demo', keywords: 'demo walkthrough mcp ssrf', icon: Terminal, run: closeAnd(() => onOpenSite('demo')) },
-      { id: 's-arch', group: 'Website', title: 'Architecture Pipeline', subtitle: '6-stage SVG & ConnRegistry diagram', meta: '#architecture', keywords: 'architecture diagram bypass', icon: Compass, run: closeAnd(() => onOpenSite('architecture')) },
-      { id: 's-cap', group: 'Website', title: 'Capabilities Matrix', subtitle: 'What Watchman checks & where it stops', meta: '#capabilities', keywords: 'capabilities dlp prompt injection', icon: ShieldCheck, run: closeAnd(() => onOpenSite('capabilities')) },
-      { id: 's-net', group: 'Website', title: 'Network Security & 27 Paths', subtitle: 'DNS pinning, CONNECT, direct sockets', meta: '#network', keywords: 'network ssrf connect tls bypass', icon: Server, run: closeAnd(() => onOpenSite('network')) },
-      { id: 's-ev', group: 'Website', title: 'Evidence Archival Band', subtitle: 'Hash chain & remote assurance levels', meta: '#evidence', keywords: 'evidence archival receipt chain', icon: ShieldCheck, run: closeAnd(() => onOpenSite('evidence')) },
-      { id: 's-docs', group: 'Website', title: 'Docs & Quickstart Reader', subtitle: 'Source build commands & embedded reader', meta: '#docs', keywords: 'docs install quickstart', icon: BookOpen, run: closeAnd(() => onOpenSite('docs')) },
+      { id: 's-top', group: 'Website', title: 'Overview', subtitle: 'Hero and boundary preview', meta: '#top', keywords: 'home hero top website', icon: Compass, run: closeAnd(() => onOpenSite('top')) },
+      { id: 's-demo', group: 'Website', title: 'Walkthrough', subtitle: '7-case interactive fixture bench', meta: '#demo', keywords: 'demo walkthrough mcp ssrf', icon: Terminal, run: closeAnd(() => onOpenSite('demo')) },
+      { id: 's-arch', group: 'Website', title: 'How it works', subtitle: '6-stage pipeline and ConnRegistry diagram', meta: '#architecture', keywords: 'architecture diagram bypass', icon: Compass, run: closeAnd(() => onOpenSite('architecture')) },
+      { id: 's-cap', group: 'Website', title: 'What it covers', subtitle: 'Capabilities matrix and explicit boundaries', meta: '#capabilities', keywords: 'capabilities dlp prompt injection', icon: ShieldCheck, run: closeAnd(() => onOpenSite('capabilities')) },
+      { id: 's-net', group: 'Website', title: 'Network paths', subtitle: 'DNS pinning, CONNECT, and all 27 egress paths', meta: '#network', keywords: 'network ssrf connect tls bypass 27 paths', icon: Server, run: closeAnd(() => onOpenSite('network')) },
+      { id: 's-ev', group: 'Website', title: 'Evidence', subtitle: 'Hash chain and remote assurance levels', meta: '#evidence', keywords: 'evidence archival receipt chain', icon: ShieldCheck, run: closeAnd(() => onOpenSite('evidence')) },
+      { id: 's-docs', group: 'Website', title: 'Docs', subtitle: 'Source build commands and embedded reader', meta: '#docs', keywords: 'docs install quickstart', icon: BookOpen, run: closeAnd(() => onOpenSite('docs')) },
     ];
 
     const fixtureItems: CommandItem[] = DEMO_SCENARIOS.map((sc) => ({
@@ -120,7 +179,7 @@ function CommandPalettePanel({
         group: 'Docs' as const,
         title: l.label,
         subtitle: l.detail,
-        meta: 'GitHub',
+        meta: 'External',
         keywords: `${l.label} ${l.detail} doc markdown`,
         icon: ArrowUpRight,
         run: closeAnd(() => {
@@ -129,20 +188,12 @@ function CommandPalettePanel({
       })),
     );
 
-    const actionItems: CommandItem[] = [
-      mode === 'site'
-        ? { id: 'a-switch', group: 'Actions', title: 'Open Watchman Console UI', subtitle: 'Simulated Linear/Bloomberg inspection workspace', meta: 'Enter', keywords: 'open console app workspace', icon: LayoutDashboard, run: closeAnd(() => onOpenConsole('overview')) }
-        : { id: 'a-switch', group: 'Actions', title: 'Return to Website', subtitle: 'Product overview & interactive walkthrough', meta: 'Enter', keywords: 'website marketing landing home', icon: Compass, run: closeAnd(() => onOpenSite('top')) },
-      { id: 'a-copy', group: 'Actions', title: 'Copy Quickstart Build Commands', subtitle: 'go build, check, test, explain, run', meta: 'Copy', keywords: 'copy cli build quickstart', icon: Terminal, run: closeAnd(() => { void copy(QUICK_START_COMMANDS); }) },
-      { id: 'a-gh', group: 'Actions', title: 'Open GitHub Repository', subtitle: REPO_URL, meta: 'External', keywords: 'github repo source code', icon: GitBranch, run: closeAnd(() => { window.open(REPO_URL, '_blank', 'noopener,noreferrer'); }) },
-    ];
-
     return [...actionItems, ...consoleItems, ...siteItems, ...fixtureItems, ...docItems];
   }, [copy, mode, onClose, onOpenConsole, onOpenSite]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 18);
+    if (!q) return items;
     return items.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
@@ -152,10 +203,18 @@ function CommandPalettePanel({
     );
   }, [items, query]);
 
+  const safeActiveIndex = filtered.length === 0 ? -1 : Math.min(activeIndex, filtered.length - 1);
+
   useEffect(() => {
-    const t = window.setTimeout(() => inputRef.current?.focus(), 20);
+    const t = window.setTimeout(() => inputRef.current?.focus(), 16);
     return () => window.clearTimeout(t);
   }, []);
+
+  useEffect(() => {
+    if (safeActiveIndex < 0) return;
+    const node = itemRefs.current.get(safeActiveIndex);
+    node?.scrollIntoView({ block: 'nearest' });
+  }, [safeActiveIndex]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -170,20 +229,20 @@ function CommandPalettePanel({
         setActiveIndex((prev) =>
           filtered.length ? (prev - 1 + filtered.length) % filtered.length : 0,
         );
-      } else if (e.key === 'Enter' && filtered[activeIndex]) {
+      } else if (e.key === 'Enter' && safeActiveIndex >= 0 && filtered[safeActiveIndex]) {
         e.preventDefault();
-        filtered[activeIndex]?.run();
+        filtered[safeActiveIndex]?.run();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeIndex, filtered, onClose]);
+  }, [filtered, onClose, safeActiveIndex]);
 
   const grouped = useMemo(() => {
-    const map = new Map<CommandItem['group'], CommandItem[]>();
-    filtered.forEach((item) => {
+    const map = new Map<CommandItem['group'], { item: CommandItem; flatIdx: number }[]>();
+    filtered.forEach((item, flatIdx) => {
       const list = map.get(item.group) ?? [];
-      list.push(item);
+      list.push({ item, flatIdx });
       map.set(item.group, list);
     });
     return Array.from(map.entries());
@@ -193,15 +252,16 @@ function CommandPalettePanel({
     <m.dialog
       open
       aria-label="Command palette"
+      data-lenis-prevent
       className={styles.dialog}
-      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -10, scale: 0.985 }}
+      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -12, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.99 }}
+      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.99 }}
       transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className={styles.searchRow}>
-        <Search size={16} strokeWidth={1.6} className={styles.searchIcon} aria-hidden="true" />
+        <Search size={17} strokeWidth={1.6} className={styles.searchIcon} aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
@@ -210,42 +270,88 @@ function CommandPalettePanel({
             setQuery(e.target.value);
             setActiveIndex(0);
           }}
-          placeholder="Jump to Console view, fixture event, config preset, or doc…"
+          placeholder="Search console views, fixtures, or docs…"
           className={styles.input}
           aria-label="Search commands"
+          autoComplete="off"
+          spellCheck={false}
         />
-        <button type="button" className={styles.escBtn} onClick={onClose}>
-          esc
+        {query && (
+          <button
+            type="button"
+            className={styles.clearBtn}
+            onClick={() => {
+              setQuery('');
+              setActiveIndex(0);
+              inputRef.current?.focus();
+            }}
+            aria-label="Clear search query"
+          >
+            <X size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
+        <button type="button" className={styles.escBtn} onClick={onClose} aria-label="Close command palette">
+          Esc
         </button>
       </div>
 
-      <div className={styles.listWrap}>
+      <div
+        className={styles.listWrap}
+        data-lenis-prevent
+        aria-label="Command results"
+      >
         {filtered.length === 0 ? (
-          <div className={styles.empty}>No matching views, fixtures, or docs for “{query}”.</div>
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>No results for “{query}”</p>
+            <p className={styles.emptySub}>Try searching for events, policy, egress, YAML, or docs.</p>
+          </div>
         ) : (
-          grouped.map(([groupName, groupItems]) => (
-            <div key={groupName}>
+          grouped.map(([groupName, groupEntries]) => (
+            <div key={groupName} className={styles.group}>
               <div className={styles.groupLabel}>{groupName}</div>
-              {groupItems.map((item) => {
-                const flatIdx = filtered.indexOf(item);
-                const isActive = flatIdx === activeIndex;
+              {groupEntries.map(({ item, flatIdx }) => {
+                const isActive = flatIdx === safeActiveIndex;
                 const Icon = item.icon;
                 return (
                   <button
                     key={item.id}
+                    ref={(node) => {
+                      if (node) itemRefs.current.set(flatIdx, node);
+                      else itemRefs.current.delete(flatIdx);
+                    }}
                     type="button"
+                    data-active={isActive ? 'true' : undefined}
                     className={cn(styles.itemBtn, isActive && styles.itemBtnActive)}
                     onMouseEnter={() => setActiveIndex(flatIdx)}
                     onClick={item.run}
                   >
                     <span className={styles.itemLeft}>
-                      <Icon size={15} strokeWidth={1.5} className={styles.itemIcon} aria-hidden="true" />
+                      <span className={cn(styles.iconWrap, isActive && styles.iconWrapActive)}>
+                        <Icon size={15} strokeWidth={1.6} aria-hidden="true" />
+                      </span>
                       <span className={styles.itemText}>
                         <span className={styles.itemTitle}>{item.title}</span>
                         <span className={styles.itemSub}>{item.subtitle}</span>
                       </span>
                     </span>
-                    {item.meta && <span className={styles.itemMeta}>{item.meta}</span>}
+                    <span className={styles.itemRight}>
+                      {item.shortcut ? (
+                        <span className={styles.shortcutRow} aria-hidden="true">
+                          {item.shortcut.map((key) => (
+                            <kbd key={key} className={styles.keycap}>
+                              {key}
+                            </kbd>
+                          ))}
+                        </span>
+                      ) : (
+                        item.meta && <span className={styles.itemMeta}>{item.meta}</span>
+                      )}
+                      {isActive && (
+                        <span className={styles.enterHint} aria-hidden="true">
+                          <CornerDownLeft size={12} strokeWidth={1.8} />
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}
@@ -254,14 +360,25 @@ function CommandPalettePanel({
         )}
       </div>
 
-      <div className={styles.footer}>
+      <footer className={styles.footer}>
         <div className={styles.hints}>
-          <span className={styles.hint}><kbd className="kbd">↑↓</kbd> navigate</span>
-          <span className={styles.hint}><kbd className="kbd">↵</kbd> select</span>
-          <span className={styles.hint}><kbd className="kbd">esc</kbd> close</span>
+          <span className={styles.hint}>
+            <kbd className={styles.keycap}>↑↓</kbd>
+            <span>Navigate</span>
+          </span>
+          <span className={styles.hint}>
+            <kbd className={styles.keycap}>↵</kbd>
+            <span>Open</span>
+          </span>
+          <span className={styles.hint}>
+            <kbd className={styles.keycap}>Esc</kbd>
+            <span>Close</span>
+          </span>
         </div>
-        <span>Watchman local workspace</span>
-      </div>
+        <span className={styles.footerBrand}>
+          Watchman · {filtered.length} {filtered.length === 1 ? 'item' : 'items'}
+        </span>
+      </footer>
     </m.dialog>
   );
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { m, useReducedMotion } from 'motion/react';
 import {
   Activity,
   ArrowLeft,
@@ -16,6 +17,8 @@ import {
 import { CONSOLE_EVENTS } from '../../data/consoleData';
 import type { ConsoleVerdict, ConsoleViewId } from '../../data/consoleData';
 import { cn } from '../../lib/cn';
+import { lockPageScroll } from '../../lib/gsapEngine';
+import { DURATION, EASE_OUT } from '../../lib/motion';
 import { WatchmanMark } from '../ui';
 import { AgentActivityView } from './AgentActivityView';
 import { AuditEvidenceView, RemoteVerificationView } from './AuditAndRemoteViews';
@@ -50,7 +53,7 @@ const NAV_GROUPS: readonly {
     ],
   },
   {
-    label: 'Enforce & Verify',
+    label: 'Enforce & verify',
     items: [
       { id: 'policies', label: 'Policy decisions', icon: Lock },
       { id: 'evidence', label: 'Audit evidence', count: 'v2', icon: ShieldCheck },
@@ -87,6 +90,12 @@ export function ConsoleApp({
   const [eventId, setEventId] = useState<string | undefined>(initialEventId);
   const [verdictFilter, setVerdictFilter] = useState<ConsoleVerdict | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const prefersReduced = useReducedMotion();
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    return lockPageScroll();
+  }, [drawerOpen]);
 
   const navigate = (
     nextView: ConsoleViewId,
@@ -101,14 +110,14 @@ export function ConsoleApp({
     window.scrollTo({ top: 0 });
   };
 
-  const renderNav = () => (
+  const renderNav = (scope: 'desktop' | 'mobile') => (
     <>
       <div className={styles.brandRow}>
         <button type="button" className={styles.brandBtn} onClick={() => navigate('overview')}>
           <WatchmanMark size={18} />
           <span className={styles.brandName}>Watchman</span>
         </button>
-        <span className={styles.envBadge}>sim</span>
+        <span className={styles.schemaTag}>v2</span>
       </div>
 
       <nav className={styles.sideNav} aria-label="Console navigation">
@@ -126,9 +135,20 @@ export function ConsoleApp({
                   className={cn(styles.navBtn, active && styles.navBtnActive)}
                   onClick={() => navigate(item.id)}
                 >
+                  {active && (
+                    <m.span
+                      layoutId={`console-active-pill-${scope}`}
+                      className={styles.navActivePill}
+                      transition={{
+                        duration: prefersReduced ? 0 : DURATION.short,
+                        ease: EASE_OUT,
+                      }}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className={styles.navBtnLeft}>
-                    <Icon size={14} strokeWidth={1.6} className={styles.navIcon} aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <Icon size={16} strokeWidth={1.6} className={styles.navIcon} aria-hidden="true" />
+                    <span className={styles.navLabel}>{item.label}</span>
                   </span>
                   {item.count && <span className={styles.navCount}>{item.count}</span>}
                 </button>
@@ -140,38 +160,37 @@ export function ConsoleApp({
 
       <div className={styles.sideFooter}>
         <button type="button" className={styles.backLinkBtn} onClick={onExitConsole}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <ArrowLeft size={13} strokeWidth={1.6} aria-hidden="true" />
-            <span>Back to website</span>
-          </span>
+          <ArrowLeft size={14} strokeWidth={1.6} aria-hidden="true" />
+          <span>Back to website</span>
         </button>
-        <p className={styles.sideNote}>
-          Frontend-only inspection console using documented local fixtures. No live daemon attached.
-        </p>
+        <p className={styles.sideNote}>Local fixture mode · No daemon connected</p>
       </div>
     </>
   );
 
   return (
     <div className={styles.shell}>
-      <aside className={styles.sidebar}>{renderNav()}</aside>
+      <aside className={styles.sidebar}>{renderNav('desktop')}</aside>
 
       {drawerOpen && (
         <>
-          <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} aria-hidden="true" />
+          <div
+            className={styles.drawerBackdrop}
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden="true"
+          />
           <aside className={styles.drawerPanel} aria-label="Mobile console navigation">
-            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: 'var(--space-xs)' }}>
+            <div className={styles.drawerCloseRow}>
               <button
                 type="button"
-                className={styles.mobileMenuBtn}
-                style={{ display: 'inline-flex' }}
+                className={styles.drawerCloseBtn}
                 aria-label="Close console menu"
                 onClick={() => setDrawerOpen(false)}
               >
-                <X size={16} aria-hidden="true" />
+                <X size={16} strokeWidth={1.6} aria-hidden="true" />
               </button>
             </div>
-            {renderNav()}
+            {renderNav('mobile')}
           </aside>
         </>
       )}
@@ -185,47 +204,61 @@ export function ConsoleApp({
               aria-label="Open console menu"
               onClick={() => setDrawerOpen(true)}
             >
-              <Menu size={16} aria-hidden="true" />
+              <Menu size={16} strokeWidth={1.6} aria-hidden="true" />
             </button>
             <div className={styles.crumb}>
-              <span className={styles.crumbRoot}>watchman-console</span>
-              <span className={styles.crumbSep}>/</span>
+              <span className={styles.crumbRoot}>Console</span>
+              <span className={styles.crumbSep} aria-hidden="true">/</span>
               <span className={styles.crumbCurrent}>{VIEW_LABELS[view]}</span>
             </div>
           </div>
 
           <div className={styles.topRight}>
-            <span className={styles.simPill}>
-              <span className={styles.simPillText}>Simulated fixture data</span>
-              <span className="sr-only">Not connected to a live Watchman backend</span>
+            <span
+              className={styles.modeChip}
+              title="Browser-only workspace populated from repository fixtures and two modelled lifecycle states. No live Watchman daemon is attached."
+            >
+              <span className={styles.modeDot} aria-hidden="true" />
+              <span className={styles.modeText}>Fixture mode</span>
+              <span className="sr-only">Simulated local fixtures; no live Watchman daemon connected</span>
             </span>
+
             <button
               type="button"
               className={styles.cmdTrigger}
               onClick={onOpenCommand}
               aria-label="Open command menu (Cmd+K)"
             >
-              <Search size={13} strokeWidth={1.6} aria-hidden="true" />
-              <kbd className="kbd">⌘K</kbd>
+              <Search size={14} strokeWidth={1.6} aria-hidden="true" />
+              <span className={styles.cmdLabel}>Search</span>
+              <kbd className={styles.cmdKbd}>⌘K</kbd>
             </button>
           </div>
         </header>
 
         <main id="main-content" className={styles.content}>
-          {view === 'overview' && <ConsoleOverview onNavigate={navigate} />}
-          {view === 'events' && (
-            <SecurityEventsView
-              key={`${eventId ?? 'none'}-${verdictFilter ?? 'ALL'}`}
-              initialEventId={eventId}
-              initialVerdict={verdictFilter}
-            />
-          )}
-          {view === 'policies' && <PolicyDecisionsView />}
-          {view === 'agents' && <AgentActivityView />}
-          {view === 'evidence' && <AuditEvidenceView />}
-          {view === 'remote' && <RemoteVerificationView />}
-          {view === 'config' && <ConfigurationView />}
-          {view === 'system' && <SystemStatusView />}
+          <m.div
+            key={view}
+            className={styles.viewStage}
+            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
+          >
+            {view === 'overview' && <ConsoleOverview onNavigate={navigate} />}
+            {view === 'events' && (
+              <SecurityEventsView
+                key={`${eventId ?? 'none'}-${verdictFilter ?? 'ALL'}`}
+                initialEventId={eventId}
+                initialVerdict={verdictFilter}
+              />
+            )}
+            {view === 'policies' && <PolicyDecisionsView />}
+            {view === 'agents' && <AgentActivityView />}
+            {view === 'evidence' && <AuditEvidenceView />}
+            {view === 'remote' && <RemoteVerificationView />}
+            {view === 'config' && <ConfigurationView />}
+            {view === 'system' && <SystemStatusView />}
+          </m.div>
         </main>
       </div>
     </div>

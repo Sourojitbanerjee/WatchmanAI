@@ -64,7 +64,13 @@ export function SectionShell({
               {eyebrow && <span className={styles.eyebrowText}>{eyebrow}</span>}
             </div>
           )}
-          <TextReveal as="h2" id={headingId} text={title} mutedSuffix={mutedTitle} />
+          <TextReveal
+            as="h2"
+            id={headingId}
+            text={title}
+            mutedSuffix={mutedTitle}
+            parallax
+          />
           {lead && <p className={styles.lead}>{lead}</p>}
         </div>
         {children}

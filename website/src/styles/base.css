@@ -17,7 +17,7 @@ html {
   font-synthesis: none;
   font-optical-sizing: auto;
   font-feature-settings: "cv01" 1, "cv05" 1, "cv09" 1, "cv11" 1, "ss03" 1;
-  scrollbar-color: rgba(255, 255, 255, 0.22) #000000;
+  scrollbar-color: rgba(146, 153, 168, 0.34) #08090c;
 }
 
 body {
@@ -53,8 +53,8 @@ section[id] {
 }
 
 ::selection {
-  background-color: var(--color-ink);
-  color: #000000;
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 h1,
@@ -74,32 +74,33 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
   color: var(--color-ink);
   overflow-wrap: break-word;
   min-width: 0;
   text-wrap: balance;
 }
 
-/* Apple/Framer spring-loaded negative display tracking */
+/* Lusion Aeonik-inspired weight 400 monumental display rhythm */
 h1 {
   font-size: var(--text-display);
-  line-height: 0.98;
-  letter-spacing: -0.044em;
+  line-height: 0.99;
+  letter-spacing: -0.034em;
   max-width: 15ch;
 }
 
 h2 {
   font-size: var(--text-section);
-  line-height: 1.04;
-  letter-spacing: -0.036em;
-  max-width: 24ch;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  max-width: 22ch;
 }
 
 h3 {
   font-size: var(--text-title);
+  font-weight: var(--weight-medium);
   line-height: 1.18;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.018em;
   max-width: 36ch;
 }
 

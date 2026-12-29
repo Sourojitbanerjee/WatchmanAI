@@ -1,50 +1,6 @@
-.modeTabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-lg);
-  margin: 0 0 var(--space-lg);
-  padding: 0;
-  min-inline-size: 0;
-  border: 0;
-  border-bottom: var(--rule-hair) solid var(--color-rule-subtle);
-}
-
-.modeTab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.625rem;
-  padding-inline: 0.125rem;
-  border: 0;
-  background-color: transparent;
-  color: var(--color-muted);
-  font-family: var(--font-body);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--dur-micro) var(--ease-out);
-}
-
-.modeTab:hover,
-.modeActive {
-  color: var(--color-ink);
-}
-
-.modeLine {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background-color: var(--color-accent);
-}
-
 .modeExplanation {
-  margin-top: var(--space-xl);
-  padding-top: var(--space-xl);
-  border-top: var(--rule-hair) solid var(--color-rule-subtle);
+  margin-top: var(--space-lg);
+  padding-top: var(--space-lg);
   display: grid;
   grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
   gap: var(--space-2xl);
@@ -55,17 +11,6 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-sm);
-}
-
-.scopeChip {
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
-  color: var(--color-accent-hi);
-  padding: 0.25rem var(--space-xs);
-  border: var(--rule-hair) solid var(--color-accent-border);
-  border-radius: var(--radius-xs);
-  background-color: var(--color-accent-tint);
-  overflow-wrap: anywhere;
 }
 
 .modeHeadline {

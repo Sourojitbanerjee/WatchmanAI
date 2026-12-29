@@ -6,23 +6,33 @@
   padding-bottom: var(--space-3xl);
   --cap-header-h: 8.5rem;
   --cap-fan-headroom: 2.75rem;
-  /* Subtle architectural silver caustic behind deck so translucent Liquid Glass actually refracts light */
+  /* Ambient silver caustic positioned smoothly beneath the sticky header band */
+  background-color: var(--color-paper);
   background-image:
-    radial-gradient(ellipse 64% 42% at 22% 18%, rgba(168, 192, 218, 0.085) 0%, transparent 66%),
-    radial-gradient(ellipse 52% 40% at 84% 52%, rgba(214, 224, 240, 0.065) 0%, transparent 64%),
-    radial-gradient(ellipse 60% 38% at 48% 88%, rgba(155, 180, 206, 0.055) 0%, transparent 68%);
+    radial-gradient(ellipse 62% 38% at 24% 36%, rgba(168, 192, 218, 0.055) 0%, transparent 66%),
+    radial-gradient(ellipse 52% 36% at 82% 58%, rgba(214, 224, 240, 0.048) 0%, transparent 64%),
+    radial-gradient(ellipse 58% 36% at 48% 88%, rgba(155, 180, 206, 0.045) 0%, transparent 68%);
 }
 
-/* Sticky header band locks directly below the fixed SiteHeader (4rem) */
+/* Full-bleed sticky header band blends imperceptibly into #07080a across the entire viewport */
 .stickyHeader {
   position: sticky;
   top: var(--nav-height);
   z-index: 60;
+  width: 100%;
   padding-top: var(--space-md);
   padding-bottom: 0.5rem;
-  background: rgba(7, 8, 11, 0.72);
-  backdrop-filter: blur(28px) saturate(150%);
-  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  background-color: var(--color-paper);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(7, 8, 10, 0.98) 0%,
+    rgba(7, 8, 10, 0.94) 100%
+  );
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+}
+
+.stickyHeaderInner {
   display: flex;
   flex-direction: column;
   gap: 0.4375rem;
@@ -34,8 +44,13 @@
   left: 0;
   right: 0;
   top: 100%;
-  height: 1.5rem;
-  background: linear-gradient(to bottom, rgba(7, 8, 11, 0.72) 0%, rgba(7, 8, 11, 0) 100%);
+  height: 2rem;
+  background: linear-gradient(
+    to bottom,
+    rgba(7, 8, 10, 0.94) 0%,
+    rgba(7, 8, 10, 0.42) 55%,
+    rgba(7, 8, 10, 0) 100%
+  );
   pointer-events: none;
 }
 

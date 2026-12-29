@@ -720,9 +720,9 @@ export function CapabilitiesSection() {
       aria-labelledby="capabilities-heading"
       className={cn('surface-paper section-rule-top', styles.section)}
     >
-      <div className="container">
-        {/* Sticky header locks directly below the fixed SiteHeader (Explee pattern) */}
-        <div ref={headerRef} className={styles.stickyHeader}>
+      {/* Full-bleed sticky header locks below SiteHeader with zero container color seam */}
+      <div ref={headerRef} className={styles.stickyHeader}>
+        <div className={cn('container', styles.stickyHeaderInner)}>
           <div className={styles.eyebrowRow}>
             <span className={styles.seam} aria-hidden="true" />
             <span className={styles.eyebrowText}>Capabilities</span>
@@ -770,7 +770,9 @@ export function CapabilitiesSection() {
             })}
           </fieldset>
         </div>
+      </div>
 
+      <div className="container">
         {/* Sticky vertical pipeline deck — cards stack and tuck beneath the header */}
         <CapabilityDeck
           key={filter}

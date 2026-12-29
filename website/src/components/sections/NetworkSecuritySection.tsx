@@ -109,32 +109,11 @@ export function NetworkSecuritySection() {
       showSeam
     >
       <div ref={scopeRef}>
-        <fieldset className={styles.modeTabs}>
-          <legend className="sr-only">Network mediation view</legend>
-          {NETWORK_MODES.map((mode) => {
-            const isActive = mode.id === modeId;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                aria-pressed={isActive}
-                className={cn(styles.modeTab, isActive && styles.modeActive)}
-                onClick={() => setModeId(mode.id)}
-              >
-                <span>{mode.label}</span>
-                {isActive && (
-                  <m.span
-                    layoutId="network-mode-line"
-                    className={styles.modeLine}
-                    transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </fieldset>
-
-        <NetworkBoundaryDiagram mode={modeId} />
+        <NetworkBoundaryDiagram
+          modes={NETWORK_MODES}
+          activeMode={activeMode}
+          onModeChange={setModeId}
+        />
 
         <AnimatePresence mode="sync" initial={false}>
           <m.div
@@ -145,7 +124,6 @@ export function NetworkSecuritySection() {
             className={styles.modeExplanation}
           >
             <div className={styles.modeCopy}>
-              <code className={styles.scopeChip}>{activeMode.scopeHeader}</code>
               <h3 className={styles.modeHeadline}>{activeMode.headline}</h3>
               <p className={styles.modeSummary}>{activeMode.summary}</p>
               <p className={styles.modeNote}>{activeMode.boundaryNote}</p>

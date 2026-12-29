@@ -9,6 +9,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -127,10 +128,11 @@ type ToolScanResult struct {
 
 // ToolBaseline stores thread-safe canonical SHA-256 hashes of approved tool definitions.
 type ToolBaseline struct {
-	mu     sync.RWMutex
-	hashes map[string]string
-	seeded bool
-	path   string
+	mu      sync.RWMutex
+	hashes  map[string]string
+	seeded  bool
+	path    string
+	hmacKey []byte
 }
 
 // NewToolBaseline allocates an empty per-session or per-server tool baseline.
@@ -141,12 +143,15 @@ func NewToolBaseline() *ToolBaseline {
 const (
 	maxBaselineFileBytes = 4 * 1024 * 1024
 	baselineFileVersion  = 1
+	baselineSignedVer    = 2
+	minBaselineHMACBytes = 32
 )
 
 type baselineFile struct {
 	Version int               `json:"version"`
 	Seeded  bool              `json:"seeded"`
 	Hashes  map[string]string `json:"hashes"`
+	MAC     string            `json:"mac,omitempty"`
 }
 
 // BaselinePath returns the deterministic baseline file path for a server target.
@@ -158,7 +163,20 @@ func BaselinePath(dir, target string) string {
 // NewPersistentToolBaseline loads a baseline from path (if it exists). A missing
 // file starts an empty baseline; malformed or oversized files fail closed.
 func NewPersistentToolBaseline(path string) (*ToolBaseline, error) {
-	b := &ToolBaseline{hashes: make(map[string]string), path: filepath.Clean(path)}
+	return NewPersistentToolBaselineWithKey(path, nil)
+}
+
+// NewPersistentToolBaselineWithKey loads a baseline authenticated by HMAC-SHA256
+// when key is non-empty (version 2 envelope). Any tampering fails closed.
+func NewPersistentToolBaselineWithKey(path string, key []byte) (*ToolBaseline, error) {
+	var keyCopy []byte
+	if len(key) > 0 {
+		if len(key) < minBaselineHMACBytes {
+			return nil, fmt.Errorf("tool baseline HMAC key must be at least %d bytes", minBaselineHMACBytes)
+		}
+		keyCopy = append([]byte(nil), key...)
+	}
+	b := &ToolBaseline{hashes: make(map[string]string), path: filepath.Clean(path), hmacKey: keyCopy}
 	if _, statErr := os.Stat(b.path); statErr != nil {
 		if os.IsNotExist(statErr) {
 			return b, nil
@@ -176,7 +194,19 @@ func NewPersistentToolBaseline(path string) (*ToolBaseline, error) {
 	if err := json.Unmarshal(raw, &bf); err != nil {
 		return nil, fmt.Errorf("parse tool baseline: %w", err)
 	}
-	if bf.Version != baselineFileVersion {
+	if len(b.hmacKey) > 0 {
+		if bf.Version != baselineSignedVer || strings.TrimSpace(bf.MAC) == "" {
+			return nil, fmt.Errorf("tool baseline failed integrity check: unsigned or unexpected version %d", bf.Version)
+		}
+		gotMAC, err := hex.DecodeString(strings.TrimSpace(bf.MAC))
+		if err != nil {
+			return nil, fmt.Errorf("tool baseline failed integrity check: invalid MAC encoding")
+		}
+		wantMAC, err := computeBaselineMAC(b.hmacKey, bf.Seeded, bf.Hashes)
+		if err != nil || !hmac.Equal(gotMAC, wantMAC) {
+			return nil, fmt.Errorf("tool baseline failed integrity check: MAC mismatch")
+		}
+	} else if bf.Version != baselineFileVersion {
 		return nil, fmt.Errorf("unsupported tool baseline version %d", bf.Version)
 	}
 	if len(bf.Hashes) > MaxBaselineTools {
@@ -202,11 +232,34 @@ func (b *ToolBaseline) persistLocked() error {
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return fmt.Errorf("create baseline directory: %w", err)
 	}
-	raw, err := json.Marshal(baselineFile{Version: baselineFileVersion, Seeded: b.seeded, Hashes: b.hashes})
+	bf := baselineFile{Version: baselineFileVersion, Seeded: b.seeded, Hashes: b.hashes}
+	if len(b.hmacKey) > 0 {
+		mac, err := computeBaselineMAC(b.hmacKey, b.seeded, b.hashes)
+		if err != nil {
+			return err
+		}
+		bf.Version = baselineSignedVer
+		bf.MAC = hex.EncodeToString(mac)
+	}
+	raw, err := json.Marshal(bf)
 	if err != nil {
 		return err
 	}
 	return atomicfile.Write(b.path, raw, 0o600)
+}
+
+func computeBaselineMAC(key []byte, seeded bool, hashes map[string]string) ([]byte, error) {
+	payload, err := json.Marshal(struct {
+		Seeded bool              `json:"seeded"`
+		Hashes map[string]string `json:"hashes"`
+	}{Seeded: seeded, Hashes: hashes})
+	if err != nil {
+		return nil, err
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("watchman-tool-baseline-v2\x00"))
+	h.Write(payload)
+	return h.Sum(nil), nil
 }
 
 // ApproveResponse explicitly approves all tool definitions in a tools/list

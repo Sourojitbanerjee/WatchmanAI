@@ -814,6 +814,48 @@ func (c *Config) validateKillSwitchTokenSource() error {
 	if c.KillSwitch.APIToken != "" && c.KillSwitch.APITokenFile != "" {
 		return fmt.Errorf("kill_switch.api_token and kill_switch.api_token_file are mutually exclusive")
 	}
+	seenNames := make(map[string]struct{}, len(c.KillSwitch.Principals))
+	for i, p := range c.KillSwitch.Principals {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			return fmt.Errorf("kill_switch.principals[%d].name is required", i)
+		}
+		if strings.ContainsAny(name, "\r\n\t\x00") {
+			return fmt.Errorf("kill_switch.principals[%d].name contains control characters", i)
+		}
+		if _, dup := seenNames[name]; dup {
+			return fmt.Errorf("kill_switch.principals[%d].name %q is duplicated", i, name)
+		}
+		seenNames[name] = struct{}{}
+		switch p.Role {
+		case RoleViewer, RoleOperator, RoleApprover, RoleAdmin:
+		default:
+			return fmt.Errorf("kill_switch.principals[%d].role %q must be viewer, operator, approver, or admin", i, p.Role)
+		}
+		if p.Token != "" && p.TokenFile != "" {
+			return fmt.Errorf("kill_switch.principals[%d] (%q): token and token_file are mutually exclusive", i, name)
+		}
+		if p.Token == "" && p.TokenFile == "" {
+			return fmt.Errorf("kill_switch.principals[%d] (%q): token or token_file is required", i, name)
+		}
+	}
+	hasCert := strings.TrimSpace(c.KillSwitch.TLSCertFile) != ""
+	hasKey := strings.TrimSpace(c.KillSwitch.TLSKeyFile) != ""
+	if hasCert != hasKey {
+		return fmt.Errorf("kill_switch.tls_cert_file and kill_switch.tls_key_file must both be set together")
+	}
+	if strings.TrimSpace(c.KillSwitch.TLSClientCAFile) != "" && !hasCert {
+		return fmt.Errorf("kill_switch.tls_client_ca_file requires kill_switch.tls_cert_file and kill_switch.tls_key_file")
+	}
+	if listen := strings.TrimSpace(c.KillSwitch.Listen); listen != "" {
+		host, port, err := net.SplitHostPort(listen)
+		if err != nil || !isValidPort(port) {
+			return fmt.Errorf("kill_switch.listen %q must be host:port", listen)
+		}
+		if !isLoopbackHost(host) && !hasCert && !c.KillSwitch.AllowPlaintextRemote {
+			return fmt.Errorf("kill_switch.listen %q is not loopback and requires TLS (tls_cert_file/tls_key_file) or allow_plaintext_remote: true", listen)
+		}
+	}
 	return nil
 }
 

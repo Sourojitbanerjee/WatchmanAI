@@ -168,8 +168,16 @@ func isLoopbackListen(listen string) bool {
 }
 
 func isValidPort(port string) bool {
-	if port == "" {
+	if port == "" || len(port) > 5 {
 		return false
+	}
+	if len(port) > 1 && port[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n >= 0 && n <= 65535

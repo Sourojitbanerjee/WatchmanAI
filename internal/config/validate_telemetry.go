@@ -65,6 +65,14 @@ func (c *Config) validateTelemetry() error {
 	if err != nil || !isValidPort(port) {
 		return fmt.Errorf("metrics_listen %q must be host:port", c.MetricsListen)
 	}
+	hasCert := strings.TrimSpace(c.MetricsTLSCertFile) != ""
+	hasKey := strings.TrimSpace(c.MetricsTLSKeyFile) != ""
+	if hasCert != hasKey {
+		return fmt.Errorf("metrics_tls_cert_file and metrics_tls_key_file must both be set together")
+	}
+	if strings.TrimSpace(c.MetricsTLSClientCAFile) != "" && !hasCert {
+		return fmt.Errorf("metrics_tls_client_ca_file requires metrics_tls_cert_file and metrics_tls_key_file")
+	}
 	if isLoopbackHost(host) {
 		return nil
 	}
@@ -73,6 +81,9 @@ func (c *Config) validateTelemetry() error {
 	}
 	if !c.MetricsAllowRemote {
 		return fmt.Errorf("metrics_listen %q requires metrics_allow_remote: true for non-loopback binding", c.MetricsListen)
+	}
+	if !hasCert && !c.MetricsAllowPlaintextRemote {
+		return fmt.Errorf("metrics_listen %q is not loopback and requires TLS (metrics_tls_cert_file/metrics_tls_key_file) or metrics_allow_plaintext_remote: true", c.MetricsListen)
 	}
 	return nil
 }
@@ -100,8 +111,16 @@ func validateEmitterURL(raw, field string, allowHTTP bool) error {
 }
 
 func isValidPort(port string) bool {
-	if port == "" {
+	if port == "" || len(port) > 5 {
 		return false
+	}
+	if len(port) > 1 && port[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n >= 0 && n <= 65535

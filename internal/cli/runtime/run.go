@@ -6,6 +6,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -136,8 +138,8 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	if err := cfg.Validate(); err != nil {
 		return cliutil.ExitCodeError(cliutil.ExitConfig, err)
 	}
-	if cfg.KillSwitch.Listen != "" && cfg.KillSwitchAPIToken() == "" {
-		return cliutil.ExitCodeError(cliutil.ExitConfig, errors.New("admin listener requires kill_switch.api_token, kill_switch.api_token_file, --admin-token-file, or "+config.EnvKillSwitchAPIToken))
+	if cfg.KillSwitch.Listen != "" && cfg.KillSwitchAPIToken() == "" && len(cfg.KillSwitch.Principals) == 0 {
+		return cliutil.ExitCodeError(cliutil.ExitConfig, errors.New("admin listener requires kill_switch.principals, kill_switch.api_token, kill_switch.api_token_file, --admin-token-file, or "+config.EnvKillSwitchAPIToken))
 	}
 
 	sc, err := scanner.New(cfg)
@@ -272,6 +274,18 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 			return fmt.Errorf("listen admin %s: %w", cfg.KillSwitch.Listen, err)
 		}
 		adminLn = newLimitListener(adminLn, adminMaxConns(cfg))
+		adminTLSCfg, tlsErr := buildAdminTLSConfig(cfg.KillSwitch)
+		if tlsErr != nil {
+			_ = adminLn.Close()
+			_ = ln.Close()
+			if mcpLn != nil {
+				_ = mcpLn.Close()
+			}
+			return fmt.Errorf("admin TLS setup: %w", tlsErr)
+		}
+		if adminTLSCfg != nil {
+			adminLn = tls.NewListener(adminLn, adminTLSCfg)
+		}
 		adminSrv = &http.Server{
 			Handler:           enforce.NewAdminHandler(eng),
 			MaxHeaderBytes:    maxHeaderBytes,
@@ -340,6 +354,42 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		shutdownAll()
 		return sErr
 	}
+}
+
+func buildAdminTLSConfig(ks config.KillSwitch) (*tls.Config, error) {
+	cf := strings.TrimSpace(ks.TLSCertFile)
+	kf := strings.TrimSpace(ks.TLSKeyFile)
+	caf := strings.TrimSpace(ks.TLSClientCAFile)
+	if cf == "" && kf == "" {
+		if caf != "" {
+			return nil, errors.New("tls_client_ca_file requires tls_cert_file and tls_key_file")
+		}
+		return nil, nil
+	}
+	if cf == "" || kf == "" {
+		return nil, errors.New("tls_cert_file and tls_key_file must both be set")
+	}
+	cert, err := tls.LoadX509KeyPair(cf, kf)
+	if err != nil {
+		return nil, fmt.Errorf("load TLS keypair: %w", err)
+	}
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+	}
+	if caf != "" {
+		caPEM, err := os.ReadFile(caf)
+		if err != nil {
+			return nil, fmt.Errorf("read tls_client_ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, errors.New("failed to parse tls_client_ca_file PEM")
+		}
+		tlsCfg.ClientCAs = pool
+		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+	}
+	return tlsCfg, nil
 }
 
 func loadRuntimeConfig(path string, modeChanged bool, modeOverride string) (*config.Config, *rules.LoadResult, error) {

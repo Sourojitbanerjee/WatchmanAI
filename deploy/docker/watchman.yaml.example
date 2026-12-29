@@ -36,6 +36,10 @@ kill_switch:
   # NetworkPolicy) and mount the token from a secret file.
   listen: 0.0.0.0:8081
   api_token_file: /run/secrets/admin_token
+  # Plaintext container bind requires a TLS-terminating proxy or loopback publish.
+  # For end-to-end TLS 1.3 (and optional mTLS), remove allow_plaintext_remote and
+  # set tls_cert_file, tls_key_file (and optionally tls_client_ca_file).
+  allow_plaintext_remote: true
 
 logging:
   format: json
@@ -85,6 +89,9 @@ evidence:
 metrics_listen: 0.0.0.0:9090
 metrics_token_file: /run/secrets/metrics_token
 metrics_allow_remote: true
+# Plaintext container bind requires a TLS-terminating proxy/NetworkPolicy.
+# Prefer metrics_tls_cert_file and metrics_tls_key_file for end-to-end TLS 1.3.
+metrics_allow_plaintext_remote: true
 
 # Optional SIEM exporters. Leave disabled until an endpoint exists.
 emit:

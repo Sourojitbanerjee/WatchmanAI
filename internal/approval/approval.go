@@ -11,6 +11,7 @@ package approval
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -61,7 +62,13 @@ var (
 	ErrMismatch = errors.New("approval: binding mismatch for session/agent/action/policy")
 	// ErrDenied indicates an operator explicitly rejected the request.
 	ErrDenied = errors.New("approval: request denied by operator")
+	// ErrSameApprover indicates dual-control requires two distinct approvers.
+	ErrSameApprover = errors.New("approval: dual-control requires a second distinct approver")
+	// ErrStateIntegrity indicates persisted approval state failed HMAC integrity verification.
+	ErrStateIntegrity = errors.New("approval: persisted state failed integrity check")
 )
+
+const minStateHMACKeyBytes = 32
 
 // Binding identifies the exact security-bound action requiring authorization.
 type Binding struct {
@@ -76,18 +83,20 @@ type Binding struct {
 
 // Record persists one unique single-use approval item without storing raw secrets.
 type Record struct {
-	ID            string    `json:"id"`
-	ConfirmCode   string    `json:"confirm_code"`
-	Status        string    `json:"status"`
-	Binding       Binding   `json:"binding"`
-	BindingDigest string    `json:"binding_digest"`
-	Reason        string    `json:"reason,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	Approver      string    `json:"approver,omitempty"`
-	DecisionNote  string    `json:"decision_note,omitempty"`
-	DecidedAt     time.Time `json:"decided_at,omitempty"`
-	ConsumedAt    time.Time `json:"consumed_at,omitempty"`
+	ID              string    `json:"id"`
+	ConfirmCode     string    `json:"confirm_code"`
+	Status          string    `json:"status"`
+	Binding         Binding   `json:"binding"`
+	BindingDigest   string    `json:"binding_digest"`
+	Reason          string    `json:"reason,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	Approver        string    `json:"approver,omitempty"`
+	SecondApprover  string    `json:"second_approver,omitempty"`
+	DecisionNote    string    `json:"decision_note,omitempty"`
+	DecidedAt       time.Time `json:"decided_at,omitempty"`
+	SecondDecidedAt time.Time `json:"second_decided_at,omitempty"`
+	ConsumedAt      time.Time `json:"consumed_at,omitempty"`
 }
 
 // Outcome represents the result of EvaluateAndConsume.
@@ -100,9 +109,10 @@ type Outcome struct {
 
 // Options configures the approval Manager.
 type Options struct {
-	Audit    *audit.Logger
-	Evidence decision.EvidenceRecorder
-	Now      func() time.Time
+	Audit        *audit.Logger
+	Evidence     decision.EvidenceRecorder
+	Now          func() time.Time
+	StateHMACKey []byte
 }
 
 // Manager manages unique bounded single-use approval requests and resolutions.
@@ -111,6 +121,8 @@ type Manager struct {
 	cfg                config.Approvals
 	records            map[string]*Record
 	stateFile          string
+	hmacKey            []byte
+	requireDualControl bool
 	requirePolicyMatch bool
 	ttl                time.Duration
 	maxPending         int
@@ -122,6 +134,7 @@ type Manager struct {
 type persistedState struct {
 	Version int       `json:"version"`
 	Records []*Record `json:"records"`
+	MAC     string    `json:"mac,omitempty"`
 }
 
 // CanonicalPayloadDigest produces a deterministic SHA-256 hex digest over payload.
@@ -188,10 +201,34 @@ func New(cfg config.Approvals, opts Options) (*Manager, error) {
 	}
 	reqPolicy := cfg.RequirePolicyMatch == nil || *cfg.RequirePolicyMatch
 
+	var hmacKey []byte
+	if len(opts.StateHMACKey) > 0 {
+		if len(opts.StateHMACKey) < minStateHMACKeyBytes {
+			return nil, fmt.Errorf("approval: StateHMACKey must be at least %d bytes", minStateHMACKeyBytes)
+		}
+		hmacKey = append([]byte(nil), opts.StateHMACKey...)
+	} else if kf := strings.TrimSpace(cfg.StateHMACKeyFile); kf != "" {
+		rawKey, err := securefile.Read(kf, securefile.Options{
+			MaxBytes:        4096,
+			DisallowedPerms: securefile.DisallowGroupOrWorldAccess,
+			RejectSymlink:   true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("approval: reading state_hmac_key_file %q: %w", kf, err)
+		}
+		trimmedKey := bytes.TrimSpace(rawKey)
+		if len(trimmedKey) < minStateHMACKeyBytes {
+			return nil, fmt.Errorf("approval: state_hmac_key_file %q must contain at least %d bytes", kf, minStateHMACKeyBytes)
+		}
+		hmacKey = trimmedKey
+	}
+
 	m := &Manager{
 		cfg:                cfg,
 		records:            make(map[string]*Record),
 		stateFile:          strings.TrimSpace(cfg.StateFile),
+		hmacKey:            hmacKey,
+		requireDualControl: cfg.RequireDualControl,
 		requirePolicyMatch: reqPolicy,
 		ttl:                ttl,
 		maxPending:         maxPending,
@@ -454,6 +491,41 @@ func (m *Manager) Grant(approvalID, approver, reason string) (Record, error) {
 	}
 
 	prev := *rec
+	if m.requireDualControl {
+		if rec.Approver == "" {
+			// Record first approval; keep pending until a second distinct approver signs.
+			rec.Status = StatusPending
+			rec.Approver = redact.SanitizeLogString(actor)
+			rec.DecisionNote = redact.SanitizeLogString(reason)
+			rec.DecidedAt = now
+			if err := m.saveToDiskLocked(); err != nil {
+				*rec = prev
+				return Record{}, err
+			}
+			m.logAudit("approval_first_granted", *rec, decision.VerdictRequireApproval, fmt.Sprintf("first approval by %s (awaiting second distinct approver)", rec.Approver))
+			return cloneRecord(rec), nil
+		}
+		if strings.EqualFold(rec.Approver, redact.SanitizeLogString(actor)) {
+			return cloneRecord(rec), ErrSameApprover
+		}
+		rec.Status = StatusApproved
+		rec.SecondApprover = redact.SanitizeLogString(actor)
+		rec.SecondDecidedAt = now
+		if note := redact.SanitizeLogString(reason); note != "" {
+			if rec.DecisionNote != "" {
+				rec.DecisionNote = rec.DecisionNote + " | " + note
+			} else {
+				rec.DecisionNote = note
+			}
+		}
+		if err := m.saveToDiskLocked(); err != nil {
+			*rec = prev
+			return Record{}, err
+		}
+		m.logAudit("approval_granted", *rec, decision.VerdictAllow, fmt.Sprintf("dual-control approved by %s and %s", rec.Approver, rec.SecondApprover))
+		return cloneRecord(rec), nil
+	}
+
 	rec.Status = StatusApproved
 	rec.Approver = redact.SanitizeLogString(actor)
 	rec.DecisionNote = redact.SanitizeLogString(reason)
@@ -615,6 +687,19 @@ func (m *Manager) loadFromDiskLocked() error {
 	if err := jsonscan.DecodeStrict(raw, &st); err != nil {
 		return fmt.Errorf("approval state %q invalid JSON: %w", m.stateFile, err)
 	}
+	if len(m.hmacKey) > 0 {
+		if st.Version != 2 || strings.TrimSpace(st.MAC) == "" {
+			return fmt.Errorf("%w: unsigned or unexpected version %d in %q", ErrStateIntegrity, st.Version, m.stateFile)
+		}
+		gotMAC, err := hex.DecodeString(strings.TrimSpace(st.MAC))
+		if err != nil {
+			return fmt.Errorf("%w: invalid MAC encoding in %q", ErrStateIntegrity, m.stateFile)
+		}
+		wantMAC, err := computeStateMAC(m.hmacKey, st.Records)
+		if err != nil || !hmac.Equal(gotMAC, wantMAC) {
+			return fmt.Errorf("%w: MAC mismatch in %q", ErrStateIntegrity, m.stateFile)
+		}
+	}
 	m.records = make(map[string]*Record, len(st.Records))
 	for _, r := range st.Records {
 		if r != nil && r.ID != "" {
@@ -636,11 +721,41 @@ func (m *Manager) saveToDiskLocked() error {
 	}
 	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
 	st := persistedState{Version: 1, Records: recs}
+	if len(m.hmacKey) > 0 {
+		mac, err := computeStateMAC(m.hmacKey, recs)
+		if err != nil {
+			return err
+		}
+		st.Version = 2
+		st.MAC = hex.EncodeToString(mac)
+	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
 	return atomicfile.Write(m.stateFile, append(data, '\n'), 0o600)
+}
+
+func computeStateMAC(key []byte, recs []*Record) ([]byte, error) {
+	sorted := make([]*Record, len(recs))
+	copy(sorted, recs)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i] == nil {
+			return true
+		}
+		if sorted[j] == nil {
+			return false
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
+	payload, err := json.Marshal(sorted)
+	if err != nil {
+		return nil, err
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("watchman-approval-state-v2\x00"))
+	h.Write(payload)
+	return h.Sum(nil), nil
 }
 
 func generateApprovalTokens() (id, code string, err error) {

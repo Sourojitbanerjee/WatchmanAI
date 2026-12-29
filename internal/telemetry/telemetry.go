@@ -7,10 +7,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,16 +24,20 @@ import (
 
 // Options configures a Telemetry instance.
 type Options struct {
-	Registry       *Registry
-	MetricsListen  string
-	MetricsToken   string
-	AllowRemote    bool
-	MaxConnections int
-	Exporters      []ExporterConfig
-	QueueSize      int
-	MaxRetries     int
-	MinLevel       string
-	Now            func() time.Time
+	Registry             *Registry
+	MetricsListen        string
+	MetricsToken         string
+	AllowRemote          bool
+	AllowPlaintextRemote bool
+	TLSCertFile          string
+	TLSKeyFile           string
+	TLSClientCAFile      string
+	MaxConnections       int
+	Exporters            []ExporterConfig
+	QueueSize            int
+	MaxRetries           int
+	MinLevel             string
+	Now                  func() time.Time
 }
 
 // Telemetry owns the metrics registry, exporter runners, and metrics listener.
@@ -40,6 +47,7 @@ type Telemetry struct {
 
 	listen    string
 	token     string
+	tlsConfig *tls.Config
 	maxConns  int
 	server    *http.Server
 	listener  net.Listener
@@ -75,7 +83,12 @@ func New(opts Options) (*Telemetry, error) {
 		t.now = time.Now
 	}
 	if t.listen != "" {
-		if err := validateMetricsBind(t.listen, t.token, opts.AllowRemote); err != nil {
+		tlsCfg, err := buildMetricsTLSConfig(opts.TLSCertFile, opts.TLSKeyFile, opts.TLSClientCAFile)
+		if err != nil {
+			return nil, err
+		}
+		t.tlsConfig = tlsCfg
+		if err := validateMetricsBind(t.listen, t.token, opts.AllowRemote, opts.AllowPlaintextRemote, tlsCfg != nil); err != nil {
 			return nil, err
 		}
 	}
@@ -101,7 +114,7 @@ func New(opts Options) (*Telemetry, error) {
 	return t, nil
 }
 
-func validateMetricsBind(listen, token string, allowRemote bool) error {
+func validateMetricsBind(listen, token string, allowRemote, allowPlaintextRemote, hasTLS bool) error {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
 		return fmt.Errorf("telemetry: invalid metrics listen address %q: %v", listen, err)
@@ -109,10 +122,10 @@ func validateMetricsBind(listen, token string, allowRemote bool) error {
 	if !isValidPort(port) {
 		return fmt.Errorf("telemetry: invalid metrics listen port %q in %q", port, listen)
 	}
-	return validateTokenOrRemote(host, token, allowRemote)
+	return validateTokenOrRemote(host, token, allowRemote, allowPlaintextRemote, hasTLS)
 }
 
-func validateTokenOrRemote(host, token string, allowRemote bool) error {
+func validateTokenOrRemote(host, token string, allowRemote, allowPlaintextRemote, hasTLS bool) error {
 	if isLoopbackHost(host) {
 		return nil
 	}
@@ -122,12 +135,59 @@ func validateTokenOrRemote(host, token string, allowRemote bool) error {
 	if !allowRemote {
 		return fmt.Errorf("telemetry: metrics_listen %q requires metrics_allow_remote: true for non-loopback binding", host)
 	}
+	if !hasTLS && !allowPlaintextRemote {
+		return fmt.Errorf("telemetry: metrics_listen %q is not loopback and requires TLS (tls_cert_file/tls_key_file) or AllowPlaintextRemote", host)
+	}
 	return nil
 }
 
+func buildMetricsTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
+	cf := strings.TrimSpace(certFile)
+	kf := strings.TrimSpace(keyFile)
+	caf := strings.TrimSpace(clientCAFile)
+	if cf == "" && kf == "" {
+		if caf != "" {
+			return nil, errors.New("telemetry: TLSClientCAFile requires TLSCertFile and TLSKeyFile")
+		}
+		return nil, nil
+	}
+	if cf == "" || kf == "" {
+		return nil, errors.New("telemetry: TLSCertFile and TLSKeyFile must both be provided")
+	}
+	cert, err := tls.LoadX509KeyPair(cf, kf)
+	if err != nil {
+		return nil, fmt.Errorf("telemetry: load TLS keypair: %w", err)
+	}
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+	}
+	if caf != "" {
+		caPEM, err := os.ReadFile(caf)
+		if err != nil {
+			return nil, fmt.Errorf("telemetry: read TLS client CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, errors.New("telemetry: failed to parse TLS client CA PEM")
+		}
+		tlsCfg.ClientCAs = pool
+		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+	}
+	return tlsCfg, nil
+}
+
 func isValidPort(port string) bool {
-	if port == "" {
+	if port == "" || len(port) > 5 {
 		return false
+	}
+	if len(port) > 1 && port[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n >= 0 && n <= 65535
@@ -221,6 +281,9 @@ func (t *Telemetry) Start() error {
 			return fmt.Errorf("telemetry: listen %q: %w", t.listen, err)
 		}
 		ln = newLimitListener(ln, t.maxConns)
+		if t.tlsConfig != nil {
+			ln = tls.NewListener(ln, t.tlsConfig)
+		}
 		t.listener = ln
 		mux := http.NewServeMux()
 		mux.HandleFunc("/metrics", t.handleMetrics)
@@ -249,7 +312,11 @@ func (t *Telemetry) MetricsURL() string {
 	if t == nil || t.listener == nil {
 		return ""
 	}
-	return "http://" + t.listener.Addr().String() + "/metrics"
+	scheme := "http"
+	if t.tlsConfig != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + t.listener.Addr().String() + "/metrics"
 }
 
 func (t *Telemetry) handleMetrics(w http.ResponseWriter, r *http.Request) {

@@ -25,6 +25,10 @@ data:
       enabled: false
       listen: 0.0.0.0:8081
       api_token_file: /run/secrets/admin_token
+      # Plaintext pod bind assumes NetworkPolicy / service-mesh mTLS.
+      # For in-process TLS 1.3 (and optional mTLS), remove allow_plaintext_remote
+      # and set tls_cert_file, tls_key_file (and optionally tls_client_ca_file).
+      allow_plaintext_remote: true
 
     logging:
       format: json
@@ -67,6 +71,9 @@ data:
     metrics_listen: 0.0.0.0:9090
     metrics_token_file: /run/secrets/metrics_token
     metrics_allow_remote: true
+    # Plaintext pod bind assumes NetworkPolicy / service-mesh mTLS.
+    # Prefer metrics_tls_cert_file and metrics_tls_key_file for in-process TLS 1.3.
+    metrics_allow_plaintext_remote: true
 
     emit:
       queue_size: 1024

@@ -316,9 +316,13 @@ func (c *Config) resolvePaths(configDir string) error {
 	return nil
 }
 
-// ResolveRuntimeCredentials resolves kill-switch API bearer token material from
-// environment or secure token file without storing secret values in YAML fields.
+// ResolveRuntimeCredentials resolves kill-switch API bearer token material and
+// named RBAC principal tokens from environment or secure token files without
+// storing secret values in YAML fields.
 func (c *Config) ResolveRuntimeCredentials() error {
+	if err := c.resolvePrincipalTokens(); err != nil {
+		return err
+	}
 	if env := strings.TrimSpace(os.Getenv(EnvKillSwitchAPIToken)); env != "" {
 		c.resolvedKillSwitchAPIToken = env
 		c.killSwitchTokenResolved = true
@@ -347,6 +351,39 @@ func (c *Config) ResolveRuntimeCredentials() error {
 	}
 	c.resolvedKillSwitchAPIToken = ""
 	c.killSwitchTokenResolved = true
+	return nil
+}
+
+func (c *Config) resolvePrincipalTokens() error {
+	for i := range c.KillSwitch.Principals {
+		p := &c.KillSwitch.Principals[i]
+		if p.Token != "" && p.TokenFile != "" {
+			return fmt.Errorf("kill_switch.principals[%d] (%q): token and token_file are mutually exclusive", i, p.Name)
+		}
+		if p.Token != "" {
+			p.resolvedToken = p.Token
+			p.tokenResolved = true
+			continue
+		}
+		if p.TokenFile != "" {
+			data, err := securefile.Read(p.TokenFile, securefile.Options{
+				MaxBytes:        MaxKillSwitchTokenBytes,
+				DisallowedPerms: 0o037,
+			})
+			if err != nil {
+				return fmt.Errorf("reading kill_switch.principals[%d].token_file %q: %w", i, p.TokenFile, err)
+			}
+			token := strings.TrimSpace(string(data))
+			if token == "" {
+				return fmt.Errorf("kill_switch.principals[%d].token_file %q is empty", i, p.TokenFile)
+			}
+			p.resolvedToken = token
+			p.tokenResolved = true
+			continue
+		}
+		p.resolvedToken = ""
+		p.tokenResolved = true
+	}
 	return nil
 }
 

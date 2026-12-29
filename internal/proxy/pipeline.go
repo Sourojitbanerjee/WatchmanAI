@@ -159,11 +159,18 @@ func inspectDecodedBody(ctx context.Context, sc *scanner.Scanner, cfg *config.Co
 				return decision.Block(transport, "request_body", blockreason.RequestBodyInspectionLimit, "multipart part count exceeds limit"), nil
 			}
 			fn := part.FileName()
-			if len(fn) > maxFilenameBytes {
+			rawFN := rawMultipartFilename(part)
+			if len(fn) > maxFilenameBytes || len(rawFN) > maxFilenameBytes {
 				_ = part.Close()
 				return decision.Block(transport, "request_body", blockreason.RequestBodyInspectionLimit, "multipart filename exceeds byte cap"), nil
 			}
-			if fn != "" {
+			if hasUnsafeMultipartFilename(rawFN) || hasUnsafeMultipartFilename(fn) {
+				_ = part.Close()
+				return decision.Block(transport, "request_body", blockreason.BadRequest, "multipart filename contains null byte or path traversal"), nil
+			}
+			if rawFN != "" {
+				texts = append(texts, rawFN)
+			} else if fn != "" {
 				texts = append(texts, fn)
 			}
 			pdata, rerr := io.ReadAll(io.LimitReader(part, 1024*1024+1))
@@ -440,3 +447,44 @@ func looksLikeA2ARequest(urlPath string, body []byte) bool {
 
 // suppressunused reqpolicy import check when needed cleanly.
 var _ = reqpolicy.NormalizePath
+
+func rawMultipartFilename(part *multipart.Part) string {
+	if part == nil {
+		return ""
+	}
+	disp := part.Header.Get("Content-Disposition")
+	if disp == "" {
+		return ""
+	}
+	_, params, err := mime.ParseMediaType(disp)
+	if err != nil {
+		// Fall back to raw header text so malformed dispositions still get checked for traversal/NUL.
+		return disp
+	}
+	if fn := params["filename"]; fn != "" {
+		return fn
+	}
+	return params["filename*"]
+}
+
+func hasUnsafeMultipartFilename(fn string) bool {
+	if fn == "" {
+		return false
+	}
+	if strings.ContainsRune(fn, '\x00') {
+		return true
+	}
+	if strings.HasPrefix(fn, "/") || strings.HasPrefix(fn, "\\") {
+		return true
+	}
+	if len(fn) >= 2 && ((fn[0] >= 'a' && fn[0] <= 'z') || (fn[0] >= 'A' && fn[0] <= 'Z')) && fn[1] == ':' {
+		return true
+	}
+	norm := strings.ReplaceAll(fn, "\\", "/")
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}

@@ -143,53 +143,57 @@ type Warning struct {
 
 // Config is the top-level Watchman policy and runtime configuration.
 type Config struct {
-	Version             int                 `yaml:"version" json:"version"`
-	Mode                string              `yaml:"mode" json:"mode"`
-	Enforce             *bool               `yaml:"enforce" json:"enforce"`
-	ExplainBlocks       *bool               `yaml:"explain_blocks" json:"explain_blocks"`
-	APIAllowlist        []string            `yaml:"api_allowlist" json:"api_allowlist"`
-	TrustedDomains      []string            `yaml:"trusted_domains" json:"trusted_domains"`
-	Internal            []string            `yaml:"internal" json:"internal"`
-	Suppress            []SuppressEntry     `yaml:"suppress" json:"suppress"`
-	FetchProxy          FetchProxy          `yaml:"fetch_proxy" json:"fetch_proxy"`
-	ForwardProxy        ForwardProxy        `yaml:"forward_proxy" json:"forward_proxy"`
-	WebSocketProxy      WebSocketProxy      `yaml:"websocket_proxy" json:"websocket_proxy"`
-	TLSInterception     TLSInterception     `yaml:"tls_interception" json:"tls_interception"`
-	SSRF                SSRF                `yaml:"ssrf" json:"ssrf"`
-	DNS                 DNS                 `yaml:"dns" json:"dns"`
-	DLP                 DLP                 `yaml:"dlp" json:"dlp"`
-	CanaryTokens        CanaryTokens        `yaml:"canary_tokens" json:"canary_tokens"`
-	SeedPhraseDetection SeedPhraseDetection `yaml:"seed_phrase_detection" json:"seed_phrase_detection"`
-	RequestBodyScanning RequestBodyScanning `yaml:"request_body_scanning" json:"request_body_scanning"`
-	ResponseScanning    ResponseScanning    `yaml:"response_scanning" json:"response_scanning"`
-	Rules               Rules               `yaml:"rules" json:"rules"`
-	StreamingInspection StreamingInspection `yaml:"streaming_inspection" json:"streaming_inspection"`
-	MCPInputScanning    MCPInputScanning    `yaml:"mcp_input_scanning" json:"mcp_input_scanning"`
-	MCPToolScanning     MCPToolScanning     `yaml:"mcp_tool_scanning" json:"mcp_tool_scanning"`
-	MCPToolPolicy       MCPToolPolicy       `yaml:"mcp_tool_policy" json:"mcp_tool_policy"`
-	MCPSessionBinding   MCPSessionBinding   `yaml:"mcp_session_binding" json:"mcp_session_binding"`
-	ToolChainDetection  ToolChainDetection  `yaml:"tool_chain_detection" json:"tool_chain_detection"`
-	A2AScanning         A2AScanning         `yaml:"a2a_scanning" json:"a2a_scanning"`
-	BrowserShield       BrowserShield       `yaml:"browser_shield" json:"browser_shield"`
-	MediaPolicy         MediaPolicy         `yaml:"media_policy" json:"media_policy"`
-	RequestPolicy       *RequestPolicy      `yaml:"request_policy,omitempty" json:"request_policy,omitempty"`
-	KillSwitch          KillSwitch          `yaml:"kill_switch" json:"kill_switch"`
-	Containment         Containment         `yaml:"containment" json:"containment"`
-	Approvals           Approvals           `yaml:"approvals" json:"approvals"`
-	AdaptiveEnforcement AdaptiveEnforcement `yaml:"adaptive_enforcement" json:"adaptive_enforcement"`
-	SessionProfiling    SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
-	Airlock             Airlock             `yaml:"airlock" json:"airlock"`
-	Sandbox             Sandbox             `yaml:"sandbox" json:"sandbox"`
-	FileSentry          FileSentry          `yaml:"file_sentry" json:"file_sentry"`
-	FlightRecorder      FlightRecorder      `yaml:"flight_recorder" json:"flight_recorder"`
-	Evidence            EvidenceConfig      `yaml:"evidence" json:"evidence"`
-	Logging             LoggingConfig       `yaml:"logging" json:"-"`
-	MetricsListen       string              `yaml:"metrics_listen" json:"-"`
-	MetricsTokenFile    string              `yaml:"metrics_token_file" json:"-"`
-	MetricsAllowRemote  bool                `yaml:"metrics_allow_remote" json:"metrics_allow_remote"`
-	Emit                EmitConfig          `yaml:"emit" json:"-"`
-	HealthWatchdog      HealthWatchdog      `yaml:"health_watchdog" json:"-"`
-	RuntimeLimits       RuntimeLimitsConfig `yaml:"runtime_limits" json:"runtime_limits"`
+	Version                     int                 `yaml:"version" json:"version"`
+	Mode                        string              `yaml:"mode" json:"mode"`
+	Enforce                     *bool               `yaml:"enforce" json:"enforce"`
+	ExplainBlocks               *bool               `yaml:"explain_blocks" json:"explain_blocks"`
+	APIAllowlist                []string            `yaml:"api_allowlist" json:"api_allowlist"`
+	TrustedDomains              []string            `yaml:"trusted_domains" json:"trusted_domains"`
+	Internal                    []string            `yaml:"internal" json:"internal"`
+	Suppress                    []SuppressEntry     `yaml:"suppress" json:"suppress"`
+	FetchProxy                  FetchProxy          `yaml:"fetch_proxy" json:"fetch_proxy"`
+	ForwardProxy                ForwardProxy        `yaml:"forward_proxy" json:"forward_proxy"`
+	WebSocketProxy              WebSocketProxy      `yaml:"websocket_proxy" json:"websocket_proxy"`
+	TLSInterception             TLSInterception     `yaml:"tls_interception" json:"tls_interception"`
+	SSRF                        SSRF                `yaml:"ssrf" json:"ssrf"`
+	DNS                         DNS                 `yaml:"dns" json:"dns"`
+	DLP                         DLP                 `yaml:"dlp" json:"dlp"`
+	CanaryTokens                CanaryTokens        `yaml:"canary_tokens" json:"canary_tokens"`
+	SeedPhraseDetection         SeedPhraseDetection `yaml:"seed_phrase_detection" json:"seed_phrase_detection"`
+	RequestBodyScanning         RequestBodyScanning `yaml:"request_body_scanning" json:"request_body_scanning"`
+	ResponseScanning            ResponseScanning    `yaml:"response_scanning" json:"response_scanning"`
+	Rules                       Rules               `yaml:"rules" json:"rules"`
+	StreamingInspection         StreamingInspection `yaml:"streaming_inspection" json:"streaming_inspection"`
+	MCPInputScanning            MCPInputScanning    `yaml:"mcp_input_scanning" json:"mcp_input_scanning"`
+	MCPToolScanning             MCPToolScanning     `yaml:"mcp_tool_scanning" json:"mcp_tool_scanning"`
+	MCPToolPolicy               MCPToolPolicy       `yaml:"mcp_tool_policy" json:"mcp_tool_policy"`
+	MCPSessionBinding           MCPSessionBinding   `yaml:"mcp_session_binding" json:"mcp_session_binding"`
+	ToolChainDetection          ToolChainDetection  `yaml:"tool_chain_detection" json:"tool_chain_detection"`
+	A2AScanning                 A2AScanning         `yaml:"a2a_scanning" json:"a2a_scanning"`
+	BrowserShield               BrowserShield       `yaml:"browser_shield" json:"browser_shield"`
+	MediaPolicy                 MediaPolicy         `yaml:"media_policy" json:"media_policy"`
+	RequestPolicy               *RequestPolicy      `yaml:"request_policy,omitempty" json:"request_policy,omitempty"`
+	KillSwitch                  KillSwitch          `yaml:"kill_switch" json:"kill_switch"`
+	Containment                 Containment         `yaml:"containment" json:"containment"`
+	Approvals                   Approvals           `yaml:"approvals" json:"approvals"`
+	AdaptiveEnforcement         AdaptiveEnforcement `yaml:"adaptive_enforcement" json:"adaptive_enforcement"`
+	SessionProfiling            SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
+	Airlock                     Airlock             `yaml:"airlock" json:"airlock"`
+	Sandbox                     Sandbox             `yaml:"sandbox" json:"sandbox"`
+	FileSentry                  FileSentry          `yaml:"file_sentry" json:"file_sentry"`
+	FlightRecorder              FlightRecorder      `yaml:"flight_recorder" json:"flight_recorder"`
+	Evidence                    EvidenceConfig      `yaml:"evidence" json:"evidence"`
+	Logging                     LoggingConfig       `yaml:"logging" json:"-"`
+	MetricsListen               string              `yaml:"metrics_listen" json:"-"`
+	MetricsTokenFile            string              `yaml:"metrics_token_file" json:"-"`
+	MetricsAllowRemote          bool                `yaml:"metrics_allow_remote" json:"metrics_allow_remote"`
+	MetricsAllowPlaintextRemote bool                `yaml:"metrics_allow_plaintext_remote,omitempty" json:"metrics_allow_plaintext_remote,omitempty"`
+	MetricsTLSCertFile          string              `yaml:"metrics_tls_cert_file,omitempty" json:"-"`
+	MetricsTLSKeyFile           string              `yaml:"metrics_tls_key_file,omitempty" json:"-"`
+	MetricsTLSClientCAFile      string              `yaml:"metrics_tls_client_ca_file,omitempty" json:"-"`
+	Emit                        EmitConfig          `yaml:"emit" json:"-"`
+	HealthWatchdog              HealthWatchdog      `yaml:"health_watchdog" json:"-"`
+	RuntimeLimits               RuntimeLimitsConfig `yaml:"runtime_limits" json:"runtime_limits"`
 
 	rawBytes                     []byte        `yaml:"-" json:"-"`
 	runtimeConfigDir             string        `yaml:"-" json:"-"`
@@ -529,19 +533,52 @@ type RequestPolicyRoute struct {
 	ContentType string   `yaml:"content_type,omitempty" json:"content_type,omitempty"`
 }
 
+// APIPrincipal defines a named, role-scoped credential for the Admin API.
+type APIPrincipal struct {
+	Name          string `yaml:"name" json:"name"`
+	Role          string `yaml:"role" json:"role"` // "viewer", "operator", "approver", "admin"
+	Token         string `yaml:"token,omitempty" json:"-"`
+	TokenFile     string `yaml:"token_file,omitempty" json:"-"`
+	resolvedToken string `yaml:"-" json:"-"`
+	tokenResolved bool   `yaml:"-" json:"-"`
+}
+
+// ResolvedToken returns the resolved bearer token for this principal.
+func (p APIPrincipal) ResolvedToken() string {
+	if p.tokenResolved {
+		return p.resolvedToken
+	}
+	return p.Token
+}
+
+// Role constants for RBAC on the Admin API.
+const (
+	RoleViewer   = "viewer"
+	RoleOperator = "operator"
+	RoleApprover = "approver"
+	RoleAdmin    = "admin"
+)
+
 // KillSwitch configures emergency deny-all controls.
 type KillSwitch struct {
-	Enabled        bool     `yaml:"enabled" json:"enabled"`
-	Listen         string   `yaml:"listen" json:"-"`
-	SentinelFile   string   `yaml:"sentinel_file" json:"-"`
-	APIToken       string   `yaml:"api_token" json:"-"`
-	APITokenFile   string   `yaml:"api_token_file" json:"-"`
-	Message        string   `yaml:"message" json:"message"`
-	HealthExempt   *bool    `yaml:"health_exempt" json:"health_exempt"`
-	MetricsExempt  *bool    `yaml:"metrics_exempt" json:"metrics_exempt"`
-	APIExempt      *bool    `yaml:"api_exempt" json:"api_exempt"`
-	CloseExisting  *bool    `yaml:"close_existing,omitempty" json:"close_existing,omitempty"`
-	AllowlistCIDRs []string `yaml:"allowlist_cidrs" json:"allowlist_cidrs"`
+	Enabled              bool           `yaml:"enabled" json:"enabled"`
+	Listen               string         `yaml:"listen" json:"-"`
+	SentinelFile         string         `yaml:"sentinel_file" json:"-"`
+	APIToken             string         `yaml:"api_token" json:"-"`
+	APITokenFile         string         `yaml:"api_token_file" json:"-"`
+	Principals           []APIPrincipal `yaml:"principals,omitempty" json:"-"`
+	TLSCertFile          string         `yaml:"tls_cert_file,omitempty" json:"-"`
+	TLSKeyFile           string         `yaml:"tls_key_file,omitempty" json:"-"`
+	TLSClientCAFile      string         `yaml:"tls_client_ca_file,omitempty" json:"-"`
+	AllowPlaintextRemote bool           `yaml:"allow_plaintext_remote,omitempty" json:"allow_plaintext_remote,omitempty"`
+	AllowedHosts         []string       `yaml:"allowed_hosts,omitempty" json:"allowed_hosts,omitempty"`
+	AllowedOrigins       []string       `yaml:"allowed_origins,omitempty" json:"allowed_origins,omitempty"`
+	Message              string         `yaml:"message" json:"message"`
+	HealthExempt         *bool          `yaml:"health_exempt" json:"health_exempt"`
+	MetricsExempt        *bool          `yaml:"metrics_exempt" json:"metrics_exempt"`
+	APIExempt            *bool          `yaml:"api_exempt" json:"api_exempt"`
+	CloseExisting        *bool          `yaml:"close_existing,omitempty" json:"close_existing,omitempty"`
+	AllowlistCIDRs       []string       `yaml:"allowlist_cidrs" json:"allowlist_cidrs"`
 }
 
 // Containment configures runtime per-session and per-agent containment.
@@ -551,6 +588,7 @@ type Containment struct {
 	MaxDurationSeconds     int      `yaml:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 	MaxContained           int      `yaml:"max_contained,omitempty" json:"max_contained,omitempty"`
 	BlockAllOnHard         *bool    `yaml:"block_all_on_hard,omitempty" json:"block_all_on_hard,omitempty"`
+	SessionRefOnlyRelease  bool     `yaml:"session_ref_only_release,omitempty" json:"session_ref_only_release,omitempty"`
 	ProhibitedActions      []string `yaml:"prohibited_actions,omitempty" json:"prohibited_actions,omitempty"`
 }
 
@@ -560,6 +598,8 @@ type Approvals struct {
 	TTLSeconds          int    `yaml:"ttl_seconds,omitempty" json:"ttl_seconds,omitempty"`
 	MaxPending          int    `yaml:"max_pending,omitempty" json:"max_pending,omitempty"`
 	StateFile           string `yaml:"state_file,omitempty" json:"-"`
+	StateHMACKeyFile    string `yaml:"state_hmac_key_file,omitempty" json:"-"`
+	RequireDualControl  bool   `yaml:"require_dual_control,omitempty" json:"require_dual_control,omitempty"`
 	RequirePolicyMatch  *bool  `yaml:"require_policy_match,omitempty" json:"require_policy_match,omitempty"`
 	AllowInteractiveTTY bool   `yaml:"allow_interactive_tty,omitempty" json:"allow_interactive_tty,omitempty"`
 }

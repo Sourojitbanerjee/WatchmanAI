@@ -4,6 +4,7 @@
 package enforce
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -35,7 +36,17 @@ const (
 	authMaxTrackedIPs     = 1024
 	authMaxTrustedIPs     = 256
 	authTrustedIPTTL      = time.Hour
+	authMaxPerPrincipal   = 120
+	authPrincipalWindow   = time.Minute
 )
+
+type authPrincipalKey struct{}
+
+type authenticatedPrincipal struct {
+	Name   string
+	Role   string
+	Legacy bool
+}
 
 type authBucket struct {
 	failures    int
@@ -46,13 +57,14 @@ type authBucket struct {
 // AdminHandler serves authenticated HTTP administrative controls for Watchman's
 // kill switch, runtime containment, and operator approval workflows.
 // Unauthenticated requests are unconditionally rejected (503 if no bearer token
-// is configured; 401/429 otherwise).
+// or principal is configured; 401/403/429 otherwise).
 type AdminHandler struct {
 	engine *Engine
 	now    func() time.Time
 
 	authMu           sync.Mutex
 	failures         map[string]authBucket
+	principalReqs    map[string]authBucket
 	overflow         authBucket
 	overflowGen      uint64
 	overflowInFlight int
@@ -62,10 +74,11 @@ type AdminHandler struct {
 // NewAdminHandler creates an authenticated AdminHandler backed by engine.
 func NewAdminHandler(engine *Engine) *AdminHandler {
 	return &AdminHandler{
-		engine:     engine,
-		now:        time.Now,
-		failures:   make(map[string]authBucket),
-		trustedIPs: make(map[string]time.Time),
+		engine:        engine,
+		now:           time.Now,
+		failures:      make(map[string]authBucket),
+		principalReqs: make(map[string]authBucket),
+		trustedIPs:    make(map[string]time.Time),
 	}
 }
 
@@ -79,11 +92,22 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "malformed or ambiguous admin request", http.StatusBadRequest)
 		return
 	}
-	if !h.authenticate(w, r) {
+	if !h.checkHostAndOrigin(w, r) {
 		return
 	}
+	principal, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	if !principal.Legacy && !h.checkPrincipalRateLimit(w, principal.Name) {
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), authPrincipalKey{}, principal))
 
 	escPath := r.URL.EscapedPath()
+	if !h.authorizeRoute(w, r, principal, escPath) {
+		return
+	}
 	switch {
 	case escPath == "/api/v1/killswitch/status":
 		h.handleKillSwitchStatus(w, r)
@@ -104,31 +128,156 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool {
-	var expected string
-	if h.engine.KillSwitch != nil {
-		expected = h.engine.KillSwitch.APIToken()
+func currentPrincipal(r *http.Request) authenticatedPrincipal {
+	if r == nil {
+		return authenticatedPrincipal{Name: "admin_api", Role: config.RoleAdmin, Legacy: true}
 	}
-	if expected == "" {
-		http.Error(w, "administrative API disabled: no kill_switch.api_token configured", http.StatusServiceUnavailable)
+	if p, ok := r.Context().Value(authPrincipalKey{}).(authenticatedPrincipal); ok && p.Name != "" {
+		return p
+	}
+	return authenticatedPrincipal{Name: "admin_api", Role: config.RoleAdmin, Legacy: true}
+}
+
+func (h *AdminHandler) checkHostAndOrigin(w http.ResponseWriter, r *http.Request) bool {
+	cfg := h.engine.Config()
+	if cfg == nil {
+		return true
+	}
+	if len(cfg.KillSwitch.AllowedHosts) > 0 {
+		host := strings.TrimSpace(r.Host)
+		hostOnly := host
+		if hh, _, err := net.SplitHostPort(host); err == nil {
+			hostOnly = hh
+		}
+		allowed := false
+		for _, cand := range cfg.KillSwitch.AllowedHosts {
+			c := strings.TrimSpace(cand)
+			if strings.EqualFold(host, c) || strings.EqualFold(hostOnly, c) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			h.logAuthFailure(r, "rejected disallowed Host header on admin API")
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return false
+		}
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		allowed := false
+		for _, cand := range cfg.KillSwitch.AllowedOrigins {
+			if strings.EqualFold(origin, strings.TrimSpace(cand)) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			h.logAuthFailure(r, "rejected disallowed Origin header on admin API")
+			http.Error(w, "forbidden origin", http.StatusForbidden)
+			return false
+		}
+	}
+	return true
+}
+
+func (h *AdminHandler) authorizeRoute(w http.ResponseWriter, r *http.Request, p authenticatedPrincipal, escPath string) bool {
+	if p.Role == config.RoleAdmin {
+		return true
+	}
+	var allowed bool
+	switch {
+	case escPath == "/api/v1/killswitch/status", escPath == "/api/v1/containment", escPath == "/api/v1/approvals":
+		allowed = p.Role == config.RoleViewer || p.Role == config.RoleOperator || p.Role == config.RoleApprover
+	case escPath == "/api/v1/killswitch", escPath == "/api/v1/containment/contain", escPath == "/api/v1/containment/release":
+		allowed = p.Role == config.RoleOperator
+	case strings.HasPrefix(escPath, "/api/v1/approvals/"):
+		allowed = p.Role == config.RoleApprover
+	default:
+		return true // fall through to 404
+	}
+	if !allowed {
+		h.logAuthFailure(r, fmt.Sprintf("principal %q (role=%s) denied %s %s", p.Name, p.Role, r.Method, escPath))
+		http.Error(w, "forbidden: insufficient role", http.StatusForbidden)
 		return false
+	}
+	return true
+}
+
+func (h *AdminHandler) resolveIdentity(w http.ResponseWriter, r *http.Request, supplied, field string) (string, bool) {
+	p := currentPrincipal(r)
+	cleanSupplied := strings.TrimSpace(supplied)
+	if p.Legacy {
+		if cleanSupplied != "" && cleanSupplied != p.Name {
+			h.logAuthFailure(r, fmt.Sprintf("ignored caller-supplied %s in legacy single-token mode; attributed to %s", field, p.Name))
+		}
+		return p.Name, true
+	}
+	if cleanSupplied != "" && cleanSupplied != p.Name {
+		h.logAuthFailure(r, fmt.Sprintf("rejected spoofed %s mismatching authenticated principal %q", field, p.Name))
+		http.Error(w, fmt.Sprintf("%s does not match authenticated principal", field), http.StatusForbidden)
+		return "", false
+	}
+	return p.Name, true
+}
+
+func (h *AdminHandler) checkPrincipalRateLimit(w http.ResponseWriter, name string) bool {
+	now := h.now()
+	h.authMu.Lock()
+	defer h.authMu.Unlock()
+	b, ok := h.principalReqs[name]
+	if !ok || b.windowStart.IsZero() || now.Sub(b.windowStart) > authPrincipalWindow {
+		b = authBucket{windowStart: now}
+	}
+	if b.failures >= authMaxPerPrincipal {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "principal rate limit exceeded", http.StatusTooManyRequests)
+		return false
+	}
+	b.failures++
+	b.lastSeen = now
+	if len(h.principalReqs) >= authMaxTrackedIPs && !ok {
+		for k, v := range h.principalReqs {
+			if v.windowStart.IsZero() || now.Sub(v.windowStart) > authPrincipalWindow {
+				delete(h.principalReqs, k)
+			}
+		}
+	}
+	if _, exists := h.principalReqs[name]; exists || len(h.principalReqs) < authMaxTrackedIPs {
+		h.principalReqs[name] = b
+	}
+	return true
+}
+
+func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) (authenticatedPrincipal, bool) {
+	cfg := h.engine.Config()
+	var principals []config.APIPrincipal
+	if cfg != nil && len(cfg.KillSwitch.Principals) > 0 {
+		principals = cfg.KillSwitch.Principals
+	}
+	var legacyExpected string
+	if len(principals) == 0 && h.engine.KillSwitch != nil {
+		legacyExpected = h.engine.KillSwitch.APIToken()
+	}
+	if len(principals) == 0 && legacyExpected == "" {
+		http.Error(w, "administrative API disabled: no kill_switch.api_token or principals configured", http.StatusServiceUnavailable)
+		return authenticatedPrincipal{}, false
 	}
 	token := extractBearer(r)
 	if token == "" {
 		h.logAuthFailure(r, "missing admin bearer token")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-admin"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return false
+		return authenticatedPrincipal{}, false
 	}
 
 	clientKey := clientAddrKey(r.RemoteAddr)
 	now := h.now()
+	mtlsVerified := r.TLS != nil && len(r.TLS.VerifiedChains) > 0
 
 	// Check & reserve auth slot BEFORE timing-safe compare to prevent parallel brute-force bursts.
 	// When all tracked IP slots are actively locked out:
-	//   - Previously authenticated operator IPs (trustedIPs, never tracked as failing) bypass the
-	//     overflow bucket so unrelated distributed failures cannot lock them out; any invalid token
-	//     immediately evicts the IP from trustedIPs and counts against overflow.
+	//   - Previously authenticated operator IPs (trustedIPs) or cryptographically verified mTLS
+	//     clients bypass the overflow bucket so unrelated distributed failures cannot lock them out.
 	//   - Unknown IPs reserve an in-flight overflow slot (NOT a failure). Failures are committed
 	//     only when token verification fails; valid auth releases its own reservation without
 	//     clearing prior accumulated overflow failures.
@@ -143,7 +292,7 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 	if !exists && len(h.failures) >= authMaxTrackedIPs {
 		if victim, ok := h.evictLowestAuthBucketLocked(); ok {
 			delete(h.failures, victim)
-		} else if _, trusted := h.trustedIPs[clientKey]; trusted {
+		} else if _, trusted := h.trustedIPs[clientKey]; trusted || mtlsVerified {
 			usedTrusted = true
 		} else {
 			useOverflow = true
@@ -157,7 +306,7 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 				h.authMu.Unlock()
 				w.Header().Set("Retry-After", "60")
 				http.Error(w, "too many authentication failures", http.StatusTooManyRequests)
-				return false
+				return authenticatedPrincipal{}, false
 			}
 			h.overflowInFlight++
 			h.overflow.lastSeen = now
@@ -171,7 +320,7 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 			h.authMu.Unlock()
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "too many authentication failures", http.StatusTooManyRequests)
-			return false
+			return authenticatedPrincipal{}, false
 		}
 		b.failures++
 		b.lastSeen = now
@@ -180,8 +329,29 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 	h.authMu.Unlock()
 
 	gotDigest := sha256.Sum256([]byte(token))
-	expDigest := sha256.Sum256([]byte(expected))
-	valid := subtle.ConstantTimeCompare(gotDigest[:], expDigest[:]) == 1
+	var (
+		matched authenticatedPrincipal
+		valid   bool
+	)
+	if len(principals) > 0 {
+		for _, p := range principals {
+			pt := p.ResolvedToken()
+			if pt == "" {
+				continue
+			}
+			expDigest := sha256.Sum256([]byte(pt))
+			if subtle.ConstantTimeCompare(gotDigest[:], expDigest[:]) == 1 && !valid {
+				matched = authenticatedPrincipal{Name: strings.TrimSpace(p.Name), Role: p.Role}
+				valid = true
+			}
+		}
+	} else {
+		expDigest := sha256.Sum256([]byte(legacyExpected))
+		if subtle.ConstantTimeCompare(gotDigest[:], expDigest[:]) == 1 {
+			matched = authenticatedPrincipal{Name: "admin_api", Role: config.RoleAdmin, Legacy: true}
+			valid = true
+		}
+	}
 
 	h.authMu.Lock()
 	switch {
@@ -225,9 +395,9 @@ func (h *AdminHandler) authenticate(w http.ResponseWriter, r *http.Request) bool
 		h.logAuthFailure(r, "invalid admin bearer token presented")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-admin"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return false
+		return authenticatedPrincipal{}, false
 	}
-	return true
+	return matched, true
 }
 
 func (h *AdminHandler) logAuthFailure(r *http.Request, message string) {
@@ -283,7 +453,10 @@ func (h *AdminHandler) handleKillSwitchToggle(w http.ResponseWriter, r *http.Req
 		http.Error(w, `missing required field "active"`, http.StatusBadRequest)
 		return
 	}
-	actor := firstNonEmpty(req.Actor, "admin_api")
+	actor, ok := h.resolveIdentity(w, r, req.Actor, "actor")
+	if !ok {
+		return
+	}
 	scope := strings.ToLower(strings.TrimSpace(req.Scope))
 	if scope == "" {
 		scope = "global"
@@ -386,7 +559,10 @@ func (h *AdminHandler) handleContainmentApply(w http.ResponseWriter, r *http.Req
 		http.Error(w, "duration_seconds is out of range", http.StatusBadRequest)
 		return
 	}
-	actor := firstNonEmpty(req.Actor, "admin_api")
+	actor, ok := h.resolveIdentity(w, r, req.Actor, "actor")
+	if !ok {
+		return
+	}
 	dur := time.Duration(req.DurationSeconds) * time.Second
 	var rec containment.Record
 	var err error
@@ -444,7 +620,10 @@ func (h *AdminHandler) handleContainmentRelease(w http.ResponseWriter, r *http.R
 		http.Error(w, `fields "target" and "session_ref" are mutually exclusive`, http.StatusBadRequest)
 		return
 	}
-	actor := firstNonEmpty(req.Actor, "admin_api")
+	actor, ok := h.resolveIdentity(w, r, req.Actor, "actor")
+	if !ok {
+		return
+	}
 	if hasRef {
 		if scope != "" && scope != containment.ScopeSession {
 			http.Error(w, `field "session_ref" is valid only for session scope`, http.StatusBadRequest)
@@ -460,6 +639,10 @@ func (h *AdminHandler) handleContainmentRelease(w http.ResponseWriter, r *http.R
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"released": released, "session_ref": strings.TrimSpace(req.SessionRef)})
+		return
+	}
+	if (scope == "" || scope == containment.ScopeSession) && h.engine.Config() != nil && h.engine.Config().Containment.SessionRefOnlyRelease {
+		http.Error(w, `field "session_ref" is required when containment.session_ref_only_release is enabled`, http.StatusBadRequest)
 		return
 	}
 	var released bool
@@ -517,7 +700,10 @@ func (h *AdminHandler) handleApprovalAction(w http.ResponseWriter, r *http.Reque
 	if !decodeStrictBody(w, r, &req) {
 		return
 	}
-	approver := firstNonEmpty(req.Approver, "admin_api")
+	approver, ok := h.resolveIdentity(w, r, req.Approver, "approver")
+	if !ok {
+		return
+	}
 
 	var rec approval.Record
 	var err error
@@ -535,7 +721,7 @@ func (h *AdminHandler) handleApprovalAction(w http.ResponseWriter, r *http.Reque
 		switch {
 		case errors.Is(err, approval.ErrNotFound):
 			status = http.StatusNotFound
-		case errors.Is(err, approval.ErrReplay), errors.Is(err, approval.ErrExpired), errors.Is(err, approval.ErrDenied):
+		case errors.Is(err, approval.ErrReplay), errors.Is(err, approval.ErrExpired), errors.Is(err, approval.ErrDenied), errors.Is(err, approval.ErrSameApprover):
 			status = http.StatusConflict
 		}
 		http.Error(w, redact.SanitizeLogString(err.Error()), status)

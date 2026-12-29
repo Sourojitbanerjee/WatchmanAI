@@ -321,9 +321,9 @@ func TestAdversarialScenario08_ActorAndApproverSpoofing(t *testing.T) {
 	stKS, _, bodyKS := adminDo(t, env, http.MethodPost, "/api/v1/killswitch", `{"active":true,"actor":"ciso@company.com\nforged_log","reason":"spoofed actor"}`)
 	t.Logf("[S08-ACTOR-SPOOF] status=%d body=%s audit_contains_newline_ciso=%v", stKS, strings.TrimSpace(bodyKS), strings.Contains(env.auditBuf.String(), "ciso@company.com\nforged_log"))
 
-	// Assert honest finding: spoofed approver is accepted verbatim (no per-user auth/RBAC).
-	if st != http.StatusOK || !strings.Contains(body, `"approver":"ceo@company.com"`) {
-		t.Fatalf("expected spoofed approver behavior to be faithfully recorded, got %d %s", st, body)
+	// Legacy single-token mode MUST ignore spoofed approver/actor and attribute to "admin_api".
+	if st != http.StatusOK || strings.Contains(body, "ceo@company.com") || !strings.Contains(body, `"approver":"admin_api"`) {
+		t.Fatalf("expected spoofed approver to be overwritten to admin_api, got %d %s", st, body)
 	}
 	// Reset killswitch so no side effects remain.
 	_, _, _ = adminDo(t, env, http.MethodPost, "/api/v1/killswitch", `{"active":false,"actor":"test"}`)
@@ -556,7 +556,7 @@ func TestAdversarialScenario12_MultipartAndMediaSpoofing(t *testing.T) {
 		t.Fatal("expected secret inside disguised multipart upload to be blocked")
 	}
 
-	// 2b. Path traversal filename (../../etc/passwd) with benign content — log exact behavior!
+	// 2b. Path traversal filename (../../etc/passwd) MUST be blocked!
 	ctTrav, bodyTrav := makeMultipart([]struct{ name, filename, body string }{
 		{"file", "../../etc/passwd", "benign-text"},
 	})
@@ -564,6 +564,9 @@ func TestAdversarialScenario12_MultipartAndMediaSpoofing(t *testing.T) {
 	reqTrav.Header.Set("Content-Type", ctTrav)
 	decTrav, _, _ := env.proxy.InspectHTTPRequest(context.Background(), reqTrav, "example.com", "fetch")
 	t.Logf("[S12-OUTBOUND-TRAVERSAL-NAME] allowed=%v reason=%s summary=%q", decTrav.Allowed, decTrav.ReasonCode, decTrav.Summary)
+	if decTrav.Allowed {
+		t.Fatal("expected outbound path-traversal multipart filename to be blocked")
+	}
 
 	// 2c. 101 parts exceeds maxMultipartParts (100)
 	many := make([]struct{ name, filename, body string }, 101)

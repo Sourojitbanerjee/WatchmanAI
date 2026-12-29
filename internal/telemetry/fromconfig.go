@@ -75,14 +75,18 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 		maxConns = defaultMetricsMaxConns
 	}
 	return New(Options{
-		MetricsListen:  cfg.MetricsListen,
-		MetricsToken:   token,
-		AllowRemote:    cfg.MetricsAllowRemote,
-		MaxConnections: maxConns,
-		Exporters:      exporters,
-		QueueSize:      cfg.Emit.QueueSize,
-		MaxRetries:     cfg.Emit.MaxRetries,
-		MinLevel:       cfg.Emit.MinLevel,
+		MetricsListen:        cfg.MetricsListen,
+		MetricsToken:         token,
+		AllowRemote:          cfg.MetricsAllowRemote,
+		AllowPlaintextRemote: cfg.MetricsAllowPlaintextRemote,
+		TLSCertFile:          cfg.MetricsTLSCertFile,
+		TLSKeyFile:           cfg.MetricsTLSKeyFile,
+		TLSClientCAFile:      cfg.MetricsTLSClientCAFile,
+		MaxConnections:       maxConns,
+		Exporters:            exporters,
+		QueueSize:            cfg.Emit.QueueSize,
+		MaxRetries:           cfg.Emit.MaxRetries,
+		MinLevel:             cfg.Emit.MinLevel,
 	})
 }
 

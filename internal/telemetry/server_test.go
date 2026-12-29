@@ -57,7 +57,10 @@ func TestMetricsNonLoopbackRequiresTokenAndOptIn(t *testing.T) {
 	if _, err := New(Options{MetricsListen: "0.0.0.0:0", MetricsToken: "token"}); err == nil {
 		t.Fatal("non-loopback binding accepted without explicit opt-in")
 	}
-	tel, err := New(Options{MetricsListen: "0.0.0.0:0", MetricsToken: "token", AllowRemote: true})
+	if _, err := New(Options{MetricsListen: "0.0.0.0:0", MetricsToken: "token", AllowRemote: true}); err == nil {
+		t.Fatal("non-loopback plaintext binding accepted without explicit AllowPlaintextRemote or TLS")
+	}
+	tel, err := New(Options{MetricsListen: "0.0.0.0:0", MetricsToken: "token", AllowRemote: true, AllowPlaintextRemote: true})
 	if err != nil {
 		t.Fatalf("explicit remote binding rejected: %v", err)
 	}

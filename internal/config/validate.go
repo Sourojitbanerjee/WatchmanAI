@@ -59,6 +59,24 @@ func (c *Config) ValidateWithWarnings() ([]Warning, error) {
 			Message: "R-02: tls_interception.enabled is false; HTTPS CONNECT tunnels are opaque (destination/SNI policy only, no payload DLP/prompt-injection scanning)",
 		})
 	}
+	if strings.TrimSpace(c.KillSwitch.Listen) != "" && len(c.KillSwitch.Principals) == 0 {
+		warnings = append(warnings, Warning{
+			Field:   "kill_switch.principals",
+			Message: "legacy single-token admin mode is active; configure kill_switch.principals for named RBAC and verified actor/approver attribution",
+		})
+	}
+	if strings.TrimSpace(c.Approvals.StateFile) != "" && strings.TrimSpace(c.Approvals.StateHMACKeyFile) == "" {
+		warnings = append(warnings, Warning{
+			Field:   "approvals.state_hmac_key_file",
+			Message: "approvals.state_file is configured without state_hmac_key_file; same-UID tampering will not be detected via HMAC",
+		})
+	}
+	if c.MCPToolScanning.PersistBaseline && strings.TrimSpace(c.MCPToolScanning.BaselineHMACKeyFile) == "" {
+		warnings = append(warnings, Warning{
+			Field:   "mcp_tool_scanning.baseline_hmac_key_file",
+			Message: "mcp_tool_scanning.persist_baseline is enabled without baseline_hmac_key_file; same-UID baseline tampering will not be detected via HMAC",
+		})
+	}
 	if err := c.validateHostsAndCIDRs(&warnings); err != nil {
 		return warnings, err
 	}

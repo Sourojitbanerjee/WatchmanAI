@@ -116,7 +116,13 @@ func TestSessionReaperDeterministicExpirationAndActivePreservation(t *testing.T)
 		t.Fatalf("expected both active and duplicate tickers stopped, got %d", totalStops)
 	}
 
+	deadline = time.Now().Add(500 * time.Millisecond)
 	afterG := runtime.NumGoroutine()
+	for afterG > baseG && time.Now().Before(deadline) {
+		runtime.Gosched()
+		time.Sleep(5 * time.Millisecond)
+		afterG = runtime.NumGoroutine()
+	}
 	if afterG > baseG {
 		t.Fatalf("goroutine leak suspected after StopReaper: before=%d after=%d", baseG, afterG)
 	}

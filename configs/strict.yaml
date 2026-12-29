@@ -20,9 +20,12 @@
 #       - { name: apr-2, role: approver, token_file: /path/to/apr2.tok }
 #   containment:
 #     session_ref_only_release: true
+#   mcp_tool_scanning:
+#     persist_baseline: true
+#     baseline_hmac_key_file: /path/to/baseline.hmac.key  # 0600, >=32 bytes
 #   approvals:
 #     require_dual_control: true
-#     state_hmac_key_file: /path/to/approval.hmac.key  # 0600, >=32 bytes
+#     state_hmac_key_file: /path/to/approval.hmac.key     # 0600, >=32 bytes
 
 version: 1
 mode: strict

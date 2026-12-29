@@ -72,4 +72,24 @@ func TestWave1StrictPortAndRemoteTLSValidation(t *testing.T) {
 	if !gotR01 || !gotR02 {
 		t.Fatalf("expected R-01 and R-02 guardrail warnings, got %+v", warnings)
 	}
+
+	// Hardening warnings for legacy single-token admin, unsigned approval state, and unsigned tool baseline.
+	hardCfg := Defaults()
+	hardCfg.KillSwitch.Listen = "127.0.0.1:8081"
+	hardCfg.KillSwitch.APIToken = "legacy-token-123"
+	hardCfg.Approvals.StateFile = "/tmp/approvals.json"
+	hardCfg.MCPToolScanning.PersistBaseline = true
+	hWarnings, err := hardCfg.ValidateWithWarnings()
+	if err != nil {
+		t.Fatalf("hardCfg.ValidateWithWarnings: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, w := range hWarnings {
+		seen[w.Field] = true
+	}
+	for _, want := range []string{"kill_switch.principals", "approvals.state_hmac_key_file", "mcp_tool_scanning.baseline_hmac_key_file"} {
+		if !seen[want] {
+			t.Fatalf("expected hardening warning for %q, got %+v", want, hWarnings)
+		}
+	}
 }

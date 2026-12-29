@@ -336,6 +336,13 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 	shutdownAll := func() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
+		_ = ln.Close()
+		if mcpLn != nil {
+			_ = mcpLn.Close()
+		}
+		if adminLn != nil {
+			_ = adminLn.Close()
+		}
 		_ = srv.Shutdown(shutCtx)
 		if mcpSrv != nil {
 			_ = mcpSrv.Shutdown(shutCtx)
@@ -378,7 +385,10 @@ func buildAdminTLSConfig(ks config.KillSwitch) (*tls.Config, error) {
 		Certificates: []tls.Certificate{cert},
 	}
 	if caf != "" {
-		caPEM, err := os.ReadFile(caf)
+		caPEM, err := securefile.Read(caf, securefile.Options{
+			MaxBytes:      1024 * 1024,
+			RejectSymlink: true,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("read tls_client_ca_file: %w", err)
 		}

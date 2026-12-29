@@ -222,6 +222,8 @@ jobs:
           cache: true
       - name: Go vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Go static security scan (gosec high/high gate)
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.22.11 -severity=high -confidence=high -quiet ./...
       - name: Secret scan
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # gitleaks/gitleaks-action v2.3.9
         env:
@@ -266,6 +268,8 @@ jobs:
           corepack prepare pnpm@10.18.3 --activate
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Dependency audit
+        run: pnpm audit --audit-level=high
       - name: Typecheck
         run: pnpm run typecheck
       - name: Lint

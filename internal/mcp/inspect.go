@@ -34,6 +34,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/redact"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/rules"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/session"
 )
 
@@ -199,7 +200,19 @@ func (ins *Inspector) EnablePersistentBaseline(target string) error {
 	if strings.TrimSpace(target) == "" {
 		target = "default"
 	}
-	b, err := tools.NewPersistentToolBaseline(tools.BaselinePath(dir, target))
+	var hmacKey []byte
+	if kf := strings.TrimSpace(cfg.MCPToolScanning.BaselineHMACKeyFile); kf != "" {
+		rawKey, err := securefile.Read(kf, securefile.Options{
+			MaxBytes:        4096,
+			DisallowedPerms: securefile.DisallowGroupOrWorldAccess,
+			RejectSymlink:   true,
+		})
+		if err != nil {
+			return fmt.Errorf("read mcp_tool_scanning.baseline_hmac_key_file %q: %w", kf, err)
+		}
+		hmacKey = bytes.TrimSpace(rawKey)
+	}
+	b, err := tools.NewPersistentToolBaselineWithKey(tools.BaselinePath(dir, target), hmacKey)
 	if err != nil {
 		return err
 	}

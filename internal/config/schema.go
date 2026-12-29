@@ -422,11 +422,12 @@ type MCPInputScanning struct {
 
 // MCPToolScanning configures MCP tool listing and response inspection.
 type MCPToolScanning struct {
-	Enabled          bool   `yaml:"enabled" json:"enabled"`
-	Action           string `yaml:"action" json:"action"`
-	NewToolAdmission string `yaml:"new_tool_admission" json:"new_tool_admission"`
-	DetectDrift      bool   `yaml:"detect_drift" json:"detect_drift"`
-	PersistBaseline  bool   `yaml:"persist_baseline,omitempty" json:"persist_baseline,omitempty"`
+	Enabled             bool   `yaml:"enabled" json:"enabled"`
+	Action              string `yaml:"action" json:"action"`
+	NewToolAdmission    string `yaml:"new_tool_admission" json:"new_tool_admission"`
+	DetectDrift         bool   `yaml:"detect_drift" json:"detect_drift"`
+	PersistBaseline     bool   `yaml:"persist_baseline,omitempty" json:"persist_baseline,omitempty"`
+	BaselineHMACKeyFile string `yaml:"baseline_hmac_key_file,omitempty" json:"-"`
 }
 
 // MCPToolPolicy configures allow/deny/ask rules per MCP tool.

@@ -13,13 +13,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/securefile"
 )
 
 // Options configures a Telemetry instance.
@@ -163,7 +163,10 @@ func buildMetricsTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config,
 		Certificates: []tls.Certificate{cert},
 	}
 	if caf != "" {
-		caPEM, err := os.ReadFile(caf)
+		caPEM, err := securefile.Read(caf, securefile.Options{
+			MaxBytes:      1024 * 1024,
+			RejectSymlink: true,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("telemetry: read TLS client CA: %w", err)
 		}

@@ -52,4 +52,24 @@ func TestWave1StrictPortAndRemoteTLSValidation(t *testing.T) {
 	if err := cfg3.Validate(); err == nil || !strings.Contains(err.Error(), "role") {
 		t.Fatalf("expected invalid role error, got %v", err)
 	}
+
+	// Wave 2 (Option A): R-01 & R-02 defaults emit explicit advisory warnings.
+	def := Defaults()
+	def.ForwardProxy.Enabled = true
+	warnings, err := def.ValidateWithWarnings()
+	if err != nil {
+		t.Fatalf("Defaults().ValidateWithWarnings: %v", err)
+	}
+	var gotR01, gotR02 bool
+	for _, w := range warnings {
+		if w.Field == "sandbox.network_mode" && strings.Contains(w.Message, "R-01:") {
+			gotR01 = true
+		}
+		if w.Field == "tls_interception.enabled" && strings.Contains(w.Message, "R-02:") {
+			gotR02 = true
+		}
+	}
+	if !gotR01 || !gotR02 {
+		t.Fatalf("expected R-01 and R-02 guardrail warnings, got %+v", warnings)
+	}
 }

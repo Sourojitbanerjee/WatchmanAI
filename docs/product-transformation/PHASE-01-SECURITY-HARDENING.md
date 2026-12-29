@@ -182,13 +182,13 @@ All Go commands executed with `GOTOOLCHAIN=go1.26.12` on `darwin/arm64`.
   - *Option B:* Guarantees payload inspection when enabled, but breaks first-run developer UX, certificate-pinned CLIs/SDKs, and corporate PKI environments; increases CA private-key management blast radius.
   - *Option C:* Avoids managing a CA inside Watchman, but eliminates standalone single-binary local usability and forces heavyweight proxy infrastructure on every user.
 
-### 5.3 Owner Decision Block — UNSIGNED
+### 5.3 Owner Decision Block — SIGNED (Wave 2, 2026-12-29)
 
-- **R-01 Decision:** `[ ] Option A (Accept w/ guardrails)` · `[ ] Option B (Default deny)` · `[ ] Option C (Block for OS isolation)`
-- **R-02 Decision:** `[ ] Option A (Accept w/ labeling & opt-in MITM)` · `[ ] Option B (Require MITM)` · `[ ] Option C (External TLS gateway)`
-- **Project Owner Name:** `________________________`
-- **Date:** `________________________`
-- **Notes / Approved Guardrails:** `________________________`
+- **R-01 Decision:** `[x] Option A (Accept w/ guardrails)` · `[ ] Option B (Default deny)` · `[ ] Option C (Block for OS isolation)`
+- **R-02 Decision:** `[x] Option A (Accept w/ labeling & opt-in MITM)` · `[ ] Option B (Require MITM)` · `[ ] Option C (External TLS gateway)`
+- **Project Owner:** Repository owner (explicit approval via interactive session decision on 2026-12-29)
+- **Date:** `2026-12-29`
+- **Notes / Approved Guardrails:** Keep `sandbox.network_mode: inherit` and `tls_interception.enabled: false` as defaults for v1.0 portability; enforce explicit non-fatal advisory warnings in `ValidateWithWarnings()` (`R-01`/`R-02`), preserve explicit `opaque_connect` / `payload_inspection=unavailable` receipt/header labeling, and document opt-in strict hardening (`sandbox.network_mode: deny`, local-CA `tls_interception`, Wave 1 RBAC/dual-control/HMAC/TLS 1.3) in `configs/strict.yaml`.
 
 ---
 
@@ -243,10 +243,8 @@ An independent read-only review of the complete `git status`, `git diff`, untrac
 
 ### 7.4 R-01 & R-02 Owner Decision Summary
 
-- **Status:** **UNSIGNED.** Neither risk has been accepted, and no default has been changed (`sandbox.network_mode` remains `inherit`; `tls_interception.enabled` remains `false`).
-- **R-01** (*Direct subprocess / unproxied socket bypass*): Choose **Option A** (accept `inherit` default with external egress guardrails + opt-in `deny` — recommended for v1.0), **Option B** (default `deny`, breaks proxy-needing children and unprivileged Linux/Windows), or **Option C** (block for OS-level proxy-forced isolation).
-- **R-02** (*Opaque HTTPS CONNECT payload visibility*): Choose **Option A** (accept opaque default with explicit `inspection_scope` labels + opt-in local CA MITM — recommended for v1.0), **Option B** (require MITM by default), or **Option C** (mandate external TLS-terminating gateway).
-- Full trade-offs and the unsigned sign-off block remain in §5 above.
+- **Status:** **SIGNED (2026-12-29, Wave 2).** Both **R-01** and **R-02** were approved as **Option A** (keeping `sandbox.network_mode: inherit` and `tls_interception.enabled: false` defaults with explicit `ValidateWithWarnings()` guardrails, `opaque_connect` labeling, and opt-in strict preset guidance in `configs/strict.yaml`).
+- Full rationale, trade-offs, and signed record remain in §5 above.
 
 ### 7.5 Explicit Phase 01 Acceptance Status
 

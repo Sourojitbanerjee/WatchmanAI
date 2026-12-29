@@ -47,6 +47,18 @@ func (c *Config) ValidateWithWarnings() ([]Warning, error) {
 			Message: "mode is audit while enforce is true; ordinary policy findings will still block unless enforce: false is set",
 		})
 	}
+	if c.Sandbox.NetworkMode == "" || c.Sandbox.NetworkMode == SandboxNetworkInherit {
+		warnings = append(warnings, Warning{
+			Field:   "sandbox.network_mode",
+			Message: "R-01: sandbox.network_mode is inherit; supervised child processes can open direct sockets bypassing Watchman proxies unless constrained by OS/container egress policy or sandbox.network_mode: deny",
+		})
+	}
+	if c.ForwardProxy.Enabled && !c.TLSInterception.Enabled {
+		warnings = append(warnings, Warning{
+			Field:   "tls_interception.enabled",
+			Message: "R-02: tls_interception.enabled is false; HTTPS CONNECT tunnels are opaque (destination/SNI policy only, no payload DLP/prompt-injection scanning)",
+		})
+	}
 	if err := c.validateHostsAndCIDRs(&warnings); err != nil {
 		return warnings, err
 	}

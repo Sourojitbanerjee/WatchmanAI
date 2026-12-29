@@ -1,5 +1,28 @@
 # Watchman configuration preset: strict
 # Airtight allowlist-only egress with blocking enforcement on all detection surfaces.
+#
+# Wave 1 & Wave 2 optional maximum-hardening additions (enable per deployment):
+#   sandbox:
+#     enabled: true
+#     network_mode: deny        # R-01 opt-in OS egress deny (macOS Seatbelt / Linux CLONE_NEWNET; blocks all child sockets incl. loopback)
+#   tls_interception:
+#     enabled: true             # R-02 opt-in HTTPS payload inspection (requires initialized local CA trusted by clients)
+#     ca_cert_path: /path/to/ca.crt
+#     ca_key_path: /path/to/ca.key
+#   kill_switch:
+#     tls_cert_file: /path/to/admin.crt
+#     tls_key_file: /path/to/admin.key
+#     tls_client_ca_file: /path/to/client-ca.crt  # optional mTLS
+#     allowed_hosts: ["127.0.0.1"]
+#     principals:
+#       - { name: ops-1, role: operator, token_file: /path/to/ops.tok }
+#       - { name: apr-1, role: approver, token_file: /path/to/apr1.tok }
+#       - { name: apr-2, role: approver, token_file: /path/to/apr2.tok }
+#   containment:
+#     session_ref_only_release: true
+#   approvals:
+#     require_dual_control: true
+#     state_hmac_key_file: /path/to/approval.hmac.key  # 0600, >=32 bytes
 
 version: 1
 mode: strict

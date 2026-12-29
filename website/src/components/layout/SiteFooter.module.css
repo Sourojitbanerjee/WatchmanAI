@@ -125,57 +125,6 @@
   border-inline-start: var(--rule-hair) solid var(--color-rule);
 }
 
-/* Lusion vertical double-arrow pass-through circular back-to-top button */
-.topCircleBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 9999px;
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  background-color: var(--color-ink);
-  color: #07080c;
-  cursor: pointer;
-  overflow: hidden;
-  transition:
-    background-color 0.32s var(--ease-lusion),
-    border-color 0.32s var(--ease-lusion),
-    color 0.32s var(--ease-lusion);
-}
-
-.topCircleBtn:hover {
-  background-color: var(--color-accent-flood);
-  border-color: var(--color-accent-flood);
-  color: #ffffff;
-}
-
-.topArrowStack {
-  position: relative;
-  display: inline-grid;
-  overflow: hidden;
-  width: 18px;
-  height: 18px;
-}
-
-.arrowMain,
-.arrowEcho {
-  grid-area: 1 / 1;
-  transition: transform 0.38s var(--ease-lusion);
-}
-
-.arrowEcho {
-  transform: translate3d(0, 140%, 0);
-}
-
-.topCircleBtn:hover .arrowMain {
-  transform: translate3d(0, -140%, 0);
-}
-
-.topCircleBtn:hover .arrowEcho {
-  transform: translate3d(0, 0, 0);
-}
-
 /* Refined smoked-obsidian Liquid Glass NEXT SURFACE bar */
 .nextBar {
   display: block;
@@ -317,8 +266,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sweepLink::after,
-  .arrowMain,
-  .arrowEcho,
   .nextTitle,
   .nextArrow {
     transition: none;

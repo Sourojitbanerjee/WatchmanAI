@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   CODE_OF_CONDUCT_URL,
   CONTRIBUTING_URL,
@@ -132,18 +132,6 @@ export function SiteFooter({ scrollProgress = 0, onOpenConsole }: SiteFooterProp
             <li>Apache-2.0 License</li>
             <li>Static site · zero analytics or tracking</li>
           </ul>
-
-          <button
-            type="button"
-            className={styles.topCircleBtn}
-            aria-label="Scroll back to top"
-            onClick={() => smoothScrollToAnchor('top')}
-          >
-            <span className={styles.topArrowStack} aria-hidden="true">
-              <ArrowUp size={18} strokeWidth={1.75} className={styles.arrowMain} />
-              <ArrowUp size={18} strokeWidth={1.75} className={styles.arrowEcho} />
-            </span>
-          </button>
         </div>
       </div>
 

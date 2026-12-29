@@ -291,7 +291,9 @@ func (m *Manager) EvaluateAndConsume(b Binding, approvalID, reasonSummary string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stateFile != "" {
-		_ = m.loadFromDiskLocked()
+		if err := m.loadFromDiskLocked(); err != nil {
+			return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed loading approval state"}, err
+		}
 	}
 	m.pruneTerminalLocked(now)
 
@@ -323,10 +325,12 @@ func (m *Manager) EvaluateAndConsume(b Binding, approvalID, reasonSummary string
 			return Outcome{Record: cloneRecord(rec), ReasonCode: blockreason.ApprovalRequired, Summary: fmt.Sprintf("approval %s is still %s", rec.ID, rec.Status)}, nil
 		}
 
-		// Atomic single-use consumption.
+		// Atomic single-use consumption with rollback on persistence failure.
+		prev := *rec
 		rec.Status = StatusConsumed
 		rec.ConsumedAt = now
 		if err := m.saveToDiskLocked(); err != nil {
+			*rec = prev
 			return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed persisting consumed approval"}, err
 		}
 		m.logAudit("approval_consumed", *rec, decision.VerdictAllow, "single-use approval authorized action")
@@ -341,9 +345,11 @@ func (m *Manager) EvaluateAndConsume(b Binding, approvalID, reasonSummary string
 				rec.Status = StatusExpired
 				continue
 			}
+			prev := *rec
 			rec.Status = StatusConsumed
 			rec.ConsumedAt = now
 			if err := m.saveToDiskLocked(); err != nil {
+				*rec = prev
 				return Outcome{ReasonCode: blockreason.InternalError, Summary: "failed persisting consumed approval"}, err
 			}
 			m.logAudit("approval_consumed", *rec, decision.VerdictAllow, "bound approval authorized action")
@@ -424,7 +430,9 @@ func (m *Manager) Grant(approvalID, approver, reason string) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stateFile != "" {
-		_ = m.loadFromDiskLocked()
+		if err := m.loadFromDiskLocked(); err != nil {
+			return Record{}, err
+		}
 	}
 	rec, ok := m.records[id]
 	if !ok {
@@ -445,11 +453,13 @@ func (m *Manager) Grant(approvalID, approver, reason string) (Record, error) {
 		return cloneRecord(rec), fmt.Errorf("approval: cannot grant request in status %q", rec.Status)
 	}
 
+	prev := *rec
 	rec.Status = StatusApproved
 	rec.Approver = redact.SanitizeLogString(actor)
 	rec.DecisionNote = redact.SanitizeLogString(reason)
 	rec.DecidedAt = now
 	if err := m.saveToDiskLocked(); err != nil {
+		*rec = prev
 		return Record{}, err
 	}
 	m.logAudit("approval_granted", *rec, decision.VerdictAllow, fmt.Sprintf("approved by %s", rec.Approver))
@@ -471,7 +481,9 @@ func (m *Manager) Deny(approvalID, approver, reason string) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stateFile != "" {
-		_ = m.loadFromDiskLocked()
+		if err := m.loadFromDiskLocked(); err != nil {
+			return Record{}, err
+		}
 	}
 	rec, ok := m.records[id]
 	if !ok {
@@ -480,11 +492,21 @@ func (m *Manager) Deny(approvalID, approver, reason string) (Record, error) {
 	if rec.Status == StatusConsumed {
 		return cloneRecord(rec), ErrReplay
 	}
+	if rec.Status == StatusDenied {
+		return cloneRecord(rec), ErrDenied
+	}
+	if rec.Status == StatusExpired || (!rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt)) {
+		rec.Status = StatusExpired
+		_ = m.saveToDiskLocked()
+		return cloneRecord(rec), ErrExpired
+	}
+	prev := *rec
 	rec.Status = StatusDenied
 	rec.Approver = redact.SanitizeLogString(actor)
 	rec.DecisionNote = redact.SanitizeLogString(reason)
 	rec.DecidedAt = now
 	if err := m.saveToDiskLocked(); err != nil {
+		*rec = prev
 		return Record{}, err
 	}
 	m.logAudit("approval_denied", *rec, decision.VerdictBlock, fmt.Sprintf("denied by %s: %s", rec.Approver, rec.DecisionNote))
@@ -500,7 +522,9 @@ func (m *Manager) Get(approvalID string) (Record, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stateFile != "" {
-		_ = m.loadFromDiskLocked()
+		if err := m.loadFromDiskLocked(); err != nil {
+			return Record{}, false
+		}
 	}
 	m.pruneTerminalLocked(now)
 	rec, ok := m.records[strings.TrimSpace(approvalID)]
@@ -521,7 +545,9 @@ func (m *Manager) List(statusFilter string) []Record {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stateFile != "" {
-		_ = m.loadFromDiskLocked()
+		if err := m.loadFromDiskLocked(); err != nil {
+			return nil
+		}
 	}
 	m.pruneTerminalLocked(now)
 

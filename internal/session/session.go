@@ -300,6 +300,11 @@ type Store struct {
 	maxSessions int
 	ttl         time.Duration
 	now         func() time.Time
+
+	reaperMu      sync.Mutex
+	reaperRunning bool
+	reaperCancel  context.CancelFunc
+	reaperWG      sync.WaitGroup
 }
 
 // StoreOptions configures a session Store.
@@ -415,8 +420,9 @@ func (st *Store) PruneExpired() int {
 	return st.pruneExpiredLocked(st.now())
 }
 
-// StartReaper starts a background goroutine that periodically prunes expired sessions
-// until ctx is cancelled.
+// StartReaper starts a single background goroutine that periodically prunes
+// expired sessions until ctx is cancelled or StopReaper is called. Calling
+// StartReaper while a reaper is already active is a safe no-op.
 func (st *Store) StartReaper(ctx context.Context, interval time.Duration) {
 	if st == nil || ctx == nil {
 		return
@@ -424,18 +430,71 @@ func (st *Store) StartReaper(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Minute
 	}
+	ticker := time.NewTicker(interval)
+	st.startReaperLoop(ctx, ticker.C, ticker.Stop)
+}
+
+func (st *Store) startReaperLoop(ctx context.Context, ticks <-chan time.Time, stopTick func()) {
+	if st == nil || ctx == nil {
+		if stopTick != nil {
+			stopTick()
+		}
+		return
+	}
+	st.reaperMu.Lock()
+	if st.reaperRunning {
+		st.reaperMu.Unlock()
+		if stopTick != nil {
+			stopTick()
+		}
+		return
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	st.reaperRunning = true
+	st.reaperCancel = cancel
+	st.reaperWG.Add(1)
+	st.reaperMu.Unlock()
+
 	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		defer func() {
+			if stopTick != nil {
+				stopTick()
+			}
+			cancel()
+			st.reaperMu.Lock()
+			st.reaperRunning = false
+			st.reaperCancel = nil
+			st.reaperMu.Unlock()
+			st.reaperWG.Done()
+		}()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-rctx.Done():
 				return
-			case <-ticker.C:
+			case _, ok := <-ticks:
+				if !ok {
+					return
+				}
 				st.PruneExpired()
 			}
 		}
 	}()
+}
+
+// StopReaper cancels any active background reaper goroutine and waits for it
+// to exit cleanly so shutdown never leaks goroutines.
+func (st *Store) StopReaper() {
+	if st == nil {
+		return
+	}
+	st.reaperMu.Lock()
+	cancel := st.reaperCancel
+	st.reaperCancel = nil
+	st.reaperMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	st.reaperWG.Wait()
 }
 
 func (st *Store) pruneExpiredLocked(now time.Time) int {

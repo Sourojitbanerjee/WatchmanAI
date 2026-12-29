@@ -97,25 +97,36 @@ func containApplyCmd(shared *adminClientOpts) *cobra.Command {
 
 func containReleaseCmd(shared *adminClientOpts) *cobra.Command {
 	var (
-		scope  string
-		target string
-		actor  string
-		reason string
+		scope      string
+		target     string
+		sessionRef string
+		actor      string
+		reason     string
 	)
 	cmd := &cobra.Command{
 		Use:   "release",
-		Short: "Release manual containment on a session or agent",
+		Short: "Release manual containment on a session (by --session-ref or --target) or agent",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if (target == "" && sessionRef == "") || (target != "" && sessionRef != "") {
+				return fmt.Errorf("specify exactly one of --target or --session-ref")
+			}
+			if sessionRef != "" && scope != "" && scope != "session" {
+				return fmt.Errorf("--session-ref is valid only with --scope session")
+			}
 			c, _, err := resolveAdminClient(*shared)
 			if err != nil {
 				return err
 			}
 			payload := map[string]any{
 				"scope":  scope,
-				"target": target,
 				"actor":  actor,
 				"reason": reason,
+			}
+			if sessionRef != "" {
+				payload["session_ref"] = sessionRef
+			} else {
+				payload["target"] = target
 			}
 			raw, _, err := c.doJSON(cmd.Context(), http.MethodPost, "/api/v1/containment/release", payload)
 			if err != nil {
@@ -127,8 +138,8 @@ func containReleaseCmd(shared *adminClientOpts) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&scope, "scope", "session", "Target scope: session or agent")
 	cmd.Flags().StringVar(&target, "target", "", "Target session or agent identifier")
+	cmd.Flags().StringVar(&sessionRef, "session-ref", "", "Opaque session_ref returned by contain list/apply")
 	cmd.Flags().StringVar(&actor, "actor", "cli-operator", "Operator actor label")
 	cmd.Flags().StringVar(&reason, "reason", "", "Release reason")
-	_ = cmd.MarkFlagRequired("target")
 	return cmd
 }

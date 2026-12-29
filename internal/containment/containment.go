@@ -13,6 +13,8 @@ package containment
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -45,15 +47,28 @@ const (
 // Active containment is never silently evicted to make room for new entries.
 var ErrCapacity = errors.New("containment: active containment capacity reached")
 
+// ErrInvalidSessionRef indicates a malformed opaque session containment reference.
+var ErrInvalidSessionRef = errors.New("containment: invalid session_ref format")
+
+// ErrSessionRefNotFound indicates an unknown, released, or expired session containment reference.
+var ErrSessionRefNotFound = errors.New("containment: session_ref not found or expired")
+
+const (
+	sessionRefPrefix    = "sref_"
+	sessionRefRandBytes = 16
+	sessionRefTotalLen  = len(sessionRefPrefix) + sessionRefRandBytes*2
+)
+
 // Record captures one active containment state with explicit expiration and attribution.
 type Record struct {
-	Scope     string    `json:"scope"`
-	Target    string    `json:"target"`
-	Tier      string    `json:"tier"`
-	Reason    string    `json:"reason,omitempty"`
-	Actor     string    `json:"actor,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Scope      string    `json:"scope"`
+	Target     string    `json:"target"`
+	SessionRef string    `json:"session_ref,omitempty"`
+	Tier       string    `json:"tier"`
+	Reason     string    `json:"reason,omitempty"`
+	Actor      string    `json:"actor,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
 }
 
 // CheckResult reports whether an operation is blocked by active containment.
@@ -79,6 +94,7 @@ type Manager struct {
 	mu           sync.Mutex
 	cfg          *config.Config
 	sessions     map[string]Record
+	sessionRefs  map[string]string // opaque session_ref -> raw session ID
 	agents       map[string]Record
 	denialDedup  map[string]map[string]struct{} // sessionID -> seen signal fingerprints
 	conns        *killswitch.ConnRegistry
@@ -100,6 +116,7 @@ func New(cfg *config.Config, opts Options) *Manager {
 	m := &Manager{
 		cfg:         cfg,
 		sessions:    make(map[string]Record),
+		sessionRefs: make(map[string]string),
 		agents:      make(map[string]Record),
 		denialDedup: make(map[string]map[string]struct{}),
 		conns:       opts.ConnRegistry,
@@ -202,7 +219,8 @@ func (m *Manager) applyContainment(scope, target, tier, actor, reason string, du
 		dur = maxDur
 	}
 
-	if existing, ok := targetMap[trimmed]; ok && tierRank(existing.Tier) > tierRank(normTier) {
+	existing, hasExisting := targetMap[trimmed]
+	if hasExisting && tierRank(existing.Tier) > tierRank(normTier) {
 		// Never silently downgrade active hard containment to soft via automated/re-apply calls.
 		normTier = existing.Tier
 		if existing.ExpiresAt.After(now.Add(dur)) {
@@ -210,16 +228,34 @@ func (m *Manager) applyContainment(scope, target, tier, actor, reason string, du
 		}
 	}
 
+	var sessionRef string
+	if scope == ScopeSession {
+		if hasExisting && existing.SessionRef != "" {
+			sessionRef = existing.SessionRef
+		} else {
+			var err error
+			sessionRef, err = m.allocSessionRefLocked()
+			if err != nil {
+				m.mu.Unlock()
+				return Record{}, err
+			}
+		}
+	}
+
 	rec := Record{
-		Scope:     scope,
-		Target:    trimmed,
-		Tier:      normTier,
-		Actor:     redact.SanitizeLogString(actor),
-		Reason:    redact.SanitizeLogString(reason),
-		CreatedAt: now,
-		ExpiresAt: now.Add(dur),
+		Scope:      scope,
+		Target:     trimmed,
+		SessionRef: sessionRef,
+		Tier:       normTier,
+		Actor:      redact.SanitizeLogString(actor),
+		Reason:     redact.SanitizeLogString(reason),
+		CreatedAt:  now,
+		ExpiresAt:  now.Add(dur),
 	}
 	targetMap[trimmed] = rec
+	if scope == ScopeSession {
+		m.sessionRefs[sessionRef] = trimmed
+	}
 	m.mu.Unlock()
 
 	if normTier == TierHard && m.conns != nil {
@@ -245,6 +281,68 @@ func (m *Manager) ReleaseAgent(agentID, actor, reason string) bool {
 	return m.release(ScopeAgent, agentID, actor, reason)
 }
 
+// ReleaseSessionByRef lifts active session containment identified by its opaque
+// session_ref handle without requiring or exposing raw internal session IDs.
+func (m *Manager) ReleaseSessionByRef(sessionRef, actor, reason string) (bool, error) {
+	if m == nil {
+		return false, errors.New("containment: nil manager")
+	}
+	ref := strings.TrimSpace(sessionRef)
+	if !isValidSessionRef(ref) {
+		return false, ErrInvalidSessionRef
+	}
+	now := m.now().UTC()
+	m.mu.Lock()
+	m.pruneExpiredLocked(now)
+	rawID, ok := m.sessionRefs[ref]
+	if !ok {
+		m.mu.Unlock()
+		return false, ErrSessionRefNotFound
+	}
+	delete(m.sessionRefs, ref)
+	rec, exists := m.sessions[rawID]
+	if exists {
+		delete(m.sessions, rawID)
+		delete(m.denialDedup, rawID)
+	}
+	m.mu.Unlock()
+	if !exists {
+		return false, ErrSessionRefNotFound
+	}
+	rec.Actor = redact.SanitizeLogString(actor)
+	rec.Reason = redact.SanitizeLogString(reason)
+	m.logLifecycle("containment_release", rec, decision.VerdictAllow)
+	return true, nil
+}
+
+func (m *Manager) allocSessionRefLocked() (string, error) {
+	for range 8 {
+		var raw [sessionRefRandBytes]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return "", fmt.Errorf("containment: generate session_ref: %w", err)
+		}
+		ref := sessionRefPrefix + hex.EncodeToString(raw[:])
+		if _, exists := m.sessionRefs[ref]; !exists {
+			return ref, nil
+		}
+	}
+	return "", errors.New("containment: failed to allocate unique session_ref")
+}
+
+func isValidSessionRef(ref string) bool {
+	if len(ref) != sessionRefTotalLen || !strings.HasPrefix(ref, sessionRefPrefix) {
+		return false
+	}
+	for i := len(sessionRefPrefix); i < len(ref); i++ {
+		c := ref[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Manager) release(scope, target, actor, reason string) bool {
 	if m == nil {
 		return false
@@ -260,6 +358,9 @@ func (m *Manager) release(scope, target, actor, reason string) bool {
 		delete(targetMap, trimmed)
 		if scope == ScopeSession {
 			delete(m.denialDedup, trimmed)
+			if rec.SessionRef != "" {
+				delete(m.sessionRefs, rec.SessionRef)
+			}
 		}
 	}
 	m.mu.Unlock()
@@ -435,7 +536,9 @@ func (m *Manager) RecordBlockSignal(sess *session.State, agentID, fingerprint, s
 	return true, targetTier
 }
 
-// List returns active, non-expired containment records (with session targets masked for safe display).
+// List returns value copies of active, non-expired containment records.
+// HTTP callers (enforce.AdminHandler) mask raw session targets and return
+// opaque SessionRef handles instead.
 func (m *Manager) List() []Record {
 	if m == nil {
 		return nil
@@ -460,6 +563,9 @@ func (m *Manager) pruneExpiredLocked(now time.Time) {
 		if !r.ExpiresAt.IsZero() && !now.Before(r.ExpiresAt) {
 			delete(m.sessions, id)
 			delete(m.denialDedup, id)
+			if r.SessionRef != "" {
+				delete(m.sessionRefs, r.SessionRef)
+			}
 			m.logLifecycleAsync("containment_expire", r)
 		}
 	}
@@ -569,8 +675,15 @@ func (m *Manager) logLifecycleAsync(eventType string, rec Record) {
 }
 
 func redactTarget(scope, target string) string {
-	if scope == ScopeSession && len(target) > 10 {
-		return target[:8] + "..."
+	if scope == ScopeSession {
+		id := redact.SanitizeLogString(strings.TrimSpace(target))
+		if id == "" {
+			return ""
+		}
+		if len(id) > 10 {
+			return id[:8] + "..."
+		}
+		return "sess:[REDACTED]"
 	}
 	return redact.SanitizeLogString(target)
 }

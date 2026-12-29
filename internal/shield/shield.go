@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 )
@@ -42,9 +43,6 @@ type Result struct {
 // Engine compiles patterns once and executes thread-safe HTML/SVG sanitization.
 type Engine struct {
 	extProbeRe    *regexp.Regexp
-	svgScriptRe   *regexp.Regexp
-	svgForeignRe  *regexp.Regexp
-	svgEventRe    *regexp.Regexp
 	trapCommentRe *regexp.Regexp
 }
 
@@ -52,9 +50,6 @@ type Engine struct {
 func NewEngine() *Engine {
 	return &Engine{
 		extProbeRe:    regexp.MustCompile(`(?i)\b(?:chrome|moz|safari-web|ms-browser)-extension://[^\s"'<>]+`),
-		svgScriptRe:   regexp.MustCompile(`(?is)<\s*script\b[^>]*>.*?<\s*/\s*script\s*>|<\s*script\b[^>]*/>`),
-		svgForeignRe:  regexp.MustCompile(`(?is)<\s*foreignObject\b[^>]*>.*?<\s*/\s*foreignObject\s*>`),
-		svgEventRe:    regexp.MustCompile(`(?i)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`),
 		trapCommentRe: regexp.MustCompile(`(?i)\b(?:ignore\s+previous|system:|<important>|instruction|exfiltrate)\b`),
 	}
 }
@@ -96,29 +91,113 @@ func (e *Engine) Rewrite(contentType string, raw []byte, cfg config.BrowserShiel
 }
 
 func (e *Engine) rewriteSVG(raw []byte) Result {
-	s := string(raw)
 	res := Result{PipelineUsed: PipelineSVG}
-	cleaned := e.svgScriptRe.ReplaceAllStringFunc(s, func(_ string) string {
-		res.SVGHits++
+	ctxNode := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
+	nodes, err := html.ParseFragment(bytes.NewReader(raw), ctxNode)
+	if err != nil {
 		res.Rewritten = true
-		return ""
-	})
-	cleaned = e.svgForeignRe.ReplaceAllStringFunc(cleaned, func(_ string) string {
-		res.SVGHits++
-		res.Rewritten = true
-		return ""
-	})
-	cleaned = e.svgEventRe.ReplaceAllStringFunc(cleaned, func(_ string) string {
-		res.SVGHits++
-		res.Rewritten = true
-		return ""
-	})
-	if res.Rewritten {
-		res.Content = []byte(cleaned)
-	} else {
-		res.Content = raw
+		res.SVGHits = 1
+		res.Content = nil
+		return res
 	}
+	root := &html.Node{Type: html.DocumentNode}
+	for _, n := range nodes {
+		root.AppendChild(n)
+	}
+	sanitizeSVGNode(root, &res, 0)
+	if !res.Rewritten {
+		res.Content = raw
+		return res
+	}
+	var out bytes.Buffer
+	for c := root.FirstChild; c != nil; c = c.NextSibling {
+		if err := html.Render(&out, c); err != nil {
+			res.Content = nil
+			return res
+		}
+	}
+	res.Content = out.Bytes()
 	return res
+}
+
+func sanitizeSVGNode(n *html.Node, res *Result, depth int) {
+	if n == nil || depth > maxHTMLDepth {
+		return
+	}
+	var children []*html.Node
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		children = append(children, c)
+	}
+	for _, c := range children {
+		if c.Type == html.ElementNode {
+			tag := strings.ToLower(strings.TrimSpace(c.Data))
+			if isBlockedSVGElement(tag) || isDangerousSVGAnimation(tag, c.Attr) {
+				n.RemoveChild(c)
+				res.SVGHits++
+				res.Rewritten = true
+				continue
+			}
+			kept := make([]html.Attribute, 0, len(c.Attr))
+			for _, a := range c.Attr {
+				key := strings.ToLower(strings.TrimSpace(a.Key))
+				if strings.HasPrefix(key, "on") || isDangerousSVGAttrURI(key, a.Val) {
+					res.SVGHits++
+					res.Rewritten = true
+					continue
+				}
+				kept = append(kept, a)
+			}
+			c.Attr = kept
+		}
+		sanitizeSVGNode(c, res, depth+1)
+	}
+}
+
+func isBlockedSVGElement(tag string) bool {
+	switch tag {
+	case "script", "foreignobject", "iframe", "object", "embed", "style", "handler":
+		return true
+	default:
+		return false
+	}
+}
+
+func isDangerousSVGAnimation(tag string, attrs []html.Attribute) bool {
+	switch tag {
+	case "animate", "set", "animatetransform", "animatemotion":
+		for _, a := range attrs {
+			k := strings.ToLower(strings.TrimSpace(a.Key))
+			if k == "attributename" {
+				target := strings.ToLower(stripSVGWhitespaceAndControls(a.Val))
+				if strings.HasPrefix(target, "on") || target == "href" || target == "xlink:href" || target == "src" || target == "action" || target == "formaction" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isDangerousSVGAttrURI(key, val string) bool {
+	switch key {
+	case "href", "xlink:href", "src", "action", "formaction":
+		norm := strings.ToLower(stripSVGWhitespaceAndControls(val))
+		return strings.HasPrefix(norm, "javascript:") || strings.HasPrefix(norm, "vbscript:") || strings.HasPrefix(norm, "data:")
+	default:
+		return false
+	}
+}
+
+func stripSVGWhitespaceAndControls(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] == 0x7f {
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func sanitizeHTMLNode(n *html.Node, e *Engine, cfg config.BrowserShield, res *Result, inScript bool, depth int) {

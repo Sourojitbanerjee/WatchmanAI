@@ -6,6 +6,7 @@ package telemetry
 import (
 	"crypto/x509"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -69,14 +70,19 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metrics_token_file: %w", err)
 	}
+	maxConns := cfg.RuntimeLimits.MaxConcurrentConnections
+	if maxConns <= 0 || maxConns > defaultMetricsMaxConns {
+		maxConns = defaultMetricsMaxConns
+	}
 	return New(Options{
-		MetricsListen: cfg.MetricsListen,
-		MetricsToken:  token,
-		AllowRemote:   cfg.MetricsAllowRemote,
-		Exporters:     exporters,
-		QueueSize:     cfg.Emit.QueueSize,
-		MaxRetries:    cfg.Emit.MaxRetries,
-		MinLevel:      cfg.Emit.MinLevel,
+		MetricsListen:  cfg.MetricsListen,
+		MetricsToken:   token,
+		AllowRemote:    cfg.MetricsAllowRemote,
+		MaxConnections: maxConns,
+		Exporters:      exporters,
+		QueueSize:      cfg.Emit.QueueSize,
+		MaxRetries:     cfg.Emit.MaxRetries,
+		MinLevel:       cfg.Emit.MinLevel,
 	})
 }
 
@@ -118,8 +124,9 @@ func loadOptionalCA(path string) (*x509.CertPool, error) {
 }
 
 func isLoopbackURL(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	return strings.HasPrefix(lower, "http://127.0.0.1") ||
-		strings.HasPrefix(lower, "http://localhost") ||
-		strings.HasPrefix(lower, "http://[::1]")
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "http") || parsed.User != nil || parsed.Host == "" {
+		return false
+	}
+	return isLoopbackHost(parsed.Hostname())
 }

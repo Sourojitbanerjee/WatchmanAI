@@ -37,6 +37,7 @@ const (
 	defaultWriteTimeout      = 30 * time.Second
 	defaultIdleTimeout       = 120 * time.Second
 	defaultShutdownTimeout   = 5 * time.Second
+	defaultAdminMaxConns     = 256
 )
 
 // ServerOpts configures Watchman's combined network & MCP runtime server.
@@ -156,6 +157,7 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 		return fmt.Errorf("initialize enforcement engine: %w", err)
 	}
 	defer func() { _ = eng.Close() }()
+	eng.StartSessionReaper(ctx)
 
 	// Listen for SIGUSR1 to toggle emergency kill switch on Unix hosts cleanly.
 	if sigs := killSwitchSignals(); len(sigs) > 0 {
@@ -269,6 +271,7 @@ func StartServer(ctx context.Context, opts ServerOpts, cmd *cobra.Command) error
 			}
 			return fmt.Errorf("listen admin %s: %w", cfg.KillSwitch.Listen, err)
 		}
+		adminLn = newLimitListener(adminLn, adminMaxConns(cfg))
 		adminSrv = &http.Server{
 			Handler:           enforce.NewAdminHandler(eng),
 			MaxHeaderBytes:    maxHeaderBytes,
@@ -438,6 +441,13 @@ func buildMCPHTTPListener(
 		AllowedHosts:     mcpListenerAllowedHosts(opts.MCPListen, opts.MCPAllowedHosts),
 		ConnRegistry:     eng.ConnRegistry(),
 	}, ins, sessStore)
+}
+
+func adminMaxConns(cfg *config.Config) int {
+	if cfg == nil || cfg.RuntimeLimits.MaxConcurrentConnections <= 0 || cfg.RuntimeLimits.MaxConcurrentConnections > defaultAdminMaxConns {
+		return defaultAdminMaxConns
+	}
+	return cfg.RuntimeLimits.MaxConcurrentConnections
 }
 
 func readSecureTokenFile(path string) (string, error) {

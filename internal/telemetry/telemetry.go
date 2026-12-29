@@ -5,11 +5,13 @@ package telemetry
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,15 +21,16 @@ import (
 
 // Options configures a Telemetry instance.
 type Options struct {
-	Registry      *Registry
-	MetricsListen string
-	MetricsToken  string
-	AllowRemote   bool
-	Exporters     []ExporterConfig
-	QueueSize     int
-	MaxRetries    int
-	MinLevel      string
-	Now           func() time.Time
+	Registry       *Registry
+	MetricsListen  string
+	MetricsToken   string
+	AllowRemote    bool
+	MaxConnections int
+	Exporters      []ExporterConfig
+	QueueSize      int
+	MaxRetries     int
+	MinLevel       string
+	Now            func() time.Time
 }
 
 // Telemetry owns the metrics registry, exporter runners, and metrics listener.
@@ -35,10 +38,12 @@ type Telemetry struct {
 	Registry *Registry
 	runners  []*Runner
 
-	listen   string
-	token    string
-	server   *http.Server
-	listener net.Listener
+	listen    string
+	token     string
+	maxConns  int
+	server    *http.Server
+	listener  net.Listener
+	serveDone chan struct{}
 
 	mu      sync.Mutex
 	started bool
@@ -55,10 +60,15 @@ func New(opts Options) (*Telemetry, error) {
 	if err := registerStandardMetrics(reg); err != nil {
 		return nil, err
 	}
+	maxConns := opts.MaxConnections
+	if maxConns <= 0 {
+		maxConns = defaultMetricsMaxConns
+	}
 	t := &Telemetry{
 		Registry: reg,
 		listen:   strings.TrimSpace(opts.MetricsListen),
 		token:    strings.TrimSpace(opts.MetricsToken),
+		maxConns: maxConns,
 		now:      opts.Now,
 	}
 	if t.now == nil {
@@ -92,20 +102,18 @@ func New(opts Options) (*Telemetry, error) {
 }
 
 func validateMetricsBind(listen, token string, allowRemote bool) error {
-	host, _, err := net.SplitHostPort(listen)
+	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
 		return fmt.Errorf("telemetry: invalid metrics listen address %q: %v", listen, err)
 	}
-	if err := validateTokenOrRemote(host, token, allowRemote); err != nil {
-		return err
+	if !isValidPort(port) {
+		return fmt.Errorf("telemetry: invalid metrics listen port %q in %q", port, listen)
 	}
-	return nil
+	return validateTokenOrRemote(host, token, allowRemote)
 }
 
 func validateTokenOrRemote(host, token string, allowRemote bool) error {
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
-	if loopback {
+	if isLoopbackHost(host) {
 		return nil
 	}
 	if token == "" {
@@ -115,6 +123,38 @@ func validateTokenOrRemote(host, token string, allowRemote bool) error {
 		return fmt.Errorf("telemetry: metrics_listen %q requires metrics_allow_remote: true for non-loopback binding", host)
 	}
 	return nil
+}
+
+func isValidPort(port string) bool {
+	if port == "" {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 0 && n <= 65535
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isLoopbackListen(listen string) bool {
+	trimmed := strings.TrimSpace(listen)
+	if trimmed == "" {
+		return false
+	}
+	host, port, err := net.SplitHostPort(trimmed)
+	if err != nil || !isValidPort(port) {
+		return false
+	}
+	return isLoopbackHost(host)
 }
 
 func registerStandardMetrics(reg *Registry) error {
@@ -180,17 +220,24 @@ func (t *Telemetry) Start() error {
 		if err != nil {
 			return fmt.Errorf("telemetry: listen %q: %w", t.listen, err)
 		}
+		ln = newLimitListener(ln, t.maxConns)
 		t.listener = ln
 		mux := http.NewServeMux()
 		mux.HandleFunc("/metrics", t.handleMetrics)
 		t.server = &http.Server{
 			Handler:           mux,
+			MaxHeaderBytes:    65536,
 			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       5 * time.Second,
 			WriteTimeout:      10 * time.Second,
 			IdleTimeout:       30 * time.Second,
 		}
+		serveDone := make(chan struct{})
+		t.serveDone = serveDone
+		srv := t.server
 		go func() {
-			_ = t.server.Serve(ln)
+			defer close(serveDone)
+			_ = srv.Serve(ln)
 		}()
 	}
 	t.started = true
@@ -210,18 +257,36 @@ func (t *Telemetry) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	if t.listen != "" && !isLoopbackListen(t.listen) && t.token == "" {
+		http.Error(w, "metrics endpoint disabled: non-loopback binding requires bearer token", http.StatusServiceUnavailable)
+		return
+	}
 	if t.token != "" {
-		header := r.Header.Get("Authorization")
-		const prefix = "Bearer "
-		if !strings.HasPrefix(header, prefix) ||
-			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(header, prefix)), []byte(t.token)) != 1 {
+		got := extractBearerToken(r.Header.Get("Authorization"))
+		if got == "" || !constantTimeTokenEqual(got, t.token) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="watchman-metrics"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write([]byte(t.Registry.Render()))
+}
+
+func extractBearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
+func constantTimeTokenEqual(got, want string) bool {
+	gotDigest := sha256.Sum256([]byte(got))
+	wantDigest := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(gotDigest[:], wantDigest[:]) == 1
 }
 
 // Emit sanitizes and fans out one event to every exporter runner.
@@ -361,12 +426,27 @@ func (t *Telemetry) Close(ctx context.Context) error {
 	}
 	t.closed = true
 	srv := t.server
+	ln := t.listener
+	serveDone := t.serveDone
 	t.mu.Unlock()
 
 	var errs []error
+	if ln != nil {
+		// Close the listener explicitly in case Close races ahead of Serve registering it.
+		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			errs = append(errs, fmt.Errorf("telemetry: metrics listener close: %w", err))
+		}
+	}
 	if srv != nil {
-		if err := srv.Shutdown(ctx); err != nil {
+		if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, net.ErrClosed) {
 			errs = append(errs, fmt.Errorf("telemetry: metrics shutdown: %w", err))
+		}
+	}
+	if serveDone != nil {
+		select {
+		case <-serveDone:
+		case <-ctx.Done():
+			errs = append(errs, fmt.Errorf("telemetry: metrics server exit: %w", ctx.Err()))
 		}
 	}
 	for _, r := range t.runners {

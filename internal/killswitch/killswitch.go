@@ -772,21 +772,24 @@ func (c *Controller) logEvent(eventType, scope, target, actor, msg string, verdi
 		return
 	}
 	var sessionID, agentID string
+	safeTarget := redact.SanitizeLogString(target)
 	switch scope {
 	case SourceSession:
 		sessionID = target
+		safeTarget = maskTargetForStatus(target)
 	case SourceAgent:
 		agentID = target
 	}
-	fullMsg := fmt.Sprintf("killswitch %s target=%s actor=%s %s", scope, target, actor, msg)
+	safeActor := redact.SanitizeLogString(actor)
+	fullMsg := fmt.Sprintf("killswitch %s target=%s actor=%s %s", scope, safeTarget, safeActor, msg)
 	if c.audit != nil {
 		c.audit.Log(audit.Event{
 			Type:       eventType,
 			Verdict:    verdict,
 			Layer:      "killswitch",
 			ReasonCode: blockreason.KillSwitch,
-			Target:     scope + ":" + target,
-			Method:     actor,
+			Target:     scope + ":" + safeTarget,
+			Method:     safeActor,
 			SessionID:  sessionID,
 			AgentID:    agentID,
 			Message:    fullMsg,
@@ -810,7 +813,7 @@ func (c *Controller) logEvent(eventType, scope, target, actor, msg string, verdi
 			EventType: eventType,
 			Category:  "killswitch_lifecycle",
 			Operation: eventType,
-			Target:    scope + ":" + target,
+			Target:    scope + ":" + safeTarget,
 			Decision:  dec,
 		})
 	}

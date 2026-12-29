@@ -84,6 +84,8 @@ type Engine struct {
 	ownsRecorder  bool
 	ownsForward   bool
 	ownsTelemetry bool
+	reaperMu      sync.Mutex
+	ownsReaper    bool
 	closeOnce     sync.Once
 }
 
@@ -218,7 +220,8 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		if maxS <= 0 {
 			maxS = 256
 		}
-		ss = session.NewStore(session.StoreOptions{MaxSessions: maxS})
+		ttl := time.Duration(cfg.SessionProfiling.SessionTTLMinutes) * time.Minute
+		ss = session.NewStore(session.StoreOptions{MaxSessions: maxS, TTL: ttl})
 	}
 
 	e.KillSwitch = ks
@@ -228,13 +231,37 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	return e, nil
 }
 
-// Close closes any flight recorder owned by Engine cleanly.
+// StartSessionReaper starts background TTL reaping on the engine's session
+// store using session_profiling.cleanup_interval_seconds. Calling Close stops
+// and awaits the reaper goroutine cleanly.
+func (e *Engine) StartSessionReaper(ctx context.Context) {
+	if e == nil || e.Sessions == nil || ctx == nil {
+		return
+	}
+	interval := time.Duration(e.Config().SessionProfiling.CleanupIntervalSeconds) * time.Second
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	e.reaperMu.Lock()
+	e.ownsReaper = true
+	e.reaperMu.Unlock()
+	e.Sessions.StartReaper(ctx, interval)
+}
+
+// Close closes any flight recorder, telemetry, forwarder, or session reaper owned by Engine cleanly.
 func (e *Engine) Close() error {
 	if e == nil {
 		return nil
 	}
 	var closeErr error
 	e.closeOnce.Do(func() {
+		e.reaperMu.Lock()
+		stopReaper := e.ownsReaper
+		e.ownsReaper = false
+		e.reaperMu.Unlock()
+		if stopReaper && e.Sessions != nil {
+			e.Sessions.StopReaper()
+		}
 		if e.ownsForward && e.Forwarder != nil {
 			drain := 10 * time.Second
 			if e.cfgPtr.Load() != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -60,8 +61,8 @@ func (c *Config) validateTelemetry() error {
 		}
 		return nil
 	}
-	host, _, err := net.SplitHostPort(c.MetricsListen)
-	if err != nil {
+	host, port, err := net.SplitHostPort(c.MetricsListen)
+	if err != nil || !isValidPort(port) {
 		return fmt.Errorf("metrics_listen %q must be host:port", c.MetricsListen)
 	}
 	if isLoopbackHost(host) {
@@ -98,8 +99,19 @@ func validateEmitterURL(raw, field string, allowHTTP bool) error {
 	}
 }
 
+func isValidPort(port string) bool {
+	if port == "" {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 0 && n <= 65535
+}
+
 func isLoopbackHost(host string) bool {
-	h := strings.Trim(host, "[]")
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" {
+		return false
+	}
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}

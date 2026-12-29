@@ -344,6 +344,7 @@ func mcpProxyCmd() *cobra.Command {
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), shutdownSignals()...)
 			defer stop()
+			eng.StartSessionReaper(ctx)
 
 			// Mode 1: HTTP listener reverse MCP proxy (--listen + --upstream).
 			if listenAddr != "" {

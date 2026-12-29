@@ -8,6 +8,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -153,14 +156,33 @@ func indexAny(s, chars string) int {
 }
 
 func isLoopbackListen(listen string) bool {
-	if listen == "" {
+	trimmed := strings.TrimSpace(listen)
+	if trimmed == "" {
 		return true
 	}
-	for i := 0; i < len(listen); i++ {
-		if listen[i] == ':' {
-			host := listen[:i]
-			return host == "" || host == "127.0.0.1" || host == "localhost" || host == "[::1]"
-		}
+	host, port, err := net.SplitHostPort(trimmed)
+	if err != nil || !isValidPort(port) {
+		return false
 	}
-	return false
+	return isLoopbackHost(host)
+}
+
+func isValidPort(port string) bool {
+	if port == "" {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 0 && n <= 65535
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

@@ -421,6 +421,8 @@ function CapabilityDeck({
   const deckRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const innerRefs = useRef<(HTMLElement | null)[]>([]);
+  const leftRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const rightRefs = useRef<(HTMLDivElement | null)[]>([]);
   const dimRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
@@ -430,13 +432,19 @@ function CapabilityDeck({
     const count = items.length;
     slotRefs.current.length = count;
     innerRefs.current.length = count;
+    leftRefs.current.length = count;
+    rightRefs.current.length = count;
     dimRefs.current.length = count;
 
     const clearInlineStyles = () => {
       for (let i = 0; i < count; i += 1) {
         const inner = innerRefs.current[i];
+        const left = leftRefs.current[i];
+        const right = rightRefs.current[i];
         const dim = dimRefs.current[i];
         if (inner) gsap.set(inner, { clearProps: 'transform' });
+        if (left) gsap.set(left, { clearProps: 'opacity,filter,pointerEvents' });
+        if (right) gsap.set(right, { clearProps: 'opacity,filter,pointerEvents' });
         if (dim) gsap.set(dim, { opacity: 0 });
       }
       if (progressTextRef.current) {
@@ -494,17 +502,35 @@ function CapabilityDeck({
             depth += covers[k] ?? 0;
           }
           const inner = innerRefs.current[j];
+          const left = leftRefs.current[j];
+          const right = rightRefs.current[j];
           const dim = dimRefs.current[j];
           const clampedDepth = Math.min(depth, MAX_VISUAL_DEPTH);
           const scale = 1 - clampedDepth * SCALE_STEP;
           const y = peekOffsetForDepth(depth);
-          const dimOpacity = Math.min(0.64, clampedDepth * 0.135);
+          const dimOpacity = Math.min(0.62, clampedDepth * 0.22);
+          // Dissolve + softly blur covered card content so translucent Liquid Glass never shows ghost text
+          const contentFade = Math.min(1, Math.max(0, (depth - 0.08) / 0.56));
+          const contentOpacity = 1 - contentFade;
+          const contentBlur = depth > 0.02 && contentFade < 1 ? (depth * 14).toFixed(1) : '';
+          const blurValue = contentBlur ? `blur(${contentBlur}px)` : 'none';
+          const pe = depth > 0.45 ? 'none' : 'auto';
 
           if (inner) {
             inner.style.transform =
               depth > 0.001
                 ? `translate3d(0, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`
                 : 'translate3d(0, 0px, 0) scale(1)';
+          }
+          if (left) {
+            left.style.opacity = contentOpacity.toFixed(3);
+            left.style.filter = blurValue;
+            left.style.pointerEvents = pe;
+          }
+          if (right) {
+            right.style.opacity = contentOpacity.toFixed(3);
+            right.style.filter = blurValue;
+            right.style.pointerEvents = pe;
           }
           if (dim) {
             dim.style.opacity = dimOpacity.toFixed(3);
@@ -573,7 +599,12 @@ function CapabilityDeck({
               aria-hidden="true"
             />
 
-            <div className={styles.cardLeft}>
+            <div
+              ref={(el) => {
+                leftRefs.current[idx] = el;
+              }}
+              className={styles.cardLeft}
+            >
               <div className={styles.cardMetaTop}>
                 <span className={cn(styles.statusPill, statusPillClass(item.status))}>
                   {statusIcon(item.status)}
@@ -616,7 +647,12 @@ function CapabilityDeck({
               </div>
             </div>
 
-            <div className={styles.cardRight}>
+            <div
+              ref={(el) => {
+                rightRefs.current[idx] = el;
+              }}
+              className={styles.cardRight}
+            >
               <CapabilityPreview item={item} />
             </div>
           </article>

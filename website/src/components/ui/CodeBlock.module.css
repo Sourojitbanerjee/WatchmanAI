@@ -2,8 +2,8 @@
   border: 1px solid var(--color-glass-border);
   border-radius: var(--radius-panel);
   background: var(--glass-bg-card);
-  backdrop-filter: blur(22px) saturate(118%);
-  -webkit-backdrop-filter: blur(22px) saturate(118%);
+  backdrop-filter: blur(34px) saturate(180%) brightness(1.06);
+  -webkit-backdrop-filter: blur(34px) saturate(180%) brightness(1.06);
   overflow: hidden;
   box-shadow: var(--glass-specular), var(--glass-shadow);
 }

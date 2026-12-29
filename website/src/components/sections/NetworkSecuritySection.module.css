@@ -175,8 +175,8 @@
   border: 1px solid var(--color-glass-border);
   border-radius: 20px;
   background: var(--glass-bg-card);
-  backdrop-filter: blur(22px) saturate(118%);
-  -webkit-backdrop-filter: blur(22px) saturate(118%);
+  backdrop-filter: blur(34px) saturate(180%) brightness(1.06);
+  -webkit-backdrop-filter: blur(34px) saturate(180%) brightness(1.06);
   box-shadow: var(--glass-specular), 0 18px 42px -26px rgba(0, 0, 0, 0.85);
   cursor: pointer;
   overflow: hidden;
@@ -195,17 +195,17 @@
 }
 
 .statCellSelected {
-  border-color: rgba(128, 191, 255, 0.56);
+  border-color: rgba(184, 206, 230, 0.42);
   background: linear-gradient(
-    162deg,
-    rgba(255, 255, 255, 0.088) 0%,
-    rgba(16, 20, 30, 0.86) 44%,
-    rgba(8, 10, 15, 0.94) 100%
+    148deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(18, 22, 32, 0.48) 44%,
+    rgba(9, 11, 17, 0.58) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    inset 0 0 0 1px rgba(64, 156, 255, 0.25),
-    0 24px 52px -24px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 0 0 1px rgba(155, 180, 206, 0.20),
+    0 24px 52px -24px rgba(0, 0, 0, 0.88);
 }
 
 .statCellDim {
@@ -340,8 +340,8 @@
   border: 1px solid var(--color-glass-border);
   border-radius: var(--radius-showcase);
   background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(118%);
-  -webkit-backdrop-filter: blur(26px) saturate(118%);
+  backdrop-filter: blur(36px) saturate(180%) brightness(1.06);
+  -webkit-backdrop-filter: blur(36px) saturate(180%) brightness(1.06);
   overflow: hidden;
   box-shadow: var(--glass-specular), var(--glass-shadow);
 }

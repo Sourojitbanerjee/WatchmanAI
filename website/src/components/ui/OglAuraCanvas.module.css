@@ -17,7 +17,7 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse 46% 44% at 72% 46%, rgba(64, 156, 255, 0.12), transparent 68%),
+    radial-gradient(ellipse 46% 44% at 72% 46%, rgba(155, 180, 206, 0.11), transparent 68%),
     linear-gradient(180deg, #050507 0%, #07080a 100%);
   transition: background 500ms var(--ease-out);
 }
@@ -30,6 +30,6 @@
 
 .fallback[data-tone='allow'] {
   background:
-    radial-gradient(ellipse 40% 38% at 72% 46%, rgba(48, 209, 88, 0.10), transparent 65%),
+    radial-gradient(ellipse 40% 38% at 72% 46%, rgba(137, 170, 158, 0.10), transparent 65%),
     linear-gradient(180deg, #050507 0%, #07080a 100%);
 }

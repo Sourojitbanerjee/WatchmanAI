@@ -15,11 +15,11 @@ interface ThreeBoundaryStageProps {
 function hexForTone(tone: BoundaryTone): number {
   switch (tone) {
     case 'block':
-      return 0xff3b52;
+      return 0xc48890;
     case 'allow':
-      return 0x30d158;
+      return 0x89aa9e;
     case 'approve':
-      return 0x409cff;
+      return 0x94aec9;
   }
 }
 

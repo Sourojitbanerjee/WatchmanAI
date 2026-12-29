@@ -119,7 +119,7 @@
 }
 
 .stage[data-tone='allow'] .fallbackStage {
-  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(48, 209, 88, 0.11), transparent 70%);
+  background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(137, 170, 158, 0.10), transparent 70%);
 }
 
 .fallbackBracket,

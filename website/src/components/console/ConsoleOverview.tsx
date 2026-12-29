@@ -30,7 +30,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R1',
     role: 'Emergency stop',
     colorVar: 'var(--color-kill)',
-    spotColor: 'rgba(255, 77, 148, 0.16)',
+    spotColor: 'rgba(184, 143, 168, 0.12)',
   },
   {
     verdict: 'CONTAIN',
@@ -38,7 +38,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R2',
     role: 'Session isolate',
     colorVar: 'var(--color-contain)',
-    spotColor: 'rgba(249, 115, 66, 0.16)',
+    spotColor: 'rgba(194, 155, 130, 0.12)',
   },
   {
     verdict: 'BLOCK',
@@ -46,7 +46,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R3',
     role: 'Deny action',
     colorVar: 'var(--color-block)',
-    spotColor: 'rgba(240, 93, 103, 0.16)',
+    spotColor: 'rgba(196, 136, 144, 0.12)',
   },
   {
     verdict: 'REQUIRE_APPROVAL',
@@ -54,7 +54,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R4',
     role: 'Operator grant',
     colorVar: 'var(--color-approve)',
-    spotColor: 'rgba(108, 182, 255, 0.16)',
+    spotColor: 'rgba(148, 174, 201, 0.12)',
   },
   {
     verdict: 'WARN',
@@ -62,7 +62,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R5',
     role: 'Permit + log',
     colorVar: 'var(--color-warn)',
-    spotColor: 'rgba(245, 184, 65, 0.16)',
+    spotColor: 'rgba(196, 176, 139, 0.12)',
   },
   {
     verdict: 'ALLOW',
@@ -70,7 +70,7 @@ const VERDICT_MATRIX: readonly {
     rank: 'R6',
     role: 'Permit call',
     colorVar: 'var(--color-allow)',
-    spotColor: 'rgba(52, 211, 153, 0.16)',
+    spotColor: 'rgba(137, 170, 158, 0.12)',
   },
 ];
 
@@ -216,7 +216,7 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
 
         <SpotlightCard
           className={styles.kpiSpotlight}
-          spotlightColor="rgba(52, 211, 153, 0.14)"
+          spotlightColor="rgba(137, 170, 158, 0.11)"
         >
           <div className={styles.kpiInner}>
             <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-allow)' }} aria-hidden="true" />
@@ -230,7 +230,7 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
 
         <SpotlightCard
           className={styles.kpiSpotlight}
-          spotlightColor="rgba(245, 184, 65, 0.13)"
+          spotlightColor="rgba(196, 176, 139, 0.11)"
         >
           <div className={styles.kpiInner}>
             <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-warn)' }} aria-hidden="true" />

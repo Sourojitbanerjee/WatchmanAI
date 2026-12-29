@@ -12,11 +12,11 @@ interface ThreeCapabilityCoreProps {
 function accentForStatus(status: CapabilityStatus): number {
   switch (status) {
     case 'implemented':
-      return 0x30d158;
+      return 0x89aa9e;
     case 'opt-in':
-      return 0x409cff;
+      return 0x94aec9;
     case 'partial':
-      return 0xffd043;
+      return 0xc4b08b;
     case 'conditional':
       return 0xc6d0e0;
   }

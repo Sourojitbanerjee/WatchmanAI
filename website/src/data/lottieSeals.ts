@@ -81,7 +81,7 @@ function makeBracketGroup(
 
 export function buildWatchmanSealData(tone: ToneKey): Record<string, unknown> {
   const accentHex =
-    tone === 'block' ? '#ff4558' : tone === 'allow' ? '#30d158' : '#409cff';
+    tone === 'block' ? '#c48890' : tone === 'allow' ? '#89aa9e' : '#94aec9';
   const accent = hexToRgba01(accentHex);
   const frameWhite: [number, number, number, number] = [0.95, 0.96, 0.98, 1];
 

@@ -41,8 +41,8 @@
 /* Apple Liquid Glass inspection workbench */
 .workbench {
   background: var(--glass-bg);
-  backdrop-filter: blur(28px) saturate(122%);
-  -webkit-backdrop-filter: blur(28px) saturate(122%);
+  backdrop-filter: blur(36px) saturate(180%) brightness(1.06);
+  -webkit-backdrop-filter: blur(36px) saturate(180%) brightness(1.06);
   border: 1px solid var(--color-glass-border);
   border-radius: var(--radius-showcase);
   box-shadow: var(--glass-specular), var(--glass-shadow);

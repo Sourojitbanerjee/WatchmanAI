@@ -130,24 +130,24 @@
 }
 
 .simBtnDanger {
-  background-color: #fff3f3;
-  border-color: var(--color-block);
+  background-color: var(--color-block-tint);
+  border-color: var(--color-block-border);
   color: var(--color-block);
 }
 
 .simBtnDanger:hover {
-  background-color: #ffe9e9;
+  background-color: rgba(117, 62, 71, 0.10);
   border-color: var(--color-block);
 }
 
 .simBtnAccent {
-  background-color: #f0f6ff;
-  border-color: var(--color-accent);
+  background-color: var(--color-approve-tint);
+  border-color: var(--color-approve-border);
   color: var(--color-accent);
 }
 
 .simBtnAccent:hover {
-  background-color: #e3efff;
+  background-color: rgba(44, 76, 110, 0.10);
   border-color: var(--color-accent);
 }
 
@@ -173,14 +173,14 @@
   border-color: var(--color-block-border);
   border-inline-start-color: var(--color-block);
   color: var(--color-block);
-  background-color: #fff5f5;
+  background: var(--color-block-tint);
 }
 
 .stateBannerAccent {
   border-color: var(--color-approve-border);
   border-inline-start-color: var(--color-accent);
   color: var(--color-accent);
-  background-color: #f2f7ff;
+  background: var(--color-approve-tint);
 }
 
 .chainGrid {
@@ -215,14 +215,14 @@
 
 .recordTampered {
   border-color: var(--color-block-border);
-  background-color: #fff6f6;
-  box-shadow: 0 20px 44px -26px rgba(192, 35, 44, 0.18);
+  background: linear-gradient(180deg, #ffffff 0%, #f8f3f4 100%);
+  box-shadow: 0 20px 44px -26px rgba(117, 62, 71, 0.14);
 }
 
 .recordCorrection {
   border-color: var(--color-approve-border);
-  background-color: #f3f8ff;
-  box-shadow: 0 20px 44px -26px rgba(0, 102, 204, 0.16);
+  background: linear-gradient(180deg, #ffffff 0%, #f3f6f9 100%);
+  box-shadow: 0 20px 44px -26px rgba(44, 76, 110, 0.14);
 }
 
 .recordHead {

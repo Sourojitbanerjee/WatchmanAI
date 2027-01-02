@@ -29,14 +29,13 @@ export function Hero({ onOpenConsole }: HeroProps) {
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_CASE.id);
   const { status, copy } = useCopyToClipboard();
   const active = HERO_CASES.find((c) => c.id === selectedId) ?? DEFAULT_CASE;
-  const isBad = active.tone === 'bad';
+  const isBlocked = active.tone === 'bad';
 
   return (
     <section id="top" className="wm-hero" aria-labelledby="hero-title">
       <div className="wm-hero-field" aria-hidden="true">
-        <div className="wm-glow-1" />
-        <div className="wm-glow-2" />
-        <div className="wm-glow-3" />
+        <div className="wm-softbox-1" />
+        <div className="wm-softbox-2" />
       </div>
 
       <div className="wm-hero-top">
@@ -81,7 +80,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
         >
           <button
             type="button"
-            className="wm-btn wm-btn-accent"
+            className="wm-btn wm-btn-primary"
             onClick={() => smoothScrollToAnchor('install')}
           >
             <span>Install free</span>
@@ -99,7 +98,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
           transition={{ duration: 0.45, delay: 0.28, ease: [0.22, 1, 0.36, 1] }}
         >
           <code>
-            <span style={{ color: 'var(--bl)', marginRight: '7px' }} aria-hidden="true">$</span>
+            <span style={{ color: 'var(--tx-mu)', marginRight: '8px' }} aria-hidden="true">$</span>
             {WRAP_CMD}
           </code>
           <button
@@ -113,7 +112,6 @@ export function Hero({ onOpenConsole }: HeroProps) {
         </m.div>
       </div>
 
-      {/* 3D Perspective App Shell (offset right) + Overlapping Discovery Card (left) */}
       <div className="wm-h1-stage">
         <m.div
           className="wm-h1-win"
@@ -125,11 +123,11 @@ export function Hero({ onOpenConsole }: HeroProps) {
             <div style={{ marginBottom: '6px' }}>
               <WatchmanMark size={22} tone="dark" />
             </div>
-            <span className="wm-ri on"><Shield size={15} strokeWidth={1.7} /></span>
-            <span className="wm-ri"><Activity size={15} strokeWidth={1.7} /></span>
-            <span className="wm-ri"><Terminal size={15} strokeWidth={1.7} /></span>
-            <span className="wm-ri"><KeyRound size={15} strokeWidth={1.7} /></span>
-            <span className="wm-ri"><Lock size={15} strokeWidth={1.7} /></span>
+            <span className="wm-ri on"><Shield size={15} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Activity size={15} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Terminal size={15} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><KeyRound size={15} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Lock size={15} strokeWidth={1.6} /></span>
           </div>
 
           <div className="wm-win-main">
@@ -144,7 +142,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
             <div role="tablist" aria-label="Mediated request fixtures">
               {HERO_CASES.map((item) => {
                 const isSelected = item.id === active.id;
-                const bad = item.tone === 'bad';
+                const blocked = item.tone === 'bad';
                 return (
                   <button
                     key={item.id}
@@ -155,14 +153,13 @@ export function Hero({ onOpenConsole }: HeroProps) {
                     onClick={() => setSelectedId(item.id)}
                   >
                     <span
-                      className="wm-tr-dot"
-                      style={{ background: bad ? 'var(--rd)' : 'var(--gr)' }}
+                      className={`wm-tr-dot ${blocked ? 'solid' : 'hollow'}`}
                       aria-hidden="true"
                     />
                     <span className="wm-tr-name">{item.label}</span>
                     <span className="wm-tr-path">{item.source}</span>
-                    <span className={`wm-sp ${bad ? 'rd' : 'gr'}`}>
-                      {bad ? <ShieldX size={12} strokeWidth={1.8} /> : <ShieldCheck size={12} strokeWidth={1.8} />}
+                    <span className={`wm-sp ${blocked ? 'solid' : 'quiet'}`}>
+                      {blocked ? <ShieldX size={11} strokeWidth={2} /> : <ShieldCheck size={11} strokeWidth={1.8} />}
                       {item.shortTag}
                     </span>
                   </button>
@@ -182,12 +179,11 @@ export function Hero({ onOpenConsole }: HeroProps) {
               }}
             >
               <span className="wm-skel" style={{ width: '64px' }} aria-hidden="true" />
-              <span>Static fixture preview · click any row to inspect decision</span>
+              <span>Static fixture preview · select any row to inspect decision</span>
             </div>
           </div>
         </m.div>
 
-        {/* Overlapping Floating Discovery Card */}
         <m.div
           className="wm-h1-disc"
           initial={{ opacity: 0, y: 42 }}
@@ -205,15 +201,15 @@ export function Hero({ onOpenConsole }: HeroProps) {
             >
               <div className="wm-disc-meta">
                 <span>Inspector · {active.shortTag}</span>
-                <span className={`wm-sp ${isBad ? 'rd' : 'gr'}`}>{active.verdict}</span>
+                <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>{active.verdict}</span>
               </div>
               <div className="wm-disc-title">{active.title}</div>
               <p className="wm-disc-desc">{active.summary}</p>
               <pre className="wm-disc-code">
                 <code>
-                  <span style={{ color: 'var(--bl)' }}>{active.requestLine}</span>
+                  <span style={{ color: '#f5f5f7' }}>{active.requestLine}</span>
                   {'\n'}
-                  <span style={{ color: isBad ? 'var(--rd)' : 'var(--gr)' }}>{active.headerLine}</span>
+                  <span style={{ color: '#a8a8b2' }}>{active.headerLine}</span>
                 </code>
               </pre>
               <div className="wm-disc-foot">

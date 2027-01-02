@@ -47,18 +47,18 @@ export function SecurityBand() {
         </div>
 
         <div className="wm-cov-bar" aria-hidden="true">
-          <span style={{ flex: 18, background: 'var(--gr)' }} />
-          <span style={{ flex: 3, background: 'var(--wa)' }} />
-          <span style={{ flex: 3, background: 'var(--rd)' }} />
-          <span style={{ flex: 3, background: '#474e5e' }} />
+          <span style={{ flex: 18, background: '#f5f5f7' }} />
+          <span style={{ flex: 3, background: '#8e8e96' }} />
+          <span style={{ flex: 3, background: '#4a4a52' }} />
+          <span style={{ flex: 3, background: '#26262b' }} />
         </div>
 
         <div className="wm-cov-row">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
-            <span style={{ color: 'var(--gr)' }}>18 enforced</span>
-            <span style={{ color: 'var(--wa)' }}>3 partial</span>
-            <span style={{ color: 'var(--rd)' }}>3 unprotected</span>
-            <span style={{ color: 'var(--tx-mu)' }}>3 unsupported</span>
+            <span style={{ color: '#f5f5f7' }}>18 enforced</span>
+            <span style={{ color: '#a8a8b2' }}>3 partial</span>
+            <span style={{ color: '#7a7a82' }}>3 unprotected</span>
+            <span style={{ color: '#5c5c64' }}>3 unsupported</span>
           </div>
           <button
             type="button"
@@ -80,7 +80,7 @@ export function SecurityBand() {
             {EXCEPTION_PATHS.map((p) => (
               <div key={p.id} className="wm-exc-item">
                 <code>{p.id}</code>
-                <span className={`wm-sp ${p.status === 'PARTIAL' ? 'wa' : p.status === 'UNPROTECTED' ? 'rd' : ''}`}>
+                <span className={`wm-sp ${p.status === 'UNPROTECTED' ? 'solid' : p.status === 'PARTIAL' ? 'ring' : 'quiet'}`}>
                   {p.status}
                 </span>
                 <p>{p.note}</p>
@@ -185,7 +185,7 @@ export function ClosingCta({ onOpenConsole }: { onOpenConsole: () => void }) {
         <h2 id="cta-h">Make every AI agent safe by default.</h2>
         <p>Free under Apache-2.0. Ready for Claude Code, Cursor, MCP servers, and Python agents today.</p>
         <div className="wm-hero-cta" style={{ marginTop: '8px' }}>
-          <a href={RELEASE_URL} target="_blank" rel="noopener noreferrer" className="wm-btn wm-btn-accent">
+          <a href={RELEASE_URL} target="_blank" rel="noopener noreferrer" className="wm-btn wm-btn-primary">
             <span>Download v0.2.0</span>
             <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
           </a>

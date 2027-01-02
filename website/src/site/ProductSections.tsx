@@ -147,14 +147,14 @@ export function PinnedWorkflows() {
             </p>
             <div className="wm-story-meta">
               <span className="wm-sp">gzip / zlib / bzip2 / zip / tar</span>
-              <span className="wm-sp wa">fail-closed: 7z, rar, xz</span>
+              <span className="wm-sp ring">fail-closed: 7z, rar, xz</span>
             </div>
           </div>
 
           <div className="wm-plate" aria-label="Archive peeling trace">
             <div className="wm-dx-top">
               <strong>peel-pipeline</strong>
-              <span className="wm-sp rd">dlp_match</span>
+              <span className="wm-sp solid">dlp_match</span>
             </div>
             <div className="wm-ln-row">
               <span>00 · raw request body</span>
@@ -168,9 +168,9 @@ export function PinnedWorkflows() {
               <span>02 · extracted member</span>
               <span className="wm-ln-k">tar · .env.prod</span>
             </div>
-            <div className="wm-ln-row hit">
+            <div className="wm-ln-row emphasis">
               <span>03 · scanner match</span>
-              <span className="wm-sp rd">API key redacted</span>
+              <span className="wm-sp solid">API key redacted</span>
             </div>
           </div>
         </article>
@@ -184,8 +184,8 @@ export function PinnedWorkflows() {
               Detection heuristics stay separate from deterministic YAML policy evaluation. Cloud metadata SSRF blocks, DNS IP pinning, and malformed-framing denials stay active even when enforce mode is turned down.
             </p>
             <div className="wm-story-meta">
-              <span className="wm-sp bl">egress_proxy strict</span>
-              <span className="wm-sp">0 direct fallback</span>
+              <span className="wm-sp ring">egress_proxy strict</span>
+              <span className="wm-sp quiet">0 direct fallback</span>
             </div>
           </div>
 
@@ -195,7 +195,7 @@ export function PinnedWorkflows() {
               <span className="wm-acc">6 invariants</span>
             </div>
             {PRECEDENCE.map((r) => (
-              <div key={r.name} className={`wm-ln-row${'active' in r && r.active ? ' active' : ''}`}>
+              <div key={r.name} className={`wm-ln-row${'active' in r && r.active ? ' emphasis' : ''}`}>
                 <span style={{ fontFamily: 'var(--font-code)', fontSize: '12px' }}>
                   <span style={{ color: 'var(--tx-mu)', marginRight: '10px' }}>{r.rank}</span>
                   {r.name}
@@ -217,7 +217,7 @@ export function PinnedWorkflows() {
             <div className="wm-story-meta">
               <button
                 type="button"
-                className="wm-btn wm-btn-sm wm-btn-accent"
+                className="wm-btn wm-btn-sm wm-btn-primary"
                 onClick={() => setApproval('approved')}
               >
                 Approve once
@@ -244,7 +244,7 @@ export function PinnedWorkflows() {
           <div className="wm-plate" aria-label="Interactive approval preview">
             <div className="wm-dx-top">
               <strong>tools/call · deploy_service</strong>
-              <span className={`wm-sp ${approval === 'approved' ? 'gr' : approval === 'denied' ? 'rd' : 'wa'}`}>
+              <span className={`wm-sp ${approval === 'approved' ? 'quiet' : approval === 'denied' ? 'solid' : 'ring'}`}>
                 {approval === 'approved' ? 'GRANTED' : approval === 'denied' ? 'DENIED' : 'HELD'}
               </span>
             </div>
@@ -256,7 +256,7 @@ export function PinnedWorkflows() {
               <span>policy rule</span>
               <span className="wm-ln-k">require_approval</span>
             </div>
-            <div className={`wm-ln-row ${approval === 'approved' ? 'ok' : approval === 'denied' ? 'hit' : ''}`}>
+            <div className={`wm-ln-row ${approval === 'approved' ? 'quiet' : approval === 'denied' ? 'emphasis' : ''}`}>
               <span>status</span>
               <span className="wm-ln-k">
                 {approval === 'approved'
@@ -291,7 +291,7 @@ export function PinnedWorkflows() {
           <div className="wm-plate" aria-label="Merkle receipt chain verification">
             <div className="wm-dx-top">
               <strong>merkle-receipt-chain</strong>
-              <span className={`wm-sp ${tampered ? 'rd' : 'gr'}`}>
+              <span className={`wm-sp ${tampered ? 'solid' : 'quiet'}`}>
                 {tampered ? 'INVALID · TAMPERED' : 'VALID · INTACT'}
               </span>
             </div>
@@ -299,13 +299,13 @@ export function PinnedWorkflows() {
               <span>seq 01 · search()</span>
               <span className="wm-acc">9a4f…c102</span>
             </div>
-            <div className={`wm-ln-row${tampered ? ' hit' : ''}`}>
+            <div className={`wm-ln-row${tampered ? ' emphasis' : ''}`}>
               <span>seq 02 · {tampered ? 'search() · bit flipped' : 'fetch_docs()'}</span>
-              <span className={`wm-acc${tampered ? '' : ''}`} style={tampered ? { color: 'var(--rd)' } : undefined}>
+              <span className={`wm-sp ${tampered ? 'solid' : 'quiet'}`}>
                 {tampered ? 'FAIL' : '4d18…e7b9'}
               </span>
             </div>
-            <div className={`wm-ln-row${tampered ? ' hit' : ''}`}>
+            <div className={`wm-ln-row${tampered ? ' emphasis' : ''}`}>
               <span>seq 03 · send_secret() · block</span>
               <span className="wm-ln-k">{tampered ? 'prev hash mismatch' : 'prev 4d18…e7b9'}</span>
             </div>
@@ -340,7 +340,7 @@ export function BentoGrid() {
             </p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, i) => (
-                <span key={p} className={`wm-sp${i < 3 || i === 6 ? ' bl' : ''}`}>{p}</span>
+                <span key={p} className={`wm-sp${i < 3 || i === 6 ? ' ring' : ' quiet'}`}>{p}</span>
               ))}
             </div>
           </article>
@@ -374,8 +374,8 @@ export function BentoGrid() {
             <h3>Learn &amp; lock manifests</h3>
             <p>Sign approved tool schemas and escalate tainted inputs automatically.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              <span className="wm-sp bl">watchman contract</span>
-              <span className="wm-sp">mcp integrity</span>
+              <span className="wm-sp ring">watchman contract</span>
+              <span className="wm-sp quiet">mcp integrity</span>
             </div>
           </article>
 
@@ -423,7 +423,7 @@ export function BentoGrid() {
             <h3>Minimal dependencies, zero paywall</h3>
             <p>Auditable Go codebase with signed cross-platform archives, CycloneDX 1.6 SBOMs, Helm chart, and browser WASM verifier.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="wm-sp gr">Apache-2.0</span>
+              <span className="wm-sp solid">Apache-2.0</span>
               <span className="wm-acc">Go 1.26</span>
               <span className="wm-acc">5 direct deps</span>
               <span className="wm-acc">WASM verifier</span>

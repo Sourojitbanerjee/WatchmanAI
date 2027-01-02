@@ -6,8 +6,8 @@ interface WatchmanMarkProps {
 }
 
 /**
- * WatchmanAI geometric hexagonal shield mark.
- * Supports adaptive light/dark/electric-blue surfaces cleanly.
+ * WatchmanAI anodized titanium hexagonal shield mark.
+ * Pure monochrome precision — zero garish color fills.
  */
 export function WatchmanMark({
   size = 24,
@@ -16,15 +16,10 @@ export function WatchmanMark({
   tone = 'auto',
 }: WatchmanMarkProps) {
   const isDecorative = !label;
-  const tileFill =
-    tone === 'blue'
-      ? '#004ecc'
-      : tone === 'light'
-        ? '#0b1022'
-        : tone === 'dark'
-          ? '#1a66ff'
-          : 'var(--wm-mark-bg, #004ecc)';
-  const strokeColor = '#ffffff';
+  const isLightTile = tone === 'light';
+  const tileFill = isLightTile ? '#f5f5f7' : '#0f0f12';
+  const tileStroke = isLightTile ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.18)';
+  const strokeColor = isLightTile ? '#0a0a0c' : '#f5f5f7';
 
   return (
     <svg
@@ -37,22 +32,30 @@ export function WatchmanMark({
       role={isDecorative ? undefined : 'img'}
       aria-label={label}
     >
-      <rect width="28" height="28" rx="7" fill={tileFill} />
+      <rect
+        x="0.5"
+        y="0.5"
+        width="27"
+        height="27"
+        rx="6.5"
+        fill={tileFill}
+        stroke={tileStroke}
+      />
       <path
         d="M14 5 21.8 9.5v9L14 23 6.2 18.5v-9L14 5Z"
         stroke={strokeColor}
-        strokeWidth="1.75"
+        strokeWidth="1.6"
         strokeLinejoin="round"
       />
       <path
         d="M14 9.5 18 11.8v4.4L14 18.5l-4-2.3v-4.4L14 9.5Z"
         fill={strokeColor}
-        fillOpacity="0.22"
+        fillOpacity="0.16"
         stroke={strokeColor}
-        strokeWidth="1.2"
+        strokeWidth="1.15"
         strokeLinejoin="round"
       />
-      <line x1="14" y1="9.6" x2="14" y2="18.4" stroke={strokeColor} strokeWidth="1.4" />
+      <line x1="14" y1="9.6" x2="14" y2="18.4" stroke={strokeColor} strokeWidth="1.25" />
     </svg>
   );
 }

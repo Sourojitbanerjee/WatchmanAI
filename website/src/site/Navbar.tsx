@@ -73,7 +73,7 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
             </button>
             <button
               type="button"
-              className="wm-btn wm-btn-sm wm-btn-accent"
+              className="wm-btn wm-btn-sm wm-btn-primary"
               onClick={() => go('#install')}
             >
               Install free
@@ -119,7 +119,7 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
           </button>
           <button
             type="button"
-            className="wm-btn wm-btn-sm wm-btn-accent"
+            className="wm-btn wm-btn-sm wm-btn-primary"
             onClick={() => go('#install')}
           >
             Install free

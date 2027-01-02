@@ -187,6 +187,7 @@
   padding: 1px;
   pointer-events: none;
   overflow: hidden;
+  container-type: size;
   z-index: 6;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -199,8 +200,8 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 240%;
-  aspect-ratio: 1 / 1;
+  width: 142cqmax;
+  height: 142cqmax;
   background: conic-gradient(
     from 0deg,
     rgba(255, 255, 255, 0.06) 0deg,
@@ -2416,16 +2417,24 @@
   max-width: 48ch;
 }
 
-/* Curtain wrapper + sticky revealing footer */
+/* Curtain wrapper + sticky revealing footer.
+ * Keep rounded clip & shadow on the final #get-started section (569px) instead of
+ * the entire 9534px <main> so Chromium/WebKit never spawn full-document mask layers. */
 .wm-curtain-main {
   position: relative;
   z-index: 2;
-  background: var(--bg);
+}
+
+.wm-curtain-main > * {
+  position: relative;
+  z-index: 1;
+}
+
+.wm-curtain-main > .wm-cta {
   border-radius: 0 0 var(--r3) var(--r3);
   box-shadow:
     inset 0 -1px 0 rgba(255, 255, 255, 0.14),
     0 32px 64px rgba(0, 0, 0, 0.96);
-  overflow: clip;
 }
 
 .wm-footer {

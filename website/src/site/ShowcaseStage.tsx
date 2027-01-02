@@ -461,6 +461,46 @@ export function ProductUnveil() {
     const paint = (force = false) => {
       const container = containerRef.current;
       if (!container) return;
+
+      // On stacked mobile/tablet viewports (non-sticky stage), render headline and
+      // every row/step card immediately instead of hiding them behind scroll ramps.
+      const isStacked = window.matchMedia('(max-width: 63.99rem)').matches;
+      if (isStacked) {
+        if (!force && lastP === -2) return;
+        lastP = -2;
+        if (shaftRef.current) {
+          shaftRef.current.style.transform = 'translate3d(0,0,0)';
+          shaftRef.current.style.opacity = '1';
+        }
+        if (headRef.current) {
+          headRef.current.style.opacity = '1';
+          headRef.current.style.transform = 'translate3d(0,0,0)';
+        }
+        wordRefs.current.forEach((el) => {
+          if (!el) return;
+          el.style.opacity = '1';
+          el.style.transform = 'translate3d(0,0,0)';
+        });
+        if (winRef.current) {
+          winRef.current.style.opacity = '1';
+          winRef.current.style.transform = 'translate3d(0,0,0)';
+        }
+        if (sheenRef.current) {
+          sheenRef.current.style.transform = 'translate3d(-120%,0,0) skewX(-18deg)';
+        }
+        if (railRef.current) {
+          railRef.current.style.opacity = '1';
+          railRef.current.style.transform = 'translate3d(0,0,0)';
+        }
+        applyReveal(topBarRef.current, 1);
+        applyReveal(paneHeadRef.current, 1);
+        rowRefs.current.forEach((el) => applyReveal(el, 1));
+        applyReveal(rightHeadRef.current, 1);
+        stepRefs.current.forEach((el) => applyReveal(el, 1));
+        applyReveal(rightFootRef.current, 1);
+        return;
+      }
+
       const rect = container.getBoundingClientRect();
       const total = Math.max(1, rect.height - window.innerHeight);
       const p = clamp01(-rect.top / total);

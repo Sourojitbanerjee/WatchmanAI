@@ -1,5 +1,4 @@
-import { useRef, useState } from 'react';
-import { m, useScroll, useTransform, type MotionValue } from 'motion/react';
+import { useState } from 'react';
 import {
   Activity,
   Archive,
@@ -21,7 +20,8 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
-import { ECOSYSTEM_TOOLS, INSTALL_COMMANDS, PROOF_STATS } from './data';
+import { ECOSYSTEM_TOOLS, INSTALL_COMMANDS } from './data';
+export { AnimatedBenchmarkStrip, ProductUnveil } from './ShowcaseStage';
 
 const TOOL_ICONS = [
   Terminal, Code2, Monitor, Layers, PlugZap, Bot, Cpu, Shield, Monitor, Box, Server, GitBranch, Activity,
@@ -46,74 +46,6 @@ export function TrustStrip() {
             </ul>
           ))}
         </div>
-      </div>
-    </section>
-  );
-}
-
-/* Sticky Blur-to-Sharp Word Reveal */
-const UNVEIL_WORDS =
-  'Meet Watchman, the complete security boundary for autonomous agents.'.split(' ');
-
-function BlurWord({
-  word,
-  index,
-  total,
-  progress,
-}: {
-  word: string;
-  index: number;
-  total: number;
-  progress: MotionValue<number>;
-}) {
-  const start = (index / total) * 0.62;
-  const end = Math.min(1, start + 0.22);
-  const opacity = useTransform(progress, [start, end], [0.16, 1]);
-  const y = useTransform(progress, [start, end], [14, 0]);
-  const filter = useTransform(progress, [start, end], ['blur(6px)', 'blur(0px)']);
-
-  return (
-    <m.span className="wm-hw" style={{ opacity, y, filter }}>
-      {word}
-    </m.span>
-  );
-}
-
-export function ProductUnveil() {
-  const ref = useRef<HTMLElement>(null);
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ['start end', 'end start'],
-  });
-
-  return (
-    <section id="product" ref={ref} className="wm-pvx" aria-label="Product overview">
-      <div className="wm-pvx-sticky">
-        <span className="wm-kicker" style={{ marginBottom: '22px' }}>
-          One Go 1.26 binary · 5 direct dependencies · Apache-2.0
-        </span>
-        <h2 className="wm-pv-h">
-          {UNVEIL_WORDS.map((word, idx) => (
-            <BlurWord
-              key={`${word}-${idx}`}
-              word={word}
-              index={idx}
-              total={UNVEIL_WORDS.length}
-              progress={scrollYProgress}
-            />
-          ))}
-        </h2>
-
-        <dl className="wm-pv-metrics" aria-label="Verified benchmark metrics">
-          {PROOF_STATS.map((s) => (
-            <div key={s.label} className="wm-pv-metric">
-              <dt className="wm-pv-metric-l">{s.label}</dt>
-              <dd className="wm-pv-metric-v" style={{ margin: 0, order: -1 }}>
-                {s.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
       </div>
     </section>
   );

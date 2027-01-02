@@ -1604,3 +1604,635 @@
     animation: none;
   }
 }
+
+/* =============================================================================
+ * 1. Animated Benchmark Chart Strip (self-drawing line + dot/pill progress)
+ * ========================================================================== */
+.wm-bench-band {
+  background: #000000;
+  padding-block: clamp(5rem, 9vw, 7.5rem);
+  border-bottom: 1px solid var(--line-row);
+}
+
+.wm-bench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: clamp(2.5rem, 6vw, 5rem);
+  align-items: center;
+}
+
+.wm-bench-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wm-bench-text-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 148px;
+}
+
+.wm-bench-h {
+  font-family: var(--font-sans);
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.036em;
+  color: #f5f5f7;
+}
+
+.wm-bench-p {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  color: #8f8f98;
+  max-width: 44ch;
+}
+
+.wm-step-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.wm-step-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  transition: width 320ms var(--ease), background-color 220ms var(--ease);
+}
+
+.wm-step-dot.is-on {
+  width: 28px;
+  background: #f5f5f7;
+}
+
+.wm-chart-card {
+  position: relative;
+  border-radius: 18px;
+  padding: 20px;
+  background: #050507;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.wm-chart-ghost {
+  align-self: flex-end;
+  max-width: 66%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  opacity: 0.56;
+}
+
+.wm-chart-ghost span {
+  display: block;
+  font-size: 11px;
+  color: #7d7d86;
+  margin-bottom: 4px;
+}
+
+.wm-chart-ghost p {
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: #9e9ea7;
+}
+
+.wm-chart-main {
+  border-radius: 14px;
+  padding: 22px 24px 18px;
+  background: linear-gradient(180deg, #111115 0%, #0b0b0e 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 24px 56px -28px rgba(0, 0, 0, 0.96);
+}
+
+.wm-chart-label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: #86868e;
+}
+
+.wm-chart-stat-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wm-chart-num {
+  font-family: var(--font-sans);
+  font-size: 46px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: #f5f5f7;
+  font-variant-numeric: tabular-nums;
+}
+
+.wm-chart-num span {
+  font-size: 24px;
+  color: #a8a8b2;
+  margin-left: 2px;
+}
+
+.wm-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 16px;
+}
+
+/* =============================================================================
+ * 2. Scroll-Linked 3D Tilt-Up OS Window (frames 1.4s–4.9s of recording)
+ * ========================================================================== */
+.wm-pvx-tall {
+  position: relative;
+  height: 280vh;
+  background: #000000;
+}
+
+.wm-pvx-sticky-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 58px var(--gut) 28px;
+  background: #000000;
+}
+
+.wm-unveil-reduced {
+  background: #000000;
+  padding-block: 5rem;
+}
+
+/* Diagonal volumetric silver-platinum softbox shaft (monochrome) */
+.wm-studio-shaft {
+  position: absolute;
+  inset: -12% -10% auto -10%;
+  height: 120%;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(28% 58% at 62% 22%, rgba(255, 255, 255, 0.16) 0%, rgba(210, 212, 220, 0.06) 44%, transparent 72%),
+    radial-gradient(18% 72% at 78% 48%, rgba(255, 255, 255, 0.10) 0%, transparent 70%),
+    linear-gradient(115deg, rgba(0, 0, 0, 0) 36%, rgba(255, 255, 255, 0.055) 56%, rgba(0, 0, 0, 0) 78%);
+  filter: blur(40px);
+}
+
+.wm-pvx-head-float {
+  position: absolute;
+  top: clamp(14vh, 18vh, 22vh);
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding-inline: var(--gut);
+  pointer-events: none;
+}
+
+.wm-os-perspective {
+  position: relative;
+  z-index: 2;
+  width: min(1140px, 100%);
+  perspective: 1700px;
+  perspective-origin: 50% 45%;
+}
+
+/* Outer machined window — always shows crisp 1px wireframe partitions underneath */
+.wm-os-window {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 18px;
+  background: #060608;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 52px 128px -32px rgba(0, 0, 0, 1);
+  will-change: transform, opacity;
+}
+
+.wm-os-rail {
+  width: 48px;
+  flex: none;
+  padding: 10px 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.wm-os-rail-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.wm-os-ri {
+  width: 30px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #6e6e77;
+}
+
+.wm-os-ri.on {
+  background: rgba(255, 255, 255, 0.09);
+  color: #f5f5f7;
+}
+
+.wm-os-rail-sep {
+  width: 18px;
+  height: 1px;
+  margin-block: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wm-os-agent {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #a8a8b2;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+
+.wm-os-main {
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  background: #08080a;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wm-os-top {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: #f5f5f7;
+}
+
+.wm-os-top-l,
+.wm-os-top-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wm-os-top-r {
+  color: #86868e;
+}
+
+.wm-os-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.92fr);
+  min-height: 472px;
+}
+
+.wm-os-table-pane {
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wm-os-table-head {
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wm-os-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wm-os-h {
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: #f5f5f7;
+}
+
+.wm-os-sub {
+  font-size: 12px;
+  color: #7d7d86;
+  margin-top: 2px;
+}
+
+.wm-os-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #f5f5f7;
+  color: #000000;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wm-os-tabs {
+  display: inline-flex;
+  width: fit-content;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.wm-os-tab {
+  height: 26px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #86868e;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wm-os-tab.on {
+  background: rgba(255, 255, 255, 0.11);
+  color: #f5f5f7;
+}
+
+.wm-os-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wm-os-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  font-size: 11.8px;
+  color: #b4b4bd;
+}
+
+.wm-os-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.wm-os-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 42px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  background: transparent;
+  color: #e4e4e9;
+  font-family: var(--font-sans);
+  font-size: 12.6px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease);
+}
+
+.wm-os-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.wm-os-row.is-sel {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.wm-os-chk {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  flex: none;
+}
+
+.wm-os-id {
+  font-size: 11px;
+  color: #7d7d86;
+  flex: none;
+}
+
+.wm-os-row-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 450;
+}
+
+.wm-os-date {
+  font-size: 11.5px;
+  color: #6e6e77;
+  flex: none;
+}
+
+/* Right Detail Inspector Panel */
+.wm-os-detail-pane {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.wm-os-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wm-os-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wm-os-detail-title {
+  font-family: var(--font-sans);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.28;
+  letter-spacing: -0.022em;
+  color: #f5f5f7;
+}
+
+.wm-os-steps {
+  flex: 1;
+  min-height: 0;
+}
+
+.wm-os-steps-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wm-step-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.wm-step-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #e4e4e9;
+  flex: none;
+}
+
+.wm-step-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wm-step-copy strong {
+  font-size: 12.6px;
+  font-weight: 500;
+  color: #f5f5f7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-step-copy span {
+  font-size: 11.4px;
+  color: #7d7d86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-step-metric {
+  height: 20px;
+  padding-inline: 7px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  font-family: var(--font-sans);
+  font-size: 10.8px;
+  font-weight: 500;
+  color: #c9c9d1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wm-step-ok {
+  color: #a8a8b2;
+  flex: none;
+}
+
+.wm-os-detail-foot {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 63.99rem) {
+  .wm-bench-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wm-pvx-tall {
+    height: auto;
+  }
+
+  .wm-pvx-sticky-stage {
+    position: relative;
+    height: auto;
+    padding-block: 4rem;
+  }
+
+  .wm-pvx-head-float {
+    position: relative;
+    top: auto;
+    margin-bottom: 2rem;
+  }
+
+  .wm-os-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wm-os-table-pane {
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .wm-os-rail,
+  .wm-os-id,
+  .wm-os-date {
+    display: none;
+  }
+
+  .wm-chart-ghost {
+    max-width: 100%;
+  }
+}

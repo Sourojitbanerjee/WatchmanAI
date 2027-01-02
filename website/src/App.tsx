@@ -4,7 +4,13 @@ import { initSmoothScroll, smoothScrollToAnchor } from './lib/gsapEngine';
 import type { ConsoleViewId } from './data/consoleData';
 import { Navbar } from './site/Navbar';
 import { Hero } from './site/Hero';
-import { BentoGrid, PinnedWorkflows, ProductUnveil, TrustStrip } from './site/ProductSections';
+import {
+  AnimatedBenchmarkStrip,
+  BentoGrid,
+  PinnedWorkflows,
+  ProductUnveil,
+  TrustStrip,
+} from './site/ProductSections';
 import { ClosingCta, FaqAndDocs, Footer, SecurityBand } from './site/ClosingSections';
 
 const ConsoleApp = lazy(async () => {
@@ -128,6 +134,7 @@ export function App() {
           <main id="main-content">
             <Hero onOpenConsole={() => openConsole('overview')} />
             <TrustStrip />
+            <AnimatedBenchmarkStrip />
             <ProductUnveil />
             <PinnedWorkflows />
             <BentoGrid />

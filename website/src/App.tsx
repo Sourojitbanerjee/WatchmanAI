@@ -5,7 +5,10 @@ import { ArchitectureSection } from './components/sections/ArchitectureSection';
 import { CapabilitiesSection } from './components/sections/CapabilitiesSection';
 import { ClosingSection } from './components/sections/ClosingSection';
 import { DocsSection } from './components/sections/DocsSection';
+import { EcosystemMarquee } from './components/sections/EcosystemMarquee';
 import { EvidenceSection } from './components/sections/EvidenceSection';
+import { FaqSection } from './components/sections/FaqSection';
+import { FlowFirewallSection } from './components/sections/FlowFirewallSection';
 import { HeroSection } from './components/sections/HeroSection';
 import { IntegrationsSection } from './components/sections/IntegrationsSection';
 import { NetworkSecuritySection } from './components/sections/NetworkSecuritySection';
@@ -189,6 +192,8 @@ export function App() {
           <ScrollRail progress={scrollProgress} />
           <main id="main-content">
             <HeroSection onOpenConsole={() => openConsole('overview')} />
+            <EcosystemMarquee />
+            <FlowFirewallSection />
             <QuantumTrustSection />
             <SecurityDemoSection />
             <ArchitectureSection />
@@ -196,6 +201,7 @@ export function App() {
             <NetworkSecuritySection />
             <EvidenceSection />
             <IntegrationsSection />
+            <FaqSection />
             <DocsSection />
             <ClosingSection onOpenConsole={() => openConsole('overview')} />
           </main>

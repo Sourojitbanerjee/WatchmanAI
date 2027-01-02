@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Machine-readable project context for search and AI crawlers
+# See /llms.txt and /.well-known/product-facts.json

@@ -5,8 +5,8 @@ interface WatchmanMarkProps {
 }
 
 /**
- * Watchman flat geometric bracket-gate mark.
- * Represents two boundary brackets enclosing the single guarded seam rule.
+ * Watchman hexagonal optical-shield mark echoing the anodized titanium prism monolith.
+ * Flat geometric outer shield paired with a single refracted prism core seam.
  */
 export function WatchmanMark({ size = 24, label, className }: WatchmanMarkProps) {
   const isDecorative = !label;
@@ -22,18 +22,27 @@ export function WatchmanMark({ size = 24, label, className }: WatchmanMarkProps)
       aria-label={label}
     >
       <path
-        d="M8.5 5H4.5v14h4M15.5 5h4v14h-4"
+        d="M12 2.25 20.5 7.1v9.8L12 21.75 3.5 16.9V7.1L12 2.25Z"
         stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="square"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 6.2 16.8 9v6L12 17.8 7.2 15V9L12 6.2Z"
+        fill="var(--color-accent)"
+        fillOpacity="0.18"
+        stroke="var(--color-accent)"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
       />
       <line
         x1="12"
-        y1="3.75"
+        y1="6.4"
         x2="12"
-        y2="20.25"
-        stroke="var(--color-accent)"
-        strokeWidth="1.5"
+        y2="17.6"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeOpacity="0.85"
       />
     </svg>
   );

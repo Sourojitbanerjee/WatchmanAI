@@ -71,10 +71,10 @@ export function QuantumTrustSection() {
     <SectionShell
       id="v02"
       headingId="v02-heading"
-      eyebrow="WatchmanAI v0.2.0"
-      title="Engineered for the post-quantum"
-      mutedTitle="agent runtime."
-      lead="Every control ships open source under Apache-2.0 in one Go 1.26 binary—zero split enterprise license, zero external cryptography dependencies."
+      eyebrow="Built for serious security"
+      title="Tamper-proof audit logs"
+      mutedTitle="built to last decades."
+      lead="Every security rule runs free under Apache-2.0 in a single fast Go binary—giving you OS-level sandboxing, archive inspection, and quantum-resistant signed receipts without a paid tier."
       surface="paper"
       ruleTop
       showSeam
@@ -89,9 +89,9 @@ export function QuantumTrustSection() {
             <span className={styles.cardMeta}>internal/pqcrypto · internal/transparency</span>
           </div>
 
-          <h3 className={styles.cardTitle}>Hybrid post-quantum cryptography & Merkle logs</h3>
+          <h3 className={styles.cardTitle}>Future-proof signed logs & receipts</h3>
           <p className={styles.cardDesc}>
-            Protects exported evidence with ML-KEM + ECDH HPKE sealing and dual Ed25519 + pure-Go FIPS 205 SLH-DSA-SHAKE-128f signatures anchored in RFC 9162 dual-hash Merkle trees.
+            Locks audit records against tampering and future quantum computers using hybrid ML-KEM + ECDH encryption, dual Ed25519 + SLH-DSA-SHAKE-128f signatures, and append-only RFC 9162 Merkle proofs.
           </p>
 
           <div className={styles.workbench}>
@@ -139,9 +139,9 @@ export function QuantumTrustSection() {
             </div>
             <span className={styles.cardMeta}>internal/process</span>
           </div>
-          <h3 className={styles.cardTitle}>Kernel-level confinement</h3>
+          <h3 className={styles.cardTitle}>OS-level sandboxing</h3>
           <p className={styles.cardDesc}>
-            Applies rlimits, Landlock ABI v1–v4 filesystem/TCP rules, and architecture-verified seccomp-BPF filters inside the pre-exec helper before execve.
+            Restricts what files and network ports your AI agent subprocess can touch before it even starts—using Linux Landlock and seccomp-BPF, macOS Seatbelt, or Windows Job Objects.
           </p>
           <dl className={styles.kvList}>
             <div className={styles.kvRow}>
@@ -171,9 +171,9 @@ export function QuantumTrustSection() {
             </div>
             <span className={styles.cardMeta}>internal/scanner</span>
           </div>
-          <h3 className={styles.cardTitle}>Recursive archive peeling</h3>
+          <h3 className={styles.cardTitle}>Catches secrets hidden in archives</h3>
           <p className={styles.cardDesc}>
-            Extracts gzip, zlib, bzip2, zip, and tar layers hidden inside base64, hex, or base32 under bounded depth and byte budgets. Fails closed on zstd, xz, 7z, rar, lz4, and encrypted ZIPs.
+            Unpacks gzip, zlib, bzip2, zip, and tar layers hidden inside base64, hex, or base32 before scanning. Automatically blocks unreadable formats like encrypted ZIPs, 7z, and rar.
           </p>
         </article>
 
@@ -184,9 +184,9 @@ export function QuantumTrustSection() {
             </div>
             <span className={styles.cardMeta}>mediation · scan-api</span>
           </div>
-          <h3 className={styles.cardTitle}>Signed mediation & Scan API</h3>
+          <h3 className={styles.cardTitle}>Verified headers & Scan API</h3>
           <p className={styles.cardDesc}>
-            Attaches signed RFC 8941 Watchman-Mediation headers with redirect hop counters and MCP _meta tags, plus a rate-limited POST /api/v1/scan evaluation server.
+            Stamps downstream services with signed Watchman-Mediation headers and MCP _meta tags, plus a built-in POST /api/v1/scan HTTP endpoint to test prompts and payloads.
           </p>
         </article>
 
@@ -197,9 +197,9 @@ export function QuantumTrustSection() {
             </div>
             <span className={styles.cardMeta}>budget · contract · otlp</span>
           </div>
-          <h3 className={styles.cardTitle}>Budgets, contracts & OTLP</h3>
+          <h3 className={styles.cardTitle}>Spending caps & live alerts</h3>
           <p className={styles.cardDesc}>
-            Caps per-session requests, estimated tokens, and runaway tool loops. Learns and signs behavioral contracts, exports native OTLP/HTTP JSON, and serves a live read-only evidence console.
+            Stops runaway agent loops from draining API credits, locks approved tool behavior, streams alerts to OpenTelemetry (OTLP), and serves a read-only local evidence viewer.
           </p>
         </article>
       </div>

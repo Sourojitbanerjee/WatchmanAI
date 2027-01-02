@@ -19,11 +19,11 @@ interface SiteFooterProps {
 
 const SITE_LINKS = [
   { label: 'Overview', href: '#top' },
+  { label: 'Firewall flow', href: '#firewall-flow' },
   { label: 'Walkthrough', href: '#demo' },
   { label: 'How it works', href: '#architecture' },
   { label: 'What it covers', href: '#capabilities' },
-  { label: 'Network paths', href: '#network' },
-  { label: 'Evidence', href: '#evidence' },
+  { label: 'FAQ', href: '#faq' },
 ] as const;
 
 const DOCS_LINKS = [

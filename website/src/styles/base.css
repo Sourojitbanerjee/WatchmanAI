@@ -111,20 +111,20 @@ h4 {
   text-rendering: optimizeLegibility;
 }
 
-/* Apple SF Pro Display-grade optical tracking on Inter Tight Variable */
+/* Crisp geometric display tracking tuned for DM Sans Variable */
 h1 {
   font-size: var(--text-display);
   font-weight: var(--weight-medium);
-  line-height: 1.01;
-  letter-spacing: -0.032em;
-  max-width: 15ch;
+  line-height: 1.02;
+  letter-spacing: -0.036em;
+  max-width: 16ch;
 }
 
 h2 {
   font-size: var(--text-section);
   font-weight: var(--weight-medium);
-  line-height: 1.1;
-  letter-spacing: -0.028em;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
   max-width: 22ch;
 }
 

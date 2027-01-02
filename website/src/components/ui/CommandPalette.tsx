@@ -153,13 +153,16 @@ function CommandPalettePanel({
     ];
 
     const siteItems: CommandItem[] = [
-      { id: 's-top', group: 'Website', title: 'Overview', subtitle: 'Hero and boundary preview', meta: '#top', keywords: 'home hero top website', icon: Compass, run: closeAnd(() => onOpenSite('top')) },
+      { id: 's-top', group: 'Website', title: 'Overview', subtitle: 'Hero, install tabs, and key metrics', meta: '#top', keywords: 'home hero top website install', icon: Compass, run: closeAnd(() => onOpenSite('top')) },
+      { id: 's-flow', group: 'Website', title: 'Firewall flow', subtitle: 'Interactive attack blocker simulation', meta: '#firewall-flow', keywords: 'firewall flow block api key ssrf mcp archive', icon: ShieldAlert, run: closeAnd(() => onOpenSite('firewall-flow')) },
+      { id: 's-v02', group: 'Website', title: 'Security & PQ crypto', subtitle: 'ML-KEM, SLH-DSA, Merkle proofs, and sandboxing', meta: '#v02', keywords: 'post quantum pq crypto merkle wasm landlock seccomp', icon: Lock, run: closeAnd(() => onOpenSite('v02')) },
       { id: 's-demo', group: 'Website', title: 'Walkthrough', subtitle: '7-case interactive fixture bench', meta: '#demo', keywords: 'demo walkthrough mcp ssrf', icon: Terminal, run: closeAnd(() => onOpenSite('demo')) },
       { id: 's-arch', group: 'Website', title: 'How it works', subtitle: '6-stage pipeline and ConnRegistry diagram', meta: '#architecture', keywords: 'architecture diagram bypass', icon: Compass, run: closeAnd(() => onOpenSite('architecture')) },
       { id: 's-cap', group: 'Website', title: 'What it covers', subtitle: 'Capabilities matrix and explicit boundaries', meta: '#capabilities', keywords: 'capabilities dlp prompt injection', icon: ShieldCheck, run: closeAnd(() => onOpenSite('capabilities')) },
       { id: 's-net', group: 'Website', title: 'Network paths', subtitle: 'DNS pinning, CONNECT, and all 27 egress paths', meta: '#network', keywords: 'network ssrf connect tls bypass 27 paths', icon: Server, run: closeAnd(() => onOpenSite('network')) },
       { id: 's-ev', group: 'Website', title: 'Evidence', subtitle: 'Hash chain and remote assurance levels', meta: '#evidence', keywords: 'evidence archival receipt chain', icon: ShieldCheck, run: closeAnd(() => onOpenSite('evidence')) },
-      { id: 's-docs', group: 'Website', title: 'Docs', subtitle: 'Source build commands and embedded reader', meta: '#docs', keywords: 'docs install quickstart', icon: BookOpen, run: closeAnd(() => onOpenSite('docs')) },
+      { id: 's-faq', group: 'Website', title: 'FAQ', subtitle: 'Plain-English answers before you install', meta: '#faq', keywords: 'faq questions help free open source claude cursor', icon: BookOpen, run: closeAnd(() => onOpenSite('faq')) },
+      { id: 's-docs', group: 'Website', title: 'Docs', subtitle: 'Install commands and embedded doc reader', meta: '#docs', keywords: 'docs install quickstart', icon: BookOpen, run: closeAnd(() => onOpenSite('docs')) },
     ];
 
     const fixtureItems: CommandItem[] = DEMO_SCENARIOS.map((sc) => ({

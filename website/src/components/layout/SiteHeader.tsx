@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { m, useReducedMotion } from 'motion/react';
 import { LayoutDashboard, Menu, Search, X } from 'lucide-react';
-import { PRIMARY_NAV_ITEMS, REPO_URL } from '../../data/navigation';
+import { PRIMARY_NAV_ITEMS } from '../../data/navigation';
 import { useScrolled } from '../../hooks/useScrolled';
 import { smoothScrollToAnchor } from '../../lib/gsapEngine';
 import { cn } from '../../lib/cn';
@@ -19,6 +19,8 @@ interface SiteHeaderProps {
 const DRAWER_ID = 'watchman-mobile-nav';
 const TRACKED_SECTION_IDS = [
   'top',
+  'ecosystem',
+  'firewall-flow',
   'v02',
   'demo',
   'architecture',
@@ -26,23 +28,27 @@ const TRACKED_SECTION_IDS = [
   'network',
   'evidence',
   'integrations',
+  'faq',
   'docs',
 ] as const;
 
 const SECTION_TO_NAV: Record<(typeof TRACKED_SECTION_IDS)[number], string> = {
   top: '#top',
+  ecosystem: '#firewall-flow',
+  'firewall-flow': '#firewall-flow',
   v02: '#v02',
   demo: '#demo',
-  architecture: '#architecture',
+  architecture: '#demo',
   capabilities: '#capabilities',
   network: '#capabilities',
-  evidence: '#evidence',
-  integrations: '#docs',
+  evidence: '#capabilities',
+  integrations: '#faq',
+  faq: '#faq',
   docs: '#docs',
 };
 
 export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: SiteHeaderProps) {
-  const scrolled = useScrolled(14);
+  const scrolled = useScrolled(16);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeHref, setActiveHref] = useState('#top');
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -89,26 +95,27 @@ export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: Sit
 
   return (
     <>
-      <header className={cn(styles.header, (scrolled || menuOpen) && styles.scrolled)}>
-        {!prefersReduced && (
-          <div
-            aria-hidden="true"
-            className={styles.progressBar}
-            style={{ transform: `scaleX(${scrollProgress})` }}
-          />
-        )}
-        <div className={`container ${styles.inner}`}>
+      <header className={styles.headerWrap}>
+        <div className={cn(styles.pill, (scrolled || menuOpen) && styles.pillScrolled)}>
+          {!prefersReduced && (
+            <div
+              aria-hidden="true"
+              className={styles.progressBar}
+              style={{ transform: `scaleX(${scrollProgress})` }}
+            />
+          )}
+
           <a
             href="#top"
             className={styles.brand}
-            aria-label="Watchman home"
+            aria-label="WatchmanAI home"
             onClick={(e) => {
               e.preventDefault();
               smoothScrollToAnchor('top');
             }}
           >
-            <WatchmanMark size={18} />
-            <span className={styles.wordmark}>Watchman</span>
+            <WatchmanMark size={20} />
+            <span className={styles.wordmark}>WatchmanAI</span>
           </a>
 
           <nav className={styles.desktopNav} aria-label="Primary">
@@ -144,44 +151,42 @@ export function SiteHeader({ scrollProgress, onOpenConsole, onOpenCommand }: Sit
                 );
               })}
             </ul>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.cmdBtn}
-                onClick={onOpenCommand}
-                aria-label="Open command menu (Cmd+K)"
-              >
-                <Search size={13} strokeWidth={1.6} aria-hidden="true" />
-                <span className={styles.cmdKey}>⌘K</span>
-              </button>
-
-              <button
-                type="button"
-                className={styles.consoleBtn}
-                onClick={onOpenConsole}
-              >
-                <RollingText text="Console" />
-              </button>
-
-              <KineticPill
-                href={REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                label="GitHub"
-                tone="light"
-                compact
-                ariaLabel="View Watchman on GitHub"
-              />
-            </div>
           </nav>
+
+          <div className={styles.actionGroup}>
+            <button
+              type="button"
+              className={styles.cmdBtn}
+              onClick={onOpenCommand}
+              aria-label="Open quick search (Command K)"
+            >
+              <Search size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span className={styles.cmdKey}>⌘K</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.consoleBtn}
+              onClick={onOpenConsole}
+            >
+              <RollingText text="Console" />
+            </button>
+
+            <KineticPill
+              label="Install free"
+              tone="light"
+              compact
+              ariaLabel="Install WatchmanAI for free"
+              onClick={() => smoothScrollToAnchor('docs')}
+            />
+          </div>
 
           <div className={styles.mobileControls}>
             <button
               type="button"
               className={styles.mobileConsoleBtn}
               onClick={onOpenConsole}
-              aria-label="Open Watchman Console"
+              aria-label="Open WatchmanAI Console"
             >
               <LayoutDashboard size={15} strokeWidth={1.6} aria-hidden="true" />
             </button>

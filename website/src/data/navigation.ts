@@ -10,18 +10,18 @@ export const DOCS_URL = 'https://github.com/Sourojitbanerjee/WatchmanAI/tree/mai
 
 export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   {
-    label: 'Stack',
-    href: '#v02',
+    label: 'Protection',
+    href: '#firewall-flow',
     external: false,
   },
   {
-    label: 'Walkthrough',
+    label: 'How it works',
     href: '#demo',
     external: false,
   },
   {
-    label: 'Architecture',
-    href: '#architecture',
+    label: 'Security',
+    href: '#v02',
     external: false,
   },
   {
@@ -30,12 +30,12 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     external: false,
   },
   {
-    label: 'Evidence',
-    href: '#evidence',
+    label: 'FAQ',
+    href: '#faq',
     external: false,
   },
   {
-    label: 'Install',
+    label: 'Docs',
     href: '#docs',
     external: false,
   },

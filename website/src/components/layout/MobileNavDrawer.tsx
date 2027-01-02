@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { PRIMARY_NAV_ITEMS, REPO_URL } from '../../data/navigation';
-import { lockPageScroll } from '../../lib/gsapEngine';
+import { lockPageScroll, smoothScrollToAnchor } from '../../lib/gsapEngine';
 import { DURATION, EASE_OUT } from '../../lib/motion';
 import { Button } from '../ui';
 import styles from './MobileNavDrawer.module.css';
@@ -72,7 +72,15 @@ export function MobileNavDrawer({ id, open, onClose, onOpenConsole }: MobileNavD
                       className={styles.link}
                       target={item.external ? '_blank' : undefined}
                       rel={item.external ? 'noopener noreferrer' : undefined}
-                      onClick={onClose}
+                      onClick={(e) => {
+                        if (!item.external && item.href.startsWith('#')) {
+                          e.preventDefault();
+                          onClose();
+                          window.setTimeout(() => smoothScrollToAnchor(item.href.slice(1)), 40);
+                        } else {
+                          onClose();
+                        }
+                      }}
                     >
                       {item.label}
                     </a>

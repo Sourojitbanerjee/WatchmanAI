@@ -2,16 +2,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 
-/* Self-hosted variable fonts (Watchman v7.2 — Apple × OpenSRE Typography):
- * - Inter Tight Variable: compressed optical display face (closest open-source match to Apple SF Pro Display)
- * - Inter Variable w/ opsz: neutral, ultra-legible body & UI chrome with optical sizing
- * - JetBrains Mono Variable: OpenSRE-grade engineered monospace for code, hashes & tabular telemetry
+/* Self-hosted fonts (Watchman v8.1 — Obsidian Optical × Modular Clarity):
+ * - DM Sans Variable: crisp geometric display & UI sans with tight optical balance
+ * - Inter Variable w/ opsz: ultra-legible body fallback for dense tables & docs
+ * - IBM Plex Mono (400/500): engineered monospace for commands, headers, and receipts
  */
 import './styles/tokens.css';
 
-import '@fontsource-variable/inter-tight';
+import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/inter/opsz.css';
-import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
 
 import './styles/base.css';
 import './styles/layout.css';

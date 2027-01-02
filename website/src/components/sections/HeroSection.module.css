@@ -24,7 +24,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 78% 46%;
+  object-position: 80% 46%;
 }
 
 .sceneScrim {
@@ -33,17 +33,17 @@
   background:
     linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.92) 0%,
-      rgba(0, 0, 0, 0.78) 38%,
-      rgba(0, 0, 0, 0.14) 64%,
-      rgba(0, 0, 0, 0.08) 100%
+      rgba(6, 6, 10, 0.94) 0%,
+      rgba(6, 6, 10, 0.80) 40%,
+      rgba(6, 6, 10, 0.16) 66%,
+      rgba(6, 6, 10, 0.08) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(6, 7, 10, 0.68) 0%,
-      rgba(6, 7, 10, 0) 24%,
-      rgba(6, 7, 10, 0) 70%,
-      rgba(6, 7, 10, 0.96) 100%
+      rgba(6, 6, 10, 0.72) 0%,
+      rgba(6, 6, 10, 0) 24%,
+      rgba(6, 6, 10, 0) 70%,
+      rgba(6, 6, 10, 0.98) 100%
     );
 }
 
@@ -62,7 +62,7 @@
   align-items: flex-start;
   gap: var(--space-lg);
   width: 100%;
-  max-width: 44rem;
+  max-width: 46rem;
 }
 
 .releaseLink {
@@ -72,7 +72,7 @@
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-rule-strong);
-  background-color: rgba(14, 17, 24, 0.72);
+  background-color: rgba(14, 15, 22, 0.78);
   color: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: var(--text-meta);
@@ -101,11 +101,11 @@
   display: flex;
   flex-direction: column;
   font-family: var(--font-display);
-  font-size: clamp(2.85rem, 5.4vw, 5.15rem);
+  font-size: clamp(2.6rem, 4.75vw, 4.5rem);
   font-weight: var(--weight-medium);
-  line-height: 1.02;
+  line-height: 1.04;
   letter-spacing: -0.036em;
-  max-width: 16ch;
+  max-width: 19ch;
 }
 
 .headlinePrimary {
@@ -118,10 +118,10 @@
 
 .lead {
   font-family: var(--font-body);
-  font-size: clamp(1rem, 1.18vw, 1.125rem);
-  line-height: 1.6;
+  font-size: clamp(1rem, 1.16vw, 1.125rem);
+  line-height: 1.62;
   color: var(--color-ink-2);
-  max-width: 52ch;
+  max-width: 54ch;
 }
 
 .actions {
@@ -148,20 +148,23 @@
   color: var(--color-ink);
 }
 
-/* T3 Code × PipeLab Install Terminal */
+/* Install terminal with single refined border-beam sweep */
 .installBox {
+  position: relative;
   width: 100%;
-  max-width: 42rem;
+  max-width: 44rem;
   border-radius: var(--radius-panel);
   border: 1px solid var(--color-rule-strong);
-  background-color: rgba(10, 13, 19, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background-color: rgba(11, 12, 18, 0.88);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   overflow: hidden;
   box-shadow: var(--shadow-float);
 }
 
 .installTabs {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -204,10 +207,12 @@
 
 .installTabActive {
   color: var(--color-ink);
-  background-color: rgba(94, 146, 255, 0.16);
+  background-color: rgba(108, 124, 255, 0.18);
 }
 
 .installRow {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -257,12 +262,14 @@
 }
 
 .copyBtn:hover {
-  background-color: rgba(255, 255, 255, 0.11);
+  background-color: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.30);
   color: var(--color-ink);
 }
 
 .installHint {
+  position: relative;
+  z-index: 1;
   padding: 0 16px 12px;
   font-family: var(--font-body);
   font-size: var(--text-meta);
@@ -270,7 +277,6 @@
   max-width: none;
 }
 
-/* PipeLab-inspired verified proof strip rising along hero floor */
 .metricsRail {
   position: relative;
   z-index: var(--z-raised);
@@ -292,7 +298,7 @@
 
 .metricValue {
   font-family: var(--font-mono);
-  font-size: clamp(1.125rem, 1.6vw, 1.5rem);
+  font-size: clamp(1.125rem, 1.55vw, 1.4375rem);
   font-weight: var(--weight-medium);
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
@@ -308,7 +314,7 @@
 @media (max-width: 63.99rem) {
   .sceneImage {
     object-position: 68% 35%;
-    opacity: 0.52;
+    opacity: 0.48;
   }
 
   .metricsGrid {
@@ -328,11 +334,11 @@
 
   .sceneImage {
     object-position: 72% 20%;
-    opacity: 0.36;
+    opacity: 0.32;
   }
 
   .headline {
-    font-size: clamp(2.25rem, 10vw, 3rem);
+    font-size: clamp(2.15rem, 9.6vw, 2.85rem);
   }
 
   .installRow {

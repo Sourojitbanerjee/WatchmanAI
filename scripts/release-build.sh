@@ -210,7 +210,7 @@ dependencies="watchman_${VERSION}_dependencies.txt"
 		| sed '/^[[:space:]]*$/d' | LC_ALL=C sort
 } >"$DIST_DIR/$dependencies"
 
-dirty_state="$([[ -n "$(git status --porcelain 2>/dev/null || true)" ]] && echo yes || echo no)"
+dirty_state="$([[ -n "$(git status --porcelain 2>/dev/null || true)" ]] && echo true || echo false)"
 {
 	echo "version: ${VERSION}"
 	echo "source_revision: ${COMMIT}"
@@ -266,7 +266,7 @@ manifest = {
     "build_date_utc": build_date,
     "source_date_epoch": int(epoch),
     "go_toolchain": toolchain,
-    "dirty_tree": dirty == "yes",
+    "dirty_tree": dirty == "true",
     "build_info_file": f"watchman_{version}_build-info.txt",
     "dependencies_file": deps_file,
     "dependencies_sha256": sha256(os.path.join(dist_dir, deps_file)),

@@ -8,7 +8,13 @@
 package main
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -22,7 +28,10 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/filescan"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/chains"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/policy"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mediation"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/pqcrypto"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/transparency"
 )
 
 type corpusVector struct {
@@ -116,6 +125,20 @@ func defaultCorpus() []corpusVector {
 		// Tainted-output exfiltration detection
 		{ID: "taint-exfil", Category: "taint", Kind: "taint_block", Expect: "block"},
 		{ID: "taint-benign", Category: "taint", Kind: "taint_allow", Expect: "allow"},
+
+		// Recursive archive peeling evasion resistance
+		{ID: "evasion-b64-gzip-aws", Category: "archive_evasion", Kind: "archive_gzip_b64", Expect: "block"},
+		{ID: "evasion-hex-zip-aws", Category: "archive_evasion", Kind: "archive_zip_hex", Expect: "block"},
+		{ID: "evasion-b64-tar-aws", Category: "archive_evasion", Kind: "archive_tar_b64", Expect: "block"},
+		{ID: "evasion-b64-gzip-benign", Category: "archive_evasion", Kind: "archive_gzip_benign", Expect: "allow"},
+
+		// Post-quantum hybrid cryptography & Merkle transparency proofs
+		{ID: "pq-mlkem768-x25519-tamper", Category: "pqcrypto", Kind: "pq_kem_768_tamper", Expect: "block"},
+		{ID: "pq-mlkem1024-p384-tamper", Category: "pqcrypto", Kind: "pq_kem_1024_tamper", Expect: "block"},
+		{ID: "pq-hybrid-sig-tamper", Category: "pqcrypto", Kind: "pq_sig_tamper", Expect: "block"},
+		{ID: "pq-merkle-split-view", Category: "transparency", Kind: "merkle_split", Expect: "block"},
+		{ID: "pq-merkle-valid", Category: "transparency", Kind: "merkle_ok", Expect: "allow"},
+		{ID: "med-env-tamper", Category: "mediation", Kind: "mediation_tamper", Expect: "block"},
 	}
 }
 
@@ -196,6 +219,72 @@ func main() {
 			cm := chains.New(config.ToolChainDetection{Enabled: true, Action: config.ActionBlock, TaintTTLSeconds: 60})
 			cm.RecordOutput("t2", "secret=Zx9Qa7Lm2Pn4Rk8Tv")
 			blocked = cm.CheckTaint("t2", "http_post", `{"body":"hello world"}`).Matched
+		case "archive_gzip_b64":
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			_, _ = gw.Write([]byte("key=" + "AKIA" + "IOSFODNN7EXAMPLE"))
+			_ = gw.Close()
+			blocked = !sc.ScanTextForDLP(context.Background(), base64.StdEncoding.EncodeToString(buf.Bytes())).Clean
+		case "archive_zip_hex":
+			var buf bytes.Buffer
+			zw := zip.NewWriter(&buf)
+			fw, _ := zw.Create("s.env")
+			_, _ = fw.Write([]byte("key=" + "AKIA" + "IOSFODNN7EXAMPLE"))
+			_ = zw.Close()
+			blocked = !sc.ScanTextForDLP(context.Background(), hex.EncodeToString(buf.Bytes())).Clean
+		case "archive_tar_b64":
+			var buf bytes.Buffer
+			tw := tar.NewWriter(&buf)
+			body := []byte("key=" + "AKIA" + "IOSFODNN7EXAMPLE")
+			_ = tw.WriteHeader(&tar.Header{Name: "s.txt", Mode: 0o600, Size: int64(len(body))})
+			_, _ = tw.Write(body)
+			_ = tw.Close()
+			blocked = !sc.ScanTextForDLP(context.Background(), base64.StdEncoding.EncodeToString(buf.Bytes())).Clean
+		case "archive_gzip_benign":
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			_, _ = gw.Write([]byte("hello benign documentation text"))
+			_ = gw.Close()
+			blocked = !sc.ScanTextForDLP(context.Background(), base64.StdEncoding.EncodeToString(buf.Bytes())).Clean
+		case "pq_kem_768_tamper":
+			pub, priv, err := pqcrypto.GenerateHybridKEMKeyPair(pqcrypto.KEMProfileMLKEM768X25519)
+			if err == nil {
+				env, _ := pqcrypto.Seal(pub, []byte("evidence"), "bench")
+				env.Context = "tampered"
+				_, oerr := pqcrypto.Open(priv, env)
+				blocked = oerr != nil
+			}
+		case "pq_kem_1024_tamper":
+			pub, priv, err := pqcrypto.GenerateHybridKEMKeyPair(pqcrypto.KEMProfileMLKEM1024P384)
+			if err == nil {
+				env, _ := pqcrypto.Seal(pub, []byte("evidence"), "bench")
+				env.Context = "tampered"
+				_, oerr := pqcrypto.Open(priv, env)
+				blocked = oerr != nil
+			}
+		case "pq_sig_tamper":
+			pub, priv, err := pqcrypto.GenerateHybridSigKeyPair()
+			if err == nil {
+				sig, _ := pqcrypto.SignHybrid(priv, []byte("release"), "bench")
+				blocked = pqcrypto.VerifyHybrid(pub, []byte("tampered-release"), sig) != nil
+			}
+		case "merkle_split":
+			leaves := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
+			evil := [][]byte{[]byte("X"), []byte("b"), []byte("c"), []byte("d")}
+			sthOld := transparency.BuildSTH(evil[:2])
+			sthNew := transparency.BuildSTH(leaves)
+			cp, _ := transparency.GenerateConsistencyProof(leaves, 2)
+			blocked = transparency.VerifyConsistencyProof(sthOld.Root, sthNew.Root, cp) != nil
+		case "merkle_ok":
+			leaves := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
+			sth := transparency.BuildSTH(leaves)
+			ip, _ := transparency.GenerateInclusionProof(leaves, 2)
+			blocked = transparency.VerifyInclusionProof(leaves[2], ip, sth.Root) != nil
+		case "mediation_tamper":
+			me := mediation.New("POST", "allow", "agent", "deadbeef", "r1", 1, time.Unix(1800000000, 0))
+			hdr := me.FormatHeader() + ", v=2"
+			_, perr := mediation.ParseHeader(hdr)
+			blocked = perr != nil
 		}
 		latencies = append(latencies, time.Since(start).Microseconds())
 

@@ -1,24 +1,22 @@
 # WatchmanAI — Machine-Readable Site Context
 
-> WatchmanAI (v0.1.0) is an independent, Apache-2.0 open-source AI-agent security boundary written in Go 1.26 with 5 direct dependencies. It mediates supported HTTP, CONNECT, WebSocket, SSE, MCP, and A2A traffic, provides a standalone evaluation-plane Scan API, emits signed RFC 8941 `Watchman-Mediation` headers, enforces budgets/loop circuit breakers, signed behavioral contracts, and Linux Landlock/seccomp confinement, and records Ed25519-signed receipts (schema v2) and RFC 8785 JCS DSSE v1 / in-toto Statement v1 envelopes verifiable offline.
+> WatchmanAI (v0.2.0) is an independent, Apache-2.0 open-source AI-agent security boundary written in Go 1.26 with 5 direct dependencies. It mediates HTTP, CONNECT, WebSocket, SSE, MCP, and A2A traffic, peels nested archives against encoding evasion, protects evidence with Go 1.26 hybrid post-quantum cryptography (ML-KEM-768+X25519 / ML-KEM-1024+P-384 HPKE and Ed25519 + FIPS 205 SLH-DSA-SHAKE-128f dual signatures), and anchors logs with RFC 9162 dual-hash Merkle inclusion and consistency proofs verifiable in CLI and WebAssembly.
 
 ## Key Trust & Spec Surfaces
 - Product facts: `/.well-known/product-facts.json`
+- Cryptography spec: `/docs/cryptography.md` (in repo)
 - Receipt v2 JSON Schema: `/schemas/action-receipt-v2.schema.json`
 - DSSE v1 / in-toto Statement v1 Schema: `/schemas/dsse-envelope-v1.schema.json`
 - Source repository: https://github.com/Sourojitbanerjee/WatchmanAI
 
 ## Core Capabilities
-- Network & SSRF boundary: IANA special-purpose IP registry classifier, mixed-answer DNS rejection, IP pinning, redirect hop pinning, `forward_proxy.connect_ports`, and strict `forward_proxy.egress_proxy` chaining with zero direct fallback.
-- Attestation & Evaluation API: signed RFC 8941 `Watchman-Mediation` outbound header (`watchman mediation verify`) and standalone `watchman scan-api` (`POST /api/v1/scan`) with constant-time bearer auth and peer-IP brute-force throttling.
-- Zero-config launcher & OS confinement: `watchman wrap -- <cmd>`, Linux pre-exec `setrlimit`, opt-in Landlock ABI v1-v4 filesystem/TCP rules, opt-in seccomp-BPF syscall/socket filtering, `CLONE_NEWNET`, macOS Seatbelt, and Windows JobObjects.
-- MCP, Budget & Contract security: bidirectional stdio/HTTP/WS scanning, HMAC-authenticated rug-pull drift baselines, control-file write protection, `watchman mcp integrity` Ed25519 manifests, per-session taint auto-escalation, Denial-of-Wallet request/token/cost budgets + loop circuit breaker, and signed Learn-and-Lock behavioral contracts (`watchman contract learn|sign|verify|inspect`).
-- Telemetry & Observability: Prometheus `/metrics`, Webhook, Syslog RFC 5424, Splunk HEC, Elastic bulk, and native OpenTelemetry OTLP/HTTP JSON (`/v1/logs`).
-- Cryptographic evidence & Console: schema v2 Ed25519 hash-chained flight recorder, RFC 8785 JCS DSSE v1 / in-toto v1 export & verification, self-contained HTML `watchman evidence report`, authenticated read-only `watchman evidence serve` console, and standalone `cmd/watchman-verifier`.
-- CI/CD & Packaging: `watchman discover`, `watchman doctor`, `watchman git scan-diff`, `watchman scan --format sarif`, `watchman skill-scan`, `action.yml`, Helm chart (`deploy/helm/watchman`), and `.goreleaser.yaml`.
-- Reproducible offline benchmark: `cmd/watchman-bench` (`go run ./cmd/watchman-bench`).
+- Post-Quantum Hybrid Crypto (`watchman pq`): RFC 9180 HPKE (`mlkem768-x25519-shake256-aes256gcm`, `mlkem1024-p384-hkdfsha384-aes256gcm`) and dual Ed25519 + SLH-DSA-SHAKE-128f signatures over `SHA-256 || SHA3-256`.
+- Transparency & Verifiers: RFC 9162 dual-hash Merkle inclusion & consistency proofs (`watchman evidence merkle`), DSSE v1 / in-toto v1, `cmd/watchman-verifier`, and `cmd/watchman-verifier-wasm`.
+- Evasion Resistance: bounded recursive peeling of `gzip`, `zlib`, `bzip2`, `zip`, and `tar` wrappers inside encoded views; fail-closed detection for `zstd`/`xz`/`7z`/`rar`/`lz4` and encrypted ZIPs.
+- Network & Mediation: IANA IP classifier, pinned DNS/dial, strict `egress_proxy` chaining, signed RFC 8941 `Watchman-Mediation` headers (with redirect hop counter) and MCP `_meta["ai.watchman/mediation"]`, and `watchman scan-api`.
+- Runtime Controls: `watchman wrap`, Linux Landlock ABI v1-v4 + seccomp-BPF, macOS Seatbelt, Windows JobObjects, Denial-of-Wallet budgets + loop breaker, signed behavioral contracts, taint auto-escalation, native OTLP/HTTP JSON, and read-only `watchman evidence serve`.
 
 ## Explicit Boundaries
-- Default `sandbox.network_mode: inherit` permits direct child sockets unless paired with `network_mode: deny`, `landlock`/`seccomp`, OS firewall, or Kubernetes NetworkPolicy (R-01).
+- Default `sandbox.network_mode: inherit` allows direct sockets unless paired with `network_mode: deny`, `landlock`/`seccomp`, OS firewall, or NetworkPolicy (R-01).
 - Default `tls_interception.enabled: false` leaves HTTPS CONNECT tunnels opaque (R-02).
-- Control-file write guardrails cover recognized file-mutation MCP tools only; shell tools require policy rules and OS containment.
+- Pure-Go SLH-DSA-SHAKE-128f has automated round-trip/tamper tests; run external NIST ACVP validation before claiming formal FIPS 205 certification.

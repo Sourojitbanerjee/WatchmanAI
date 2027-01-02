@@ -1,27 +1,28 @@
 {
   "name": "WatchmanAI",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "category": "open-source AI-agent security boundary",
   "license": "Apache-2.0",
-  "status": "v0.1.0",
+  "status": "v0.2.0",
   "language": "Go 1.26",
   "direct_go_dependencies": 5,
   "registered_egress_paths": 27,
   "source_repository": "https://github.com/Sourojitbanerjee/WatchmanAI",
   "transports": ["HTTP /fetch", "HTTP forward proxy", "CONNECT tunnel", "TLS MITM (opt-in)", "WebSocket", "SSE", "MCP stdio", "MCP Streamable HTTP", "MCP WebSocket", "A2A", "Evaluation-plane Scan API (POST /api/v1/scan)"],
-  "attestation_headers": ["Watchman-Mediation (RFC 8941 dictionary, optional Ed25519 signature)", "X-Watchman-Block-Reason", "X-Watchman-Inspection-Scope"],
+  "post_quantum_cryptography": ["RFC 9180 HPKE ML-KEM-768+X25519 (SHAKE256/AES-256-GCM)", "RFC 9180 HPKE ML-KEM-1024+P-384 (HKDF-SHA384/AES-256-GCM)", "Hybrid Ed25519 + FIPS 205 SLH-DSA-SHAKE-128f dual signatures (SHA-256 || SHA3-256)"],
+  "transparency_and_verifiers": ["RFC 9162 dual-hash Merkle inclusion & consistency proofs", "Watchman receipt v1/v2 (Ed25519)", "RFC 8785 JCS DSSE v1 / in-toto Statement v1", "cmd/watchman-verifier", "cmd/watchman-verifier-wasm"],
+  "attestation_headers": ["Watchman-Mediation (RFC 8941 dictionary with redirect hop counter)", "MCP _meta[\"ai.watchman/mediation\"]", "X-Watchman-Block-Reason", "X-Watchman-Inspection-Scope"],
+  "evasion_defense": ["Recursive bounded archive peeling (gzip, zlib, bzip2, zip, tar) inside base64/hex/base32", "Fail-closed magic detection for zstd/xz/7z/rar/lz4 and encrypted ZIPs", "Multi-round URL/HTML/JSON/Unicode-Tag/UTF-16 decoding"],
   "kernel_confinement": ["Linux Landlock ABI v1-v4 (opt-in)", "Linux seccomp-BPF syscall & network filter (opt-in)", "Linux CLONE_NEWNET / rlimit pre-exec helper", "macOS Seatbelt (opt-in)", "Windows JobObject"],
   "telemetry_exporters": ["Prometheus /metrics", "Webhook", "Syslog RFC 5424", "Splunk HEC", "Elastic bulk", "OpenTelemetry OTLP/HTTP JSON (/v1/logs)"],
-  "evidence_formats": ["Watchman receipt v1/v2 (Ed25519)", "RFC 8785 JCS DSSE v1 / in-toto Statement v1", "JSON/JSONL", "Self-contained offline HTML", "Live read-only evidence serve console"],
-  "launchers_and_packaging": ["watchman wrap", "watchman mcp integrity", "Dockerfile", "compose.yaml", "deploy/kubernetes", "deploy/helm/watchman", ".goreleaser.yaml", "action.yml"],
+  "launchers_and_packaging": ["watchman wrap", "watchman pq", "watchman mcp integrity", "watchman evidence merkle", "watchman evidence serve", "Dockerfile", "compose.yaml", "deploy/kubernetes", "deploy/helm/watchman", ".goreleaser.yaml", "action.yml"],
   "schemas": {
     "action_receipt_v2": "/schemas/action-receipt-v2.schema.json",
     "dsse_envelope_v1": "/schemas/dsse-envelope-v1.schema.json"
   },
-  "verifiers": ["watchman evidence verify", "watchman evidence verify-envelope", "watchman evidence serve", "watchman mediation verify", "cmd/watchman-verifier"],
   "known_open_boundaries": [
     "R-01: default sandbox.network_mode is inherit (enable deny, landlock/seccomp, or OS firewall/NetworkPolicy)",
     "R-02: default tls_interception.enabled is false (opaque CONNECT tunnels)",
-    "Native Linux Landlock/seccomp kernel execution and Windows T-14 runner require target-OS CI verification"
+    "SLH-DSA-SHAKE-128f has not yet undergone external NIST ACVP validation or third-party cryptographic audit"
   ]
 }

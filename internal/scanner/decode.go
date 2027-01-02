@@ -340,10 +340,19 @@ func decodeOnce(s string, includeURL bool) ([]decodedResult, bool) {
 	out = appendBase64Decodes(out, s)
 	out = appendBase32Decodes(out, s)
 	out = appendUTF16Decodes(out, s)
+	if len(s) >= 4 {
+		archBudget := maxArchiveOutputBytes
+		if peeled, ok := peelArchiveBytes([]byte(s), 0, &archBudget); !ok {
+			complete = false
+			out = append(out, peeled...)
+		} else {
+			out = append(out, peeled...)
+		}
+	}
 	if decoded := normalize.DecodeJSONUnicodeEscapes(s); decoded != s && decoded != "" {
 		out = append(out, decodedResult{text: decoded, encoding: encodingJSONUnicode})
 	}
-	if includeURL && strings.ContainsAny(s, "%+") {
+	if includeURL && !hasArchiveMagic([]byte(s)) && strings.ContainsAny(s, "%+") {
 		decoded := IterativeDecode(s)
 		if decoded != s && decoded != "" {
 			if normalize.QueryUnescapePartial(decoded) != decoded {
@@ -391,42 +400,63 @@ func normalizeHexToken(s string) string {
 }
 
 func appendBase64Decodes(out []decodedResult, s string) []decodedResult {
-	tryEnc := func(val string, enc *base64.Encoding) {
+	exactStd := false
+	exactURL := false
+	tryEnc := func(val string, enc *base64.Encoding) bool {
 		if val == "" {
-			return
+			return false
 		}
 		if decoded, err := enc.DecodeString(val); err == nil && len(decoded) > 0 {
 			out = append(out, decodedResult{text: string(decoded), encoding: encodingBase64})
+			return true
 		}
+		return false
 	}
 
-	tryEnc(s, base64.StdEncoding)
+	if tryEnc(s, base64.StdEncoding) {
+		exactStd = true
+	}
 	if !strings.ContainsRune(s, '=') {
-		tryEnc(s, base64.RawStdEncoding)
+		if tryEnc(s, base64.RawStdEncoding) {
+			exactStd = true
+		}
 	}
 	if strings.ContainsAny(s, "-_") {
-		tryEnc(s, base64.URLEncoding)
+		if tryEnc(s, base64.URLEncoding) {
+			exactURL = true
+		}
 		if !strings.ContainsRune(s, '=') {
-			tryEnc(s, base64.RawURLEncoding)
+			if tryEnc(s, base64.RawURLEncoding) {
+				exactURL = true
+			}
 		}
 	}
 
-	if normStd := normalizeEncodedToken(s, encodedTokenBase64Std); normStd != "" {
-		tryEnc(normStd, base64.StdEncoding)
-		if !strings.ContainsRune(normStd, '=') {
-			tryEnc(normStd, base64.RawStdEncoding)
+	// Only run separator-stripping speculative normalizers when the exact
+	// standard/URL decoding did not already succeed (otherwise '/' or '-'
+	// gets stripped from a valid encoding and produces corrupted bytes).
+	if !exactURL {
+		if normStd := normalizeEncodedToken(s, encodedTokenBase64Std); normStd != "" {
+			tryEnc(normStd, base64.StdEncoding)
+			if !strings.ContainsRune(normStd, '=') {
+				tryEnc(normStd, base64.RawStdEncoding)
+			}
 		}
 	}
-	if normURL := normalizeEncodedToken(s, encodedTokenBase64URL); normURL != "" {
-		tryEnc(normURL, base64.URLEncoding)
-		if !strings.ContainsRune(normURL, '=') {
-			tryEnc(normURL, base64.RawURLEncoding)
+	if !exactStd {
+		if normURL := normalizeEncodedToken(s, encodedTokenBase64URL); normURL != "" {
+			tryEnc(normURL, base64.URLEncoding)
+			if !strings.ContainsRune(normURL, '=') {
+				tryEnc(normURL, base64.RawURLEncoding)
+			}
 		}
 	}
-	if mixed := normalizeMixedBase64Token(s); mixed != "" {
-		tryEnc(mixed, base64.StdEncoding)
-		if !strings.ContainsRune(mixed, '=') {
-			tryEnc(mixed, base64.RawStdEncoding)
+	if !exactStd && !exactURL {
+		if mixed := normalizeMixedBase64Token(s); mixed != "" {
+			tryEnc(mixed, base64.StdEncoding)
+			if !strings.ContainsRune(mixed, '=') {
+				tryEnc(mixed, base64.RawStdEncoding)
+			}
 		}
 	}
 	return out

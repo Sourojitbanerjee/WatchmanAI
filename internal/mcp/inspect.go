@@ -544,8 +544,14 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 				updated := env
 				updated.Params = newParams
 				combined = decision.Combine(combined, decision.Warn(transport, "mcp_input", blockreason.DLPMatch, fmt.Sprintf("redacted %d credential(s) in %s arguments", count, params.Name)))
-				return combined, &updated, meta
+				return combined, attachMCPMediationMeta(cfg, &updated, params.Name, string(combined.Verdict), ins.AgentID), meta
 			}
+		}
+	}
+
+	if combined.Allowed && cfg.MediationEnvelope.Enabled {
+		if patched := attachMCPMediationMeta(cfg, &env, params.Name, string(combined.Verdict), ins.AgentID); patched != nil {
+			return combined, patched, meta
 		}
 	}
 

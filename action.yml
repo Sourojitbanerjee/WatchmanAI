@@ -1,5 +1,5 @@
 name: 'Watchman Agent Security Scan'
-description: 'Scan repository files and pull-request diffs for invisible Unicode injection, secret leaks, and AI-skill risks with optional SARIF 2.1.0 output.'
+description: 'Scan repos and PR diffs for hidden Unicode, secret leaks, and AI-skill risks with optional SARIF output.'
 author: 'Sourojit Banerjee'
 
 branding:

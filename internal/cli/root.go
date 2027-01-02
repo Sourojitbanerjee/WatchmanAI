@@ -18,6 +18,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/git"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/mediation"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/pqcrypto"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
 	cliruntime "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/runtime"
@@ -85,6 +86,7 @@ Quick start:
 		generate.Cmd(),
 		git.Cmd(),
 		mediation.Cmd(),
+		pqcrypto.Cmd(),
 		presets.Cmd(),
 		rules.Cmd(),
 		scan.Cmd(),

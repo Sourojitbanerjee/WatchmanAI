@@ -553,6 +553,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 			if !rd.Allowed {
 				return &redirectBlockedError{decision: rd}
 			}
+			attachMediationHeader(cfg, nextReq.Header, nextReq.Method, string(rd.Verdict), r.Header.Get(config.WatchmanAgentHeader), reqID, len(via))
 			if rSnap, ok := SnapshotFromResult(nextURL, rRes); ok {
 				dialSnapshot.Set(&rSnap)
 				*nextReq = *nextReq.WithContext(ContextWithDialSnapshot(nextReq.Context(), rSnap))

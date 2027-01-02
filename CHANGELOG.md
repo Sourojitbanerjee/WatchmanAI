@@ -8,6 +8,26 @@ Release tags use the form `vMAJOR.MINOR.PATCH`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
+### Fixed
+
+- Fixed `scripts/release-build.sh` emitting `dirty_tree: no`/`yes` instead of `dirty_tree: false`/`true`, which caused `scripts/verify-release.sh` in `Release build / Build and attest binaries` to fail on `v0.1.0`.
+- Shortened `action.yml` description from 143 to 104 characters so GitHub Marketplace Action publishing validation (`< 125` characters) passes.
+
+### Added
+
+- **Hybrid Post-Quantum Cryptography (`internal/pqcrypto`, `watchman pq`)** built solely on Go 1.26 stdlib (zero new dependencies):
+  - RFC 9180 HPKE hybrid KEM sealing: `mlkem768-x25519-shake256-aes256gcm` and `mlkem1024-p384-hkdfsha384-aes256gcm`.
+  - Pure-Go NIST FIPS 205 `SLH-DSA-SHAKE-128f` stateless hash-based signatures (`crypto/sha3.NewSHAKE256`).
+  - Dual-signature hybrid envelopes (`watchman.hybrid-sig/v1`) enforcing strict AND verification over `Ed25519` + `SLH-DSA-SHAKE-128f` and domain-separated `SHA-256 || SHA3-256`.
+  - Documentation in `docs/cryptography.md` (with honest non-overclaiming note on external NIST ACVP validation).
+- **RFC 9162 Dual-Hash Merkle Transparency Log (`internal/transparency`, `watchman evidence merkle`)** with `0x00`/`0x01` domain separation, dual `SHA-256` + `SHA3-256` roots, inclusion proofs, append-only consistency proofs, and optional Ed25519 / Hybrid PQ Signed Tree Heads.
+- **Recursive Archive Peeling (`internal/scanner/peel.go`)** wired into `decodeOnce`: bounded depth/byte/entry extraction of `gzip`, `zlib`, `bzip2`, `zip`, and `tar` wrappers inside encoded views, plus fail-closed incomplete signaling for `zstd`, `xz`, `7z`, `rar`, `lz4`, and encrypted ZIP members.
+- **End-to-end Mediation Envelopes**: redirect `hop` counter injection in `/fetch` `CheckRedirect` and signed `_meta["ai.watchman/mediation"]` injection in MCP `tools/call`.
+- **Browser WASM Verifier (`cmd/watchman-verifier-wasm`)** sharing `internal/verifiercore` for zero-server offline verification of DSSE v1, Hybrid PQ signatures, and RFC 9162 Merkle inclusion proofs.
+- Expanded `cmd/watchman-bench` to **50 offline vectors** adding archive evasion, hybrid PQ KEM/signatures, Merkle split-view detection, and mediation envelope checks.
+
 ## [0.1.0] - 2027-01-02
 
 ### Added

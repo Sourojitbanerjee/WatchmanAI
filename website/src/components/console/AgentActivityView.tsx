@@ -44,7 +44,7 @@ export function AgentActivityView() {
             Simulated <code>ConnRegistry</code> stream slots illustrating kill-switch teardown (<code>stream_cancelled</code>, <code>partial_forwarded</code>) and <code>sandbox.network_mode</code>.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 'var(--space-xs)' }}>
+        <div className={styles.btnRow}>
           <button type="button" className={cn(styles.ctrlBtn, styles.ctrlBtnDanger)} onClick={setAllKilled}>
             Simulate global KILL_SWITCH
           </button>
@@ -134,7 +134,7 @@ export function AgentActivityView() {
                       )}
                     </td>
                     <td aria-label={`Controls for ${s.agentId}`}>
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <div className={styles.btnRow}>
                         <button
                           type="button"
                           aria-label={st === 'contained' ? `Release ${s.agentId}` : `Contain ${s.agentId}`}

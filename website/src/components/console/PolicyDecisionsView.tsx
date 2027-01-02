@@ -54,7 +54,7 @@ export function PolicyDecisionsView() {
             <span className={styles.panelTitle}>Deterministic precedence simulator</span>
             <span className={styles.panelMeta}>Client-side simulation</span>
           </div>
-          <div className={styles.panelBody} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+          <div className={styles.panelBodyStack}>
             <div className={styles.toggleList}>
               <label className={styles.toggleRow}>
                 <span>Global or session kill switch active</span>

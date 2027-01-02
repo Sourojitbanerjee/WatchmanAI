@@ -9,7 +9,7 @@ import type { ConsoleEventRow, ConsoleVerdict, ConsoleViewId } from '../../data/
 import { ALL_REGISTERED_PATHS, NETWORK_INVENTORY_STATS } from '../../data/networkPaths';
 import { cn } from '../../lib/cn';
 import { gsap, prefersReducedMotion } from '../../lib/gsapEngine';
-import { KineticPill, LottieSeal, ScrambleLabel, SlidingNumber, SpotlightCard, VerdictBadge } from '../ui';
+import { SlidingNumber, VerdictBadge } from '../ui';
 import styles from './ConsoleViews.module.css';
 
 interface ConsoleOverviewProps {
@@ -21,75 +21,15 @@ const VERDICT_MATRIX: readonly {
   readonly displayLabel: string;
   readonly rank: string;
   readonly role: string;
-  readonly colorVar: string;
-  readonly spotColor: string;
+  readonly dot: 'solid' | 'ring' | 'muted' | 'hollow';
 }[] = [
-  {
-    verdict: 'KILL_SWITCH',
-    displayLabel: 'KILL_SWITCH',
-    rank: 'R1',
-    role: 'Emergency stop',
-    colorVar: 'var(--color-kill)',
-    spotColor: 'rgba(184, 143, 168, 0.12)',
-  },
-  {
-    verdict: 'CONTAIN',
-    displayLabel: 'CONTAIN',
-    rank: 'R2',
-    role: 'Session isolate',
-    colorVar: 'var(--color-contain)',
-    spotColor: 'rgba(194, 155, 130, 0.12)',
-  },
-  {
-    verdict: 'BLOCK',
-    displayLabel: 'BLOCK',
-    rank: 'R3',
-    role: 'Deny action',
-    colorVar: 'var(--color-block)',
-    spotColor: 'rgba(196, 136, 144, 0.12)',
-  },
-  {
-    verdict: 'REQUIRE_APPROVAL',
-    displayLabel: 'APPROVAL',
-    rank: 'R4',
-    role: 'Operator grant',
-    colorVar: 'var(--color-approve)',
-    spotColor: 'rgba(148, 174, 201, 0.12)',
-  },
-  {
-    verdict: 'WARN',
-    displayLabel: 'WARN',
-    rank: 'R5',
-    role: 'Permit + log',
-    colorVar: 'var(--color-warn)',
-    spotColor: 'rgba(196, 176, 139, 0.12)',
-  },
-  {
-    verdict: 'ALLOW',
-    displayLabel: 'ALLOW',
-    rank: 'R6',
-    role: 'Permit call',
-    colorVar: 'var(--color-allow)',
-    spotColor: 'rgba(137, 170, 158, 0.12)',
-  },
+  { verdict: 'KILL_SWITCH', displayLabel: 'KILL_SWITCH', rank: 'R1', role: 'Emergency stop', dot: 'solid' },
+  { verdict: 'CONTAIN', displayLabel: 'CONTAIN', rank: 'R2', role: 'Session isolate', dot: 'ring' },
+  { verdict: 'BLOCK', displayLabel: 'BLOCK', rank: 'R3', role: 'Deny action', dot: 'solid' },
+  { verdict: 'REQUIRE_APPROVAL', displayLabel: 'APPROVAL', rank: 'R4', role: 'Operator grant', dot: 'ring' },
+  { verdict: 'WARN', displayLabel: 'WARN', rank: 'R5', role: 'Permit + log', dot: 'muted' },
+  { verdict: 'ALLOW', displayLabel: 'ALLOW', rank: 'R6', role: 'Permit call', dot: 'hollow' },
 ];
-
-function colorForVerdict(v: ConsoleVerdict): string {
-  switch (v) {
-    case 'KILL_SWITCH':
-      return 'var(--color-kill)';
-    case 'CONTAIN':
-      return 'var(--color-contain)';
-    case 'BLOCK':
-      return 'var(--color-block)';
-    case 'REQUIRE_APPROVAL':
-      return 'var(--color-approve)';
-    case 'WARN':
-      return 'var(--color-warn)';
-    case 'ALLOW':
-      return 'var(--color-allow)';
-  }
-}
 
 function shortVerdict(v: ConsoleVerdict): string {
   return v === 'REQUIRE_APPROVAL' ? 'APPROVAL' : v;
@@ -149,12 +89,12 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
       }
       if (nodes.length > 0) {
         gsap.from(nodes, {
-          scale: 0.5,
+          scale: 0.6,
           opacity: 0,
           transformOrigin: 'center center',
-          duration: 0.42,
-          stagger: 0.045,
-          delay: 0.14,
+          duration: 0.36,
+          stagger: 0.04,
+          delay: 0.12,
           ease: 'power3.out',
           clearProps: 'transform,opacity',
         });
@@ -173,12 +113,9 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
     <>
       <header className={styles.viewHeader}>
         <div className={styles.headerText}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem' }}>
-            <LottieSeal tone="approve" size={22} />
-            <h1 className={styles.viewTitle}>Security boundary</h1>
-          </div>
+          <h1 className={styles.viewTitle}>Security boundary</h1>
           <p className={styles.viewSub}>
-            Derived from 7 repository fixtures, 2 modelled lifecycle states, <code>internal/egress/registry.go</code>, and receipt schema v2
+            7 repository fixtures, 2 modelled lifecycle states, <code>internal/egress/registry.go</code>, and receipt schema v2
           </p>
         </div>
         <div className={styles.headerActions}>
@@ -190,73 +127,55 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
             <Lock size={14} strokeWidth={1.6} aria-hidden="true" />
             <span>Simulate policy</span>
           </button>
-          <KineticPill
-            label="Open event ledger"
-            tone="light"
-            compact
+          <button
+            type="button"
+            className={styles.primaryBtn}
             onClick={() => onNavigate('events')}
-          />
+          >
+            <span>Open event ledger</span>
+            <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
         </div>
       </header>
 
-      {/* KPI Strip — Spotlight hover sheen + calm tabular Geist figures */}
+      {/* Monochrome frosted KPI cards */}
       <section aria-label="Boundary metrics" className={styles.kpiGrid}>
-        <SpotlightCard className={styles.kpiSpotlight}>
-          <div className={styles.kpiInner}>
-            <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-accent)' }} aria-hidden="true" />
-            <span className={styles.kpiLabel}>Registered egress paths</span>
-            <span className={styles.kpiValue}>
-              <SlidingNumber value={ALL_REGISTERED_PATHS.length} />
-            </span>
-            <span className={styles.kpiMeta}>
-              <ScrambleLabel text="internal/egress/registry.go" />
-            </span>
-          </div>
-        </SpotlightCard>
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Registered egress paths</span>
+          <span className={styles.kpiValue}>
+            <SlidingNumber value={ALL_REGISTERED_PATHS.length} />
+          </span>
+          <span className={styles.kpiMeta}>internal/egress/registry.go</span>
+        </div>
 
-        <SpotlightCard
-          className={styles.kpiSpotlight}
-          spotlightColor="rgba(137, 170, 158, 0.11)"
-        >
-          <div className={styles.kpiInner}>
-            <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-allow)' }} aria-hidden="true" />
-            <span className={styles.kpiLabel}>Fully enforced paths</span>
-            <span className={styles.kpiValue}>
-              <SlidingNumber value={enforcedCount} />
-            </span>
-            <span className={styles.kpiMeta}>{exceptionCount} exceptions tracked</span>
-          </div>
-        </SpotlightCard>
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Fully enforced paths</span>
+          <span className={styles.kpiValue}>
+            <SlidingNumber value={enforcedCount} />
+          </span>
+          <span className={styles.kpiMeta}>{exceptionCount} exceptions tracked</span>
+        </div>
 
-        <SpotlightCard
-          className={styles.kpiSpotlight}
-          spotlightColor="rgba(196, 176, 139, 0.11)"
-        >
-          <div className={styles.kpiInner}>
-            <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-warn)' }} aria-hidden="true" />
-            <span className={styles.kpiLabel}>Scenarios loaded</span>
-            <span className={styles.kpiValue}>7 + 2</span>
-            <span className={styles.kpiMeta}>7 documented · 2 modelled</span>
-          </div>
-        </SpotlightCard>
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Scenarios loaded</span>
+          <span className={styles.kpiValue}>7 + 2</span>
+          <span className={styles.kpiMeta}>7 documented · 2 modelled</span>
+        </div>
 
-        <SpotlightCard className={styles.kpiSpotlight}>
-          <div className={styles.kpiInner}>
-            <span className={styles.kpiRule} style={{ backgroundColor: 'var(--color-ink-2)' }} aria-hidden="true" />
-            <span className={styles.kpiLabel}>Receipt schema</span>
-            <span className={styles.kpiValue}>v2</span>
-            <span className={styles.kpiMeta}>Ed25519 · legacy v1 verifiable</span>
-          </div>
-        </SpotlightCard>
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Receipt schema</span>
+          <span className={styles.kpiValue}>v2</span>
+          <span className={styles.kpiMeta}>Ed25519 + SLH-DSA · Merkle</span>
+        </div>
       </section>
 
-      {/* Six-state enforcement matrix — 6 unmistakably distinct CVD-safe colors */}
+      {/* Minimal 6-state enforcement matrix */}
       <section className={styles.panel} aria-labelledby="matrix-heading">
         <div className={styles.panelHead}>
           <h2 id="matrix-heading" className={styles.panelTitle}>
-            Enforcement verdict model
+            Enforcement states
           </h2>
-          <span className={styles.panelMeta}>Select a state to filter Security events</span>
+          <span className={styles.panelMeta}>Select a state to filter events</span>
         </div>
         <div className={styles.panelBody}>
           <div className={styles.stateGrid}>
@@ -267,18 +186,20 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
                   key={item.verdict}
                   type="button"
                   className={styles.stateTile}
-                  style={
-                    {
-                      '--state-color': item.colorVar,
-                      '--state-spot': item.spotColor,
-                    } as React.CSSProperties
-                  }
                   onClick={() => onNavigate('events', undefined, item.verdict)}
                 >
-                  <span className={styles.stateTopBar} aria-hidden="true" />
                   <div className={styles.stateHeaderRow}>
                     <span className={styles.stateRank}>{item.rank}</span>
-                    <span className={styles.stateDot} aria-hidden="true" />
+                    <span
+                      className={cn(
+                        styles.stateDot,
+                        item.dot === 'solid' && styles.dotSolid,
+                        item.dot === 'ring' && styles.dotRing,
+                        item.dot === 'muted' && styles.dotMuted,
+                        item.dot === 'hollow' && styles.dotHollow,
+                      )}
+                      aria-hidden="true"
+                    />
                   </div>
                   <div className={styles.stateCountRow}>
                     <SlidingNumber value={count} className={styles.stateCount} />
@@ -295,16 +216,16 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
         </div>
       </section>
 
-      {/* Asymmetric telemetry plot (7 cols) + 27-cell discrete Egress Coverage (5 cols) */}
+      {/* Precedence plot + monochrome egress bar */}
       <div className={styles.gridAsym}>
         <section className={styles.panel} aria-labelledby="ribbon-heading">
           <div className={styles.panelHead}>
             <div className={styles.panelHeadStack}>
               <h2 id="ribbon-heading" className={styles.panelTitle}>
-                Evaluation precedence sequence
+                Evaluation precedence
               </h2>
               <span className={styles.panelSub}>
-                Higher tracks indicate stricter precedence (R1 overrides R2–R6)
+                Higher tracks indicate stricter priority (R1 overrides R2–R6)
               </span>
             </div>
             <span className={styles.panelMeta}>Seq 01–09</span>
@@ -314,18 +235,17 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
             <svg
               ref={chartRef}
               className={styles.timelineSvg}
-              viewBox="0 0 692 198"
+              viewBox="0 0 692 188"
               role="img"
               aria-label="Precedence plot of fixture scenarios 01 through 09 across enforcement ranks R1 through R6"
             >
               <defs>
                 <linearGradient id="wm-trace-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="rgba(108, 182, 255, 0.16)" />
-                  <stop offset="100%" stopColor="rgba(108, 182, 255, 0)" />
+                  <stop offset="0%" stopColor="rgba(245, 245, 245, 0.14)" />
+                  <stop offset="100%" stopColor="rgba(245, 245, 245, 0)" />
                 </linearGradient>
               </defs>
 
-              {/* Horizontal precedence rank guides */}
               {(
                 [
                   { label: 'R1', y: 28 },
@@ -342,50 +262,38 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
                     y1={row.y}
                     x2="668"
                     y2={row.y}
-                    stroke="rgba(244, 246, 250, 0.065)"
+                    stroke="rgba(255, 255, 255, 0.065)"
                     strokeWidth="1"
-                    strokeDasharray={row.label === 'R1' || row.label === 'R6' ? undefined : '2 4'}
+                    strokeDasharray={row.label === 'R1' || row.label === 'R6' ? undefined : '2 5'}
                   />
                   <text
                     x="14"
                     y={row.y + 4}
-                    fill="var(--color-muted)"
-                    fontFamily="var(--font-mono)"
-                    fontSize="11"
+                    fill="#737373"
+                    fontFamily="var(--font-code)"
+                    fontSize="12"
                   >
                     {row.label}
                   </text>
                 </g>
               ))}
 
-              {/* Subtle filled area under trace */}
               <path d={areaD} fill="url(#wm-trace-fill)" />
 
-              {/* Animated trace beam line */}
               <path
                 data-trace-line=""
                 d={pathD}
                 fill="none"
-                stroke="rgba(244, 246, 250, 0.28)"
-                strokeWidth="1.5"
+                stroke="#f5f5f5"
+                strokeWidth="1.75"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
 
-              {/* Sequence nodes */}
               {CONSOLE_EVENTS.map((ev, i) => {
                 const x = xForSeq(i);
                 const y = yForVerdict(ev.verdict);
-                const col = colorForVerdict(ev.verdict);
                 const isFocused = focusedEvent?.id === ev.id;
-                const tag =
-                  ev.verdict === 'REQUIRE_APPROVAL'
-                    ? 'APPR'
-                    : ev.verdict === 'KILL_SWITCH'
-                      ? 'KILL'
-                      : ev.verdict === 'CONTAIN'
-                        ? 'CONT'
-                        : ev.verdict;
                 return (
                   <g
                     key={ev.id}
@@ -394,60 +302,41 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
                     onMouseEnter={() => setHoveredEv(ev)}
                     onClick={() => onNavigate('events', ev.id)}
                   >
-                    <rect
-                      x={x - 32}
-                      y="16"
-                      width="64"
-                      height="180"
-                      fill="transparent"
-                    />
+                    <rect x={x - 32} y="16" width="64" height="168" fill="transparent" />
                     {isFocused && (
                       <line
                         x1={x}
                         y1="16"
                         x2={x}
                         y2="168"
-                        stroke={col}
+                        stroke="rgba(245, 245, 245, 0.32)"
                         strokeWidth="1"
-                        strokeOpacity="0.45"
-                        strokeDasharray="2 3"
+                        strokeDasharray="2 4"
                       />
                     )}
                     <circle
                       cx={x}
                       cy={y}
-                      r={isFocused ? 11 : 8}
-                      fill={col}
-                      fillOpacity={isFocused ? 0.22 : 0}
+                      r={isFocused ? 10 : 0}
+                      fill="rgba(245, 245, 245, 0.14)"
                     />
                     <circle
                       cx={x}
                       cy={y}
-                      r={isFocused ? 6 : 5}
-                      fill="var(--color-paper-deep)"
-                      stroke={col}
-                      strokeWidth="2.2"
+                      r={isFocused ? 5 : 4}
+                      fill={isFocused ? '#f5f5f5' : '#000000'}
+                      stroke="#f5f5f5"
+                      strokeWidth="1.5"
                     />
                     <text
                       x={x}
-                      y="177"
+                      y="182"
                       textAnchor="middle"
-                      fill={isFocused ? 'var(--color-ink)' : 'var(--color-muted)'}
-                      fontFamily="var(--font-mono)"
-                      fontSize="11"
+                      fill={isFocused ? '#f5f5f5' : '#737373'}
+                      fontFamily="var(--font-code)"
+                      fontSize="12"
                     >
                       0{ev.seq}
-                    </text>
-                    <text
-                      x={x}
-                      y="192"
-                      textAnchor="middle"
-                      fill={isFocused ? col : 'var(--color-faint)'}
-                      fontFamily="var(--font-mono)"
-                      fontSize="9.5"
-                      fontWeight={isFocused ? '600' : '400'}
-                    >
-                      {tag}
                     </text>
                   </g>
                 );
@@ -477,28 +366,27 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
           </div>
         </section>
 
-        {/* Egress Coverage — 27 crisp discrete cells matching the main site 1:1 */}
         <section className={styles.panel} aria-labelledby="egress-heading">
           <div className={styles.panelHead}>
             <div className={styles.panelHeadStack}>
               <h2 id="egress-heading" className={styles.panelTitle}>
                 Egress coverage
               </h2>
-              <span className={styles.panelSub}>27 registered paths in internal/egress</span>
+              <span className={styles.panelSub}>27 registered paths</span>
             </div>
             <button
               type="button"
               className={styles.textLinkBtn}
               onClick={() => onNavigate('system')}
             >
-              Inspect registry
+              Registry
               <ArrowRight size={12} strokeWidth={1.7} aria-hidden="true" />
             </button>
           </div>
           <div className={styles.panelBody}>
             <div className={styles.coverageSummary}>
               <span className={styles.coverageBig}>66.7%</span>
-              <span className={styles.coverageCaption}>fully enforced · 18 of 27 paths</span>
+              <span className={styles.coverageCaption}>18 of 27 enforced</span>
             </div>
 
             <div className={styles.discreteBar} aria-hidden="true">
@@ -543,18 +431,18 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
             </div>
 
             <p className={styles.riskNote}>
-              Open owner risks: <code>R-01</code> (default <code>inherit</code> child sockets) and <code>R-02</code> (opaque HTTPS CONNECT payloads).
+              Open boundaries: <code>R-01</code> (default <code>inherit</code> child sockets) and <code>R-02</code> (opaque HTTPS CONNECT payloads).
             </p>
           </div>
         </section>
       </div>
 
-      {/* Bottom asymmetric tables */}
+      {/* Bottom tables */}
       <div className={styles.gridAsym}>
         <section className={styles.panel} aria-labelledby="recent-heading">
           <div className={styles.panelHead}>
             <h2 id="recent-heading" className={styles.panelTitle}>
-              Documented fixture evaluations
+              Fixture evaluations
             </h2>
             <button
               type="button"
@@ -605,7 +493,7 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
         <section className={styles.panel} aria-labelledby="platform-heading">
           <div className={styles.panelHead}>
             <h2 id="platform-heading" className={styles.panelTitle}>
-              Platform isolation matrix
+              Platform isolation
             </h2>
             <button
               type="button"

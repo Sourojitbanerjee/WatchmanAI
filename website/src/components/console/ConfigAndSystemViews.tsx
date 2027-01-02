@@ -28,18 +28,18 @@ export function ConfigurationView() {
             <span className={styles.panelTitle}>{active.filename}</span>
             <span className={styles.panelMeta}>mode: {active.mode}</span>
           </div>
-          <div className={styles.panelBody} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+          <div className={styles.panelBodyStack}>
             <p className={styles.noteText}>{active.summary}</p>
-            <div className={styles.kpiGrid} style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-              <div className={styles.kpiCard}>
+            <div className={styles.miniKpiGrid}>
+              <div className={styles.miniKpi}>
                 <span className={styles.kpiLabel}>enforce</span>
                 <span className={styles.monoCell}>{String(active.enforce)}</span>
               </div>
-              <div className={styles.kpiCard}>
+              <div className={styles.miniKpi}>
                 <span className={styles.kpiLabel}>response_scanning</span>
                 <span className={styles.monoCell}>{active.responseScan}</span>
               </div>
-              <div className={styles.kpiCard}>
+              <div className={styles.miniKpi}>
                 <span className={styles.kpiLabel}>mcp_tool_policy</span>
                 <span className={styles.monoCell}>{active.mcpToolPolicy}</span>
               </div>
@@ -53,7 +53,7 @@ export function ConfigurationView() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+        <div className={styles.stackCol}>
           <div className={styles.panel}>
             <div className={styles.panelHead}>
               <span className={styles.panelTitle}>Built-in presets (7)</span>
@@ -117,13 +117,13 @@ export function SystemStatusView() {
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
           <span className={styles.kpiLabel}>Release status</span>
-          <span className={styles.kpiValue}>Pre-1.0</span>
-          <span className={styles.kpiMeta}>Source only · no published binaries</span>
+          <span className={styles.kpiValue}>v0.2.0</span>
+          <span className={styles.kpiMeta}>Apache-2.0 · signed archives</span>
         </div>
         <div className={styles.kpiCard}>
           <span className={styles.kpiLabel}>Go toolchain</span>
           <span className={styles.kpiValue}>1.26.12</span>
-          <span className={styles.kpiMeta}>gobwas/ws v1.6.0 (GO-2026-7150 fixed)</span>
+          <span className={styles.kpiMeta}>5 direct deps</span>
         </div>
         <div className={styles.kpiCard}>
           <span className={styles.kpiLabel}>Open owner risks</span>

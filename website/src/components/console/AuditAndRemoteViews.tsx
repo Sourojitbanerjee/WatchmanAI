@@ -35,7 +35,7 @@ export function AuditEvidenceView() {
             Schema v2 receipts, lifetime-exclusive writer lock (<code>flock</code> / <code>LockFileEx</code>), and offline verification states.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 'var(--space-xs)', flexWrap: 'wrap' }}>
+        <div className={styles.btnRow}>
           <button
             type="button"
             className={cn(styles.ctrlBtn, mode === 'intact' && styles.ctrlBtnActive)}

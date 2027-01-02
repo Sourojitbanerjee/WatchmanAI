@@ -118,10 +118,10 @@ export function App() {
                 minHeight: '100svh',
                 display: 'grid',
                 placeItems: 'center',
-                backgroundColor: '#05070d',
-                color: '#9aa1b2',
-                fontFamily: 'var(--font-code)',
-                fontSize: '13px',
+                backgroundColor: '#000000',
+                color: '#737373',
+                fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace',
+                fontSize: '0.75rem',
               }}
             >
               Loading Watchman Console…

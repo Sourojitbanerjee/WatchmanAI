@@ -114,8 +114,8 @@ export function ConsoleApp({
     <>
       <div className={styles.brandRow}>
         <button type="button" className={styles.brandBtn} onClick={() => navigate('overview')}>
-          <WatchmanMark size={18} />
-          <span className={styles.brandName}>Watchman</span>
+          <WatchmanMark size={24} tone="dark" />
+          <span className={styles.brandName}>WatchmanAI</span>
         </button>
         <span className={styles.schemaTag}>v2</span>
       </div>
@@ -163,13 +163,18 @@ export function ConsoleApp({
           <ArrowLeft size={14} strokeWidth={1.6} aria-hidden="true" />
           <span>Back to website</span>
         </button>
-        <p className={styles.sideNote}>Local fixture mode · No daemon connected</p>
+        <p className={styles.sideNote}>Sample fixtures · no live daemon</p>
       </div>
     </>
   );
 
   return (
     <div className={styles.shell}>
+      <div className={styles.ambient} aria-hidden="true">
+        <div className={styles.ambientKey} />
+        <div className={styles.ambientFill} />
+        <div className={styles.ambientDither} />
+      </div>
       <aside className={styles.sidebar}>{renderNav('desktop')}</aside>
 
       {drawerOpen && (

@@ -2,10 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 
-/* Self-hosted WatchmanAI typography stack:
- * - Satoshi (400 / 500 / 700, ITF Free Font License, /public/fonts): display, UI & all card typography
- * - Inter Variable w/ opsz: optical fallback
- * - Geist Mono Variable: strictly for CLI commands, HTTP headers, and hash digests
+/* Self-hosted WatchmanAI typography stack (blending Apple SF Pro / t3.codes precision):
+ * - Native -apple-system (SF Pro) -> self-hosted Inter Variable w/ opsz -> Satoshi fallback
+ * - Native SF Mono / ui-monospace -> self-hosted Geist Mono Variable
  */
 import './styles/tokens.css';
 

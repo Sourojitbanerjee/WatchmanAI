@@ -47,7 +47,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
           className="wm-release-pill"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
         >
           <span className="wm-live-dot" aria-hidden="true" />
           <span className="wm-shimmer-text">v0.2.0 · Open-source Apache-2.0</span>
@@ -57,27 +57,29 @@ export function Hero({ onOpenConsole }: HeroProps) {
         <m.h1
           id="hero-title"
           className="wm-hero-h1"
-          initial={{ opacity: 0, y: 18, filter: 'blur(8px)' }}
-          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-          transition={{ duration: 0.65, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.58, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
         >
-          The firewall built for AI agents.
+          The firewall built
+          <br />
+          for AI agents.
         </m.h1>
 
         <m.p
           className="wm-hero-sub"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.52, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
         >
-          WatchmanAI sits between Claude Code, Cursor, MCP servers, or Python agents and the internet—blocking leaked API keys, cloud SSRF, and malicious tools in microseconds.
+          One fast Go binary between Claude Code, Cursor, MCP servers, or Python agents and the internet—blocking leaked keys, cloud SSRF, and bad tools in microseconds.
         </m.p>
 
         <m.div
           className="wm-hero-cta"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.48, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
         >
           <button
             type="button"
@@ -96,7 +98,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
           className="wm-cmd-line"
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.42, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
           <code>
             <span style={{ color: 'var(--tx-mu)', marginRight: '8px' }} aria-hidden="true">$</span>
@@ -113,13 +115,19 @@ export function Hero({ onOpenConsole }: HeroProps) {
         </m.div>
       </div>
 
+      {/* Unified non-overlapping Liquid Glass split window (zero text bleed, 100% readable) */}
       <div className="wm-h1-stage">
         <m.div
-          className="wm-h1-win"
-          initial={{ opacity: 0, rotateX: 9, y: 34 }}
-          animate={{ opacity: 1, rotateX: 0, y: 0 }}
-          transition={{ duration: 1.25, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="wm-hero-shell wm-liquid-shell"
+          initial={{ opacity: 0, y: 26, rotateX: 4 }}
+          animate={{ opacity: 1, y: 0, rotateX: 0 }}
+          transition={{ duration: 0.9, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
         >
+          <span className="wm-liquid-rim" aria-hidden="true" />
+          <span className="wm-corner-catch wm-catch-l" aria-hidden="true" />
+          <span className="wm-corner-catch wm-catch-r" aria-hidden="true" />
+
+          {/* Left Icon Rail */}
           <div className="wm-rail" aria-hidden="true">
             <div style={{ marginBottom: '6px' }}>
               <WatchmanMark size={22} tone="dark" />
@@ -131,96 +139,93 @@ export function Hero({ onOpenConsole }: HeroProps) {
             <span className="wm-ri"><Lock size={15} strokeWidth={1.6} /></span>
           </div>
 
-          <div className="wm-win-main">
-            <div className="wm-sv-top">
-              <div className="wm-sv-top-l">
-                <span>Mediated traffic</span>
-                <span className="wm-cnt">05 fixtures</span>
+          {/* Center Ledger + Right Inspector side-by-side — ZERO overlap */}
+          <div className="wm-hero-grid-shell">
+            <div className="wm-win-ledger">
+              <div className="wm-sv-top">
+                <div className="wm-sv-top-l">
+                  <span>Mediated traffic</span>
+                  <span className="wm-cnt">5 fixtures</span>
+                </div>
+                <span className="wm-acc">p50 14 µs</span>
               </div>
-              <span className="wm-acc">p50 14 µs</span>
+
+              <div role="tablist" aria-label="Mediated request fixtures" className="wm-tr-list">
+                {HERO_CASES.map((item) => {
+                  const isSelected = item.id === active.id;
+                  const blocked = item.tone === 'bad';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      className={`wm-tr${isSelected ? ' is-active' : ''}`}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <span
+                        className={`wm-tr-dot ${blocked ? 'solid' : 'hollow'}`}
+                        aria-hidden="true"
+                      />
+                      <span className="wm-tr-stack">
+                        <span className="wm-tr-name">{item.label}</span>
+                        <span className="wm-tr-sub">{item.source}</span>
+                      </span>
+                      <span className={`wm-sp ${blocked ? 'solid' : 'quiet'}`}>
+                        {blocked ? (
+                          <ShieldX size={11} strokeWidth={2} aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck size={11} strokeWidth={1.8} aria-hidden="true" />
+                        )}
+                        {item.shortTag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="wm-ledger-foot">
+                <span className="wm-skel" style={{ width: '56px' }} aria-hidden="true" />
+                <span>Static fixture preview · select a row to inspect</span>
+              </div>
             </div>
 
-            <div role="tablist" aria-label="Mediated request fixtures">
-              {HERO_CASES.map((item) => {
-                const isSelected = item.id === active.id;
-                const blocked = item.tone === 'bad';
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    className={`wm-tr${isSelected ? ' is-active' : ''}`}
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <span
-                      className={`wm-tr-dot ${blocked ? 'solid' : 'hollow'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="wm-tr-name">{item.label}</span>
-                    <span className="wm-tr-path">{item.source}</span>
-                    <span className={`wm-sp ${blocked ? 'solid' : 'quiet'}`}>
-                      {blocked ? <ShieldX size={11} strokeWidth={2} /> : <ShieldCheck size={11} strokeWidth={1.8} />}
-                      {item.shortTag}
+            <div className="wm-win-inspector" role="tabpanel">
+              <AnimatePresence mode="wait" initial={false}>
+                <m.div
+                  key={active.id}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="wm-insp-inner"
+                >
+                  <div className="wm-insp-top">
+                    <span className="wm-insp-label">Decision · {active.shortTag}</span>
+                    <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>
+                      {isBlocked ? 'Blocked' : 'Allowed'}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '12px 16px',
-                borderTop: '1px solid var(--line-row)',
-                fontSize: '11.5px',
-                color: 'var(--tx-mu)',
-              }}
-            >
-              <span className="wm-skel" style={{ width: '64px' }} aria-hidden="true" />
-              <span>Static fixture preview · select any row to inspect decision</span>
+                  <h2 className="wm-insp-title">{active.title}</h2>
+                  <p className="wm-insp-desc">{active.summary}</p>
+
+                  <pre className="wm-insp-code">
+                    <code>
+                      <span className="wm-code-req">{active.requestLine}</span>
+                      {'\n'}
+                      <span className="wm-code-hdr">{active.headerLine}</span>
+                    </code>
+                  </pre>
+
+                  <div className="wm-insp-foot">
+                    <span className="wm-insp-checks">{active.checks.join(' · ')}</span>
+                    <span className="wm-acc">{isBlocked ? 'Receipt logged' : 'Signed header'}</span>
+                  </div>
+                </m.div>
+              </AnimatePresence>
             </div>
           </div>
-        </m.div>
-
-        <m.div
-          className="wm-h1-disc"
-          initial={{ opacity: 0, y: 42 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1.1, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <span className="wm-disc-rim" aria-hidden="true" />
-          <AnimatePresence mode="wait" initial={false}>
-            <m.div
-              key={active.id}
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <div className="wm-disc-meta">
-                <span>Inspector · {active.shortTag}</span>
-                <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>
-                  {isBlocked ? 'Blocked' : 'Allowed'}
-                </span>
-              </div>
-              <div className="wm-disc-title">{active.title}</div>
-              <p className="wm-disc-desc">{active.summary}</p>
-              <pre className="wm-disc-code">
-                <code>
-                  <span style={{ color: '#f5f5f7' }}>{active.requestLine}</span>
-                  {'\n'}
-                  <span style={{ color: '#a8a8b2' }}>{active.headerLine}</span>
-                </code>
-              </pre>
-              <div className="wm-disc-foot">
-                <span>{active.checks.join(' · ')}</span>
-                <span className="wm-acc">{isBlocked ? 'Receipt logged' : 'Signed header'}</span>
-              </div>
-            </m.div>
-          </AnimatePresence>
         </m.div>
       </div>
     </section>

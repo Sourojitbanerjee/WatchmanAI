@@ -929,15 +929,15 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: 4px;
 }
 
 .wm-tr-name {
   font-family: var(--font-sans);
-  font-size: var(--t-body);
+  font-size: var(--t-meta);
   font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   color: #f5f5f5;
   white-space: nowrap;
   overflow: hidden;
@@ -945,9 +945,9 @@
 }
 
 .wm-tr-sub {
-  font-family: var(--font-code);
+  font-family: var(--font-sans);
   font-size: var(--t-meta);
-  line-height: 1.25;
+  line-height: 1.3;
   color: var(--tx-mu);
   white-space: nowrap;
   overflow: hidden;
@@ -979,7 +979,7 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  gap: var(--s2);
+  gap: var(--s3);
 }
 
 .wm-insp-top {
@@ -992,48 +992,69 @@
 }
 
 .wm-insp-label {
+  font-family: var(--font-code);
   font-size: var(--t-meta);
   font-weight: 500;
-  color: var(--tx-cnt);
+  color: var(--tx-mu);
+}
+
+.wm-insp-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
 }
 
 .wm-insp-title {
-  font-size: var(--t-title);
+  font-size: var(--t-body);
   font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
   color: #f5f5f5;
 }
 
 .wm-insp-desc {
-  font-size: var(--t-body);
+  font-size: var(--t-meta);
   line-height: 1.5;
   color: var(--tx-cnt);
 }
 
-.wm-insp-code {
-  margin: 0;
-  padding: var(--s2);
+.wm-insp-trace {
+  display: flex;
+  flex-direction: column;
   border-radius: var(--r1);
-  background: rgba(0, 0, 0, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  font-family: var(--font-code);
-  font-size: var(--t-meta);
-  line-height: 1.6;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  background: rgba(0, 0, 0, 0.56);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  overflow: hidden;
 }
 
-.wm-code-req { color: #f5f5f5; }
-.wm-code-hdr { color: var(--tx-cnt); }
+.wm-trace-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line-row);
+}
+
+.wm-trace-row:last-child { border-bottom: 0; }
+
+.wm-trace-k {
+  font-size: var(--t-meta);
+  color: var(--tx-mu);
+}
+
+.wm-trace-row code {
+  font-family: var(--font-code);
+  font-size: var(--t-meta);
+  line-height: 1.4;
+  color: #f5f5f5;
+  overflow-wrap: anywhere;
+}
 
 .wm-insp-foot {
   margin-top: auto;
   padding-top: var(--s2);
   border-top: 1px solid var(--line-row);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--s2);

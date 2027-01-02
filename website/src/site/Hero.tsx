@@ -175,8 +175,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
               </div>
 
               <div className="wm-ledger-foot">
-                <span className="wm-skel" aria-hidden="true" />
-                <span>Static fixture preview · select a row to inspect</span>
+                <span>Sample traffic · pick a row</span>
               </div>
             </div>
 
@@ -191,26 +190,30 @@ export function Hero({ onOpenConsole }: HeroProps) {
                   className="wm-insp-inner"
                 >
                   <div className="wm-insp-top">
-                    <span className="wm-insp-label">Decision · {active.shortTag}</span>
+                    <span className="wm-insp-label">{active.shortTag}</span>
                     <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>
-                      {isBlocked ? 'Blocked' : 'Allowed'}
+                      {active.verdict}
                     </span>
                   </div>
 
-                  <h2 className="wm-insp-title">{active.title}</h2>
-                  <p className="wm-insp-desc">{active.summary}</p>
+                  <div className="wm-insp-body">
+                    <h2 className="wm-insp-title">{active.title}</h2>
+                    <p className="wm-insp-desc">{active.summary}</p>
+                  </div>
 
-                  <pre className="wm-insp-code">
-                    <code>
-                      <span className="wm-code-req">{active.requestLine}</span>
-                      {'\n'}
-                      <span className="wm-code-hdr">{active.headerLine}</span>
-                    </code>
-                  </pre>
+                  <div className="wm-insp-trace">
+                    <div className="wm-trace-row">
+                      <span className="wm-trace-k">Request</span>
+                      <code>{active.requestLine}</code>
+                    </div>
+                    <div className="wm-trace-row">
+                      <span className="wm-trace-k">Result</span>
+                      <code>{active.headerLine}</code>
+                    </div>
+                  </div>
 
                   <div className="wm-insp-foot">
-                    <span className="wm-insp-checks">{active.checks.join(' · ')}</span>
-                    <span className="wm-acc">{isBlocked ? 'Receipt logged' : 'Signed header'}</span>
+                    <span className="wm-insp-checks">{active.receiptStatus}</span>
                   </div>
                 </m.div>
               </AnimatePresence>

@@ -81,7 +81,7 @@ export function SecurityBand() {
               <div key={p.id} className="wm-exc-item">
                 <code>{p.id}</code>
                 <span className={`wm-sp ${p.status === 'UNPROTECTED' ? 'solid' : p.status === 'PARTIAL' ? 'ring' : 'quiet'}`}>
-                  {p.status}
+                  {p.status.charAt(0) + p.status.slice(1).toLowerCase()}
                 </span>
                 <p>{p.note}</p>
               </div>

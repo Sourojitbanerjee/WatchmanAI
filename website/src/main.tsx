@@ -2,13 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 
-/* Clean-slate typography stack:
- * - Geist Variable: crisp Swiss-geometric display & UI sans
- * - Geist Mono Variable: engineered monospace for code, headers, and receipts
+/* Self-hosted WatchmanAI typography stack:
+ * - Satoshi (400 / 500 / 700, ITF Free Font License, /public/fonts): display, UI & all card typography
+ * - Inter Variable w/ opsz: optical fallback
+ * - Geist Mono Variable: strictly for CLI commands, HTTP headers, and hash digests
  */
 import './styles/tokens.css';
 
-import '@fontsource-variable/geist';
+import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/geist-mono';
 
 import './styles/base.css';

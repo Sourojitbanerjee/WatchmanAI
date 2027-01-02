@@ -201,7 +201,9 @@ export function Hero({ onOpenConsole }: HeroProps) {
             >
               <div className="wm-disc-meta">
                 <span>Inspector · {active.shortTag}</span>
-                <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>{active.verdict}</span>
+                <span className={`wm-sp ${isBlocked ? 'solid' : 'quiet'}`}>
+                  {isBlocked ? 'Blocked' : 'Allowed'}
+                </span>
               </div>
               <div className="wm-disc-title">{active.title}</div>
               <p className="wm-disc-desc">{active.summary}</p>
@@ -214,7 +216,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
               </pre>
               <div className="wm-disc-foot">
                 <span>{active.checks.join(' · ')}</span>
-                <span className="wm-acc">{active.receiptStatus}</span>
+                <span className="wm-acc">{isBlocked ? 'Receipt logged' : 'Signed header'}</span>
               </div>
             </m.div>
           </AnimatePresence>

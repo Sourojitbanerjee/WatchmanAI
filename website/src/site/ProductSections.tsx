@@ -153,23 +153,23 @@ export function PinnedWorkflows() {
 
           <div className="wm-plate" aria-label="Archive peeling trace">
             <div className="wm-dx-top">
-              <strong>peel-pipeline</strong>
-              <span className="wm-sp solid">dlp_match</span>
+              <strong>Archive inspection</strong>
+              <span className="wm-sp solid">Blocked</span>
             </div>
             <div className="wm-ln-row">
-              <span>00 · raw request body</span>
-              <span className="wm-ln-k">base64 · 2.4 KB</span>
+              <span>Raw request body</span>
+              <span className="wm-ln-k">Base64 · 2.4 KB</span>
             </div>
             <div className="wm-ln-row">
-              <span>01 · decoded stream</span>
-              <span className="wm-ln-k">gzip magic 1f 8b</span>
+              <span>Decoded stream</span>
+              <span className="wm-ln-k">gzip container</span>
             </div>
             <div className="wm-ln-row">
-              <span>02 · extracted member</span>
+              <span>Extracted file</span>
               <span className="wm-ln-k">tar · .env.prod</span>
             </div>
             <div className="wm-ln-row emphasis">
-              <span>03 · scanner match</span>
+              <span>Scanner match</span>
               <span className="wm-sp solid">API key redacted</span>
             </div>
           </div>
@@ -191,14 +191,14 @@ export function PinnedWorkflows() {
 
           <div className="wm-plate" aria-label="Policy precedence ladder">
             <div className="wm-dx-top">
-              <strong>decision-precedence</strong>
-              <span className="wm-acc">6 invariants</span>
+              <strong>Decision precedence</strong>
+              <span className="wm-acc">6 levels</span>
             </div>
             {PRECEDENCE.map((r) => (
               <div key={r.name} className={`wm-ln-row${'active' in r && r.active ? ' emphasis' : ''}`}>
-                <span style={{ fontFamily: 'var(--font-code)', fontSize: '12px' }}>
-                  <span style={{ color: 'var(--tx-mu)', marginRight: '10px' }}>{r.rank}</span>
-                  {r.name}
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', fontWeight: 500 }}>
+                  <span style={{ color: '#7d7d86', marginRight: '12px', fontVariantNumeric: 'tabular-nums' }}>{r.rank}</span>
+                  {r.name.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
                 </span>
                 <span className="wm-ln-k">{r.note}</span>
               </div>
@@ -243,21 +243,21 @@ export function PinnedWorkflows() {
 
           <div className="wm-plate" aria-label="Interactive approval preview">
             <div className="wm-dx-top">
-              <strong>tools/call · deploy_service</strong>
+              <strong>Deploy service approval</strong>
               <span className={`wm-sp ${approval === 'approved' ? 'quiet' : approval === 'denied' ? 'solid' : 'ring'}`}>
-                {approval === 'approved' ? 'GRANTED' : approval === 'denied' ? 'DENIED' : 'HELD'}
+                {approval === 'approved' ? 'Approved' : approval === 'denied' ? 'Denied' : 'Waiting'}
               </span>
             </div>
             <div className="wm-ln-row">
-              <span>environment</span>
-              <span className="wm-acc">production</span>
+              <span>Environment</span>
+              <span className="wm-acc">Production</span>
             </div>
             <div className="wm-ln-row">
-              <span>policy rule</span>
-              <span className="wm-ln-k">require_approval</span>
+              <span>Policy rule</span>
+              <span className="wm-ln-k">Requires operator sign-off</span>
             </div>
             <div className={`wm-ln-row ${approval === 'approved' ? 'quiet' : approval === 'denied' ? 'emphasis' : ''}`}>
-              <span>status</span>
+              <span>Status</span>
               <span className="wm-ln-k">
                 {approval === 'approved'
                   ? 'Single-use grant verified · dispatched'
@@ -290,24 +290,24 @@ export function PinnedWorkflows() {
 
           <div className="wm-plate" aria-label="Merkle receipt chain verification">
             <div className="wm-dx-top">
-              <strong>merkle-receipt-chain</strong>
+              <strong>Signed receipt chain</strong>
               <span className={`wm-sp ${tampered ? 'solid' : 'quiet'}`}>
-                {tampered ? 'INVALID · TAMPERED' : 'VALID · INTACT'}
+                {tampered ? 'Tampered' : 'Verified'}
               </span>
             </div>
             <div className="wm-ln-row">
-              <span>seq 01 · search()</span>
-              <span className="wm-acc">9a4f…c102</span>
+              <span>Entry 01 · Search query</span>
+              <code className="wm-mono" style={{ color: '#9e9ea7' }}>9a4f…c102</code>
             </div>
             <div className={`wm-ln-row${tampered ? ' emphasis' : ''}`}>
-              <span>seq 02 · {tampered ? 'search() · bit flipped' : 'fetch_docs()'}</span>
+              <span>Entry 02 · {tampered ? 'Modified record' : 'Fetch docs'}</span>
               <span className={`wm-sp ${tampered ? 'solid' : 'quiet'}`}>
-                {tampered ? 'FAIL' : '4d18…e7b9'}
+                {tampered ? 'Hash mismatch' : '4d18…e7b9'}
               </span>
             </div>
             <div className={`wm-ln-row${tampered ? ' emphasis' : ''}`}>
-              <span>seq 03 · send_secret() · block</span>
-              <span className="wm-ln-k">{tampered ? 'prev hash mismatch' : 'prev 4d18…e7b9'}</span>
+              <span>Entry 03 · Secret blocked</span>
+              <span className="wm-ln-k">{tampered ? 'Chain broken' : 'Links to 4d18…e7b9'}</span>
             </div>
           </div>
         </article>
@@ -333,7 +333,7 @@ export function BentoGrid() {
 
         <div className="wm-hair-grid">
           <article className="wm-cell span-8">
-            <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.7} /> transports</span>
+            <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.7} /> Transports</span>
             <h3>HTTP, WebSocket, SSE, MCP, A2A &amp; Scan API</h3>
             <p>
               Mediate every agent transport from one daemon, including bidirectional MCP inspection and a rate-limited POST /api/v1/scan endpoint for CI and evaluation pipelines.
@@ -346,7 +346,7 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell">
-            <span className="wm-cell-k"><Lock size={14} strokeWidth={1.7} /> confinement</span>
+            <span className="wm-cell-k"><Lock size={14} strokeWidth={1.7} /> Confinement</span>
             <h3>OS-level sandboxing</h3>
             <p>Confine files and sockets before execve across Linux, macOS, and Windows.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -357,12 +357,12 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell">
-            <span className="wm-cell-k"><Gauge size={14} strokeWidth={1.7} /> budgets</span>
+            <span className="wm-cell-k"><Gauge size={14} strokeWidth={1.7} /> Budgets</span>
             <h3>Spending &amp; loop caps</h3>
             <p>Stop runaway tool loops before they drain API credits.</p>
             <div className="wm-cell-foot">
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--tx-mu)', fontFamily: 'var(--font-code)' }}>
-                <span>session_budget</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--tx-mu)', fontFamily: 'var(--font-sans)' }}>
+                <span>Session budget</span>
                 <span className="wm-acc">68%</span>
               </div>
               <div className="wm-bar-track"><span className="wm-bar-fill" /></div>
@@ -370,7 +370,7 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell">
-            <span className="wm-cell-k"><Archive size={14} strokeWidth={1.7} /> contracts</span>
+            <span className="wm-cell-k"><Archive size={14} strokeWidth={1.7} /> Contracts</span>
             <h3>Learn &amp; lock manifests</h3>
             <p>Sign approved tool schemas and escalate tainted inputs automatically.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -380,7 +380,7 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell">
-            <span className="wm-cell-k"><FileCheck2 size={14} strokeWidth={1.7} /> telemetry</span>
+            <span className="wm-cell-k"><FileCheck2 size={14} strokeWidth={1.7} /> Telemetry</span>
             <h3>Native OTLP &amp; SIEM sinks</h3>
             <p>Stream structured decisions to OpenTelemetry, Prometheus, Syslog, Splunk, or Elastic.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -391,7 +391,7 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell span-6">
-            <span className="wm-cell-k"><ShieldCheck size={14} strokeWidth={1.7} /> install</span>
+            <span className="wm-cell-k"><ShieldCheck size={14} strokeWidth={1.7} /> Install</span>
             <h3>Start in under a minute</h3>
             <p>Wrap Claude Code, install via Go 1.26+, download a signed binary, or run non-root Docker.</p>
             <div className="wm-cell-foot">
@@ -419,7 +419,7 @@ export function BentoGrid() {
           </article>
 
           <article className="wm-cell span-6">
-            <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.7} /> supply chain</span>
+            <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.7} /> Supply chain</span>
             <h3>Minimal dependencies, zero paywall</h3>
             <p>Auditable Go codebase with signed cross-platform archives, CycloneDX 1.6 SBOMs, Helm chart, and browser WASM verifier.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>

@@ -5,6 +5,30 @@
  * monochrome luminance scale calibrated for absolute clarity and calm.
  * ========================================================================== */
 
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/satoshi-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @property --wm-angle {
   syntax: '<angle>';
   inherits: false;
@@ -37,7 +61,7 @@
   --mid: #c2c2ca;
   --lo: #6c6c75;
 
-  --font-sans: "Geist Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Satoshi", "Inter Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -204,7 +228,7 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
 }
 
-/* Monochrome Precision Pills — Contrast + Weight carry meaning, NOT traffic lights */
+/* Inline App Pills — Satoshi 500 sentence case, airy micro-proportions */
 .wm-sp {
   display: inline-flex;
   align-items: center;
@@ -214,8 +238,10 @@
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
-  font-size: 11.5px;
+  font-family: var(--font-sans);
+  font-size: 11.8px;
   font-weight: 500;
+  letter-spacing: 0;
   line-height: 1;
   color: var(--tx-2);
   white-space: nowrap;
@@ -248,14 +274,23 @@
   align-items: center;
   gap: 4px;
   height: 22px;
-  padding-inline: 7px;
+  padding-inline: 8px;
   border-radius: 7px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  font-family: var(--font-code);
-  font-size: 11px;
-  color: var(--tx-cnt);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #c9c9d1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.wm-mono {
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* =============================================================================
@@ -689,15 +724,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--tx);
-  font-weight: 450;
+  color: #f2f2f5;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.008em;
 }
 
 .wm-tr-path {
   display: none;
-  font-family: var(--font-code);
-  font-size: 11.5px;
-  color: var(--tx-mu);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #7d7d86;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -757,50 +797,62 @@
   gap: 8px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line-row);
+  font-family: var(--font-sans);
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
   color: var(--tx-mu);
 }
 
 .wm-disc-title {
-  margin-top: 12px;
-  font-size: 14.5px;
+  margin-top: 14px;
+  font-family: var(--font-sans);
+  font-size: 15.5px;
   font-weight: 500;
-  letter-spacing: -0.015em;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
   color: #f5f5f7;
 }
 
 .wm-disc-desc {
-  margin-top: 5px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--tx-cnt);
+  margin-top: 6px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: 0;
+  color: #9e9ea7;
 }
 
 .wm-disc-code {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 9px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
   background: #040405;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   font-family: var(--font-code);
-  font-size: 11.2px;
-  line-height: 1.55;
-  color: var(--tx-cnt);
+  font-size: 11.5px;
+  line-height: 1.65;
+  letter-spacing: 0;
+  color: #b4b4bd;
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .wm-disc-foot {
-  margin-top: 12px;
-  padding-top: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--line-row);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  color: var(--tx-mu);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #86868e;
 }
 
 /* =============================================================================
@@ -948,10 +1000,11 @@
 }
 
 .wm-kicker {
-  font-family: var(--font-code);
-  font-size: 11.5px;
-  color: var(--tx-mu);
-  letter-spacing: 0.01em;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #9898a0;
 }
 
 .wm-story-copy h2 {
@@ -987,15 +1040,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 44px;
-  padding: 0 16px;
+  height: 46px;
+  padding: 0 18px;
   border-bottom: 1px solid var(--line-row);
-  font-size: 12.5px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: -0.01em;
   color: var(--tx-mu);
 }
 
 .wm-dx-top strong {
-  color: var(--tx);
+  color: #f5f5f7;
   font-weight: 500;
 }
 
@@ -1005,10 +1060,13 @@
   justify-content: space-between;
   gap: 12px;
   height: 44px;
-  padding: 0 16px;
+  padding: 0 18px;
   border-bottom: 1px solid var(--line-row);
-  font-size: 12.5px;
-  color: var(--tx-cnt);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.006em;
+  color: #e4e4e9;
 }
 
 .wm-ln-row:last-child {
@@ -1026,9 +1084,11 @@
 }
 
 .wm-ln-k {
-  font-family: var(--font-code);
-  font-size: 11.5px;
-  color: var(--tx-mu);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #86868e;
 }
 
 /* =============================================================================
@@ -1096,25 +1156,33 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--font-code);
-  font-size: 11px;
-  color: var(--tx-mu);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #8e8e96;
 }
 
 .wm-cell-k svg {
-  color: var(--tx-2);
+  color: #c2c2ca;
 }
 
 .wm-cell h3 {
-  font-size: 17px;
-  letter-spacing: -0.02em;
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.28;
+  letter-spacing: -0.022em;
   color: #f5f5f7;
 }
 
 .wm-cell p {
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--tx-mu);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.56;
+  letter-spacing: 0;
+  color: #96969f;
 }
 
 .wm-cell-foot {
@@ -1270,8 +1338,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-family: var(--font-code);
-  font-size: 11.8px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--tx-mu);
 }
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/filescan"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/sarif"
 )
 
 const (
@@ -34,6 +35,7 @@ var severityRank = map[filescan.Severity]int{
 func Cmd() *cobra.Command {
 	var (
 		jsonOutput  bool
+		format      string
 		maxBytes    int64
 		exclude     []string
 		minSeverity string
@@ -74,13 +76,41 @@ Exit codes:
 				return cliutil.ExitCodeError(exitError, err)
 			}
 
-			if jsonOutput {
+			outFmt := format
+			if jsonOutput && !cmd.Flags().Changed("format") {
+				outFmt = "json"
+			}
+			switch outFmt {
+			case "text", "json", "sarif":
+			default:
+				return cliutil.ExitCodeError(exitError,
+					fmt.Errorf("invalid --format %q (want text, json, or sarif)", outFmt))
+			}
+			if outFmt == "json" {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetEscapeHTML(false)
 				enc.SetIndent("", "  ")
 				if encErr := enc.Encode(res); encErr != nil {
 					return cliutil.ExitCodeError(exitError, encErr)
 				}
+			} else if outFmt == "sarif" {
+				inputs := make([]sarif.FindingInput, 0, len(res.Findings))
+				for _, f := range res.Findings {
+					inputs = append(inputs, sarif.FindingInput{
+						RuleID:   "unicode/" + string(f.Category),
+						RuleDesc: f.Name,
+						Level:    sarif.MapSeverity(string(f.Severity)),
+						Message:  fmt.Sprintf("%s %s (%s)", f.CodePoint, f.Name, f.Category),
+						Path:     f.Path,
+						Line:     f.Line,
+						Column:   f.Col,
+					})
+				}
+				b, merr := sarif.Build("Watchman scan", cliutil.Version, inputs).MarshalIndent()
+				if merr != nil {
+					return cliutil.ExitCodeError(exitError, merr)
+				}
+				_, _ = cmd.OutOrStdout().Write(b)
 			} else {
 				w := bufio.NewWriter(cmd.OutOrStdout())
 				res.WriteReport(w)
@@ -115,6 +145,7 @@ Exit codes:
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "emit findings as JSON")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json, or sarif")
 	cmd.Flags().Int64Var(&maxBytes, "max-bytes", 0, "skip files larger than N bytes (default 5 MiB)")
 	cmd.Flags().StringSliceVar(&exclude, "exclude", nil, "additional directory names to skip")
 	cmd.Flags().StringVar(&minSeverity, "min-severity", "high", "minimum severity that causes a non-zero exit (high|medium|low)")

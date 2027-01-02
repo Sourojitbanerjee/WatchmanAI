@@ -54,6 +54,7 @@ const (
 	ResponseSize          Reason = "response_size"
 	ResponseIncomplete    Reason = "response_incomplete"
 	ConnectPortNotAllowed Reason = "connect_port_not_allowed"
+	EgressProxyFailed     Reason = "egress_proxy_failed"
 	SNIMismatch           Reason = "sni_mismatch"
 	TLSHandshakeFailed    Reason = "tls_handshake_failed"
 	TLSValidationFailed   Reason = "tls_validation_failed"
@@ -133,6 +134,7 @@ var validReasons = map[Reason]struct{}{
 	ResponseSize:               {},
 	ResponseIncomplete:         {},
 	ConnectPortNotAllowed:      {},
+	EgressProxyFailed:          {},
 	SNIMismatch:                {},
 	TLSHandshakeFailed:         {},
 	TLSValidationFailed:        {},

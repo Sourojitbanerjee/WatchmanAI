@@ -1,0 +1,71 @@
+name: 'Watchman Agent Security Scan'
+description: 'Scan repository files and pull-request diffs for invisible Unicode injection, secret leaks, and AI-skill risks with optional SARIF 2.1.0 output.'
+author: 'Sourojit Banerjee'
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  directory:
+    description: 'Directory to scan for invisible/bidi Unicode and tag injection.'
+    required: false
+    default: '.'
+  scan-diff:
+    description: 'Scan PR/commit diff added lines for leaked credentials and hidden Unicode (requires fetch-depth: 0).'
+    required: false
+    default: 'true'
+  sarif-output:
+    description: 'Optional path to write SARIF 2.1.0 scan results.'
+    required: false
+    default: ''
+  skill-scan:
+    description: 'Run watchman skill-scan across agent skill definitions.'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: '1.26.12'
+        cache: true
+    - name: Build Watchman from action source
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        (cd "$ACTION_PATH" && go build -trimpath -o "${RUNNER_TEMP}/watchman" ./cmd/watchman)
+        echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+    - name: Scan files for hidden Unicode injection
+      shell: bash
+      env:
+        SCAN_DIR: ${{ inputs.directory }}
+        SARIF_OUT: ${{ inputs.sarif-output }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$SARIF_OUT" ]]; then
+          watchman scan --format sarif "$SCAN_DIR" > "$SARIF_OUT"
+        else
+          watchman scan "$SCAN_DIR"
+        fi
+    - name: Scan git diff added lines
+      if: inputs.scan-diff == 'true'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
+          watchman git scan-diff --range "${BASE_SHA}..${HEAD_SHA}"
+        else
+          watchman git scan-diff --staged
+        fi
+    - name: Scan agent skills
+      if: inputs.skill-scan == 'true'
+      shell: bash
+      run: watchman skill-scan

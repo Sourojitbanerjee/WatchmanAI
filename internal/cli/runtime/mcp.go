@@ -60,7 +60,7 @@ func MCPCmd() *cobra.Command {
 		Use:   "mcp",
 		Short: "MCP & A2A runtime mediation and inspection commands",
 	}
-	cmd.AddCommand(mcpScanCmd(), mcpProxyCmd(), mcpBaselineCmd())
+	cmd.AddCommand(mcpScanCmd(), mcpProxyCmd(), mcpBaselineCmd(), mcpIntegrityCmd())
 	return cmd
 }
 

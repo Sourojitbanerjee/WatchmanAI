@@ -6,7 +6,9 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -234,6 +236,11 @@ func (c *Config) validateProxies(warnings *[]Warning) error {
 			return fmt.Errorf("forward_proxy.connect_ports[%d] (%d) must be in 1..65535", i, port)
 		}
 	}
+	if strings.TrimSpace(c.ForwardProxy.EgressProxy) != "" {
+		if err := validateEgressProxyURL(c.ForwardProxy.EgressProxy); err != nil {
+			return fmt.Errorf("forward_proxy.egress_proxy: %w", err)
+		}
+	}
 
 	if c.WebSocketProxy.MaxMessageBytes <= 0 || c.WebSocketProxy.MaxConcurrentConnections <= 0 ||
 		c.WebSocketProxy.MaxConnectionSeconds <= 0 || c.WebSocketProxy.IdleTimeoutSeconds <= 0 {
@@ -304,6 +311,37 @@ func overlappingNonOverridableSSRFRange(allow *net.IPNet) string {
 		}
 	}
 	return ""
+}
+
+func validateEgressProxyURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if strings.ContainsAny(trimmed, "\r\n\t ") {
+		return fmt.Errorf("must not contain whitespace or control characters")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("scheme %q must be http or https", u.Scheme)
+	}
+	if u.User != nil {
+		return fmt.Errorf("embedded credentials in egress_proxy URL are not allowed")
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("host is required")
+	}
+	if p := u.Port(); p != "" {
+		n, perr := strconv.Atoi(p)
+		if perr != nil || n <= 0 || n > 65535 {
+			return fmt.Errorf("invalid port %q", p)
+		}
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("must not include path, query, or fragment")
+	}
+	return nil
 }
 
 func (c *Config) validateSSRFAllowlist() error {

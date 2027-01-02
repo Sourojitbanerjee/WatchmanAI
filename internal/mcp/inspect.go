@@ -451,6 +451,13 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 		}
 	}
 
+	// 1b. Built-in control-file write protection for recognized file-mutation tools.
+	if cfg.MCPInputScanning.ProtectControlFiles == nil || *cfg.MCPInputScanning.ProtectControlFiles {
+		if cd := policy.CheckControlFileWrite(params.Name, params.Arguments, transport); !cd.Allowed {
+			stages = append(stages, cd)
+		}
+	}
+
 	// 2. Deterministic MCP tool policy rules + shell normalization.
 	if ins.toolPolicy() != nil {
 		pv := ins.toolPolicy().Evaluate(params.Name, params.Arguments)

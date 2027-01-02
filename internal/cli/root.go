@@ -11,8 +11,11 @@ import (
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/canary"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/diag"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/discover"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/doctor"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/evidence"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/git"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
 	cliruntime "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/runtime"
@@ -71,9 +74,12 @@ Quick start:
 		diag.CheckCmd(),
 		diag.TestCmd(),
 		diag.HealthCmd(),
+		discover.Cmd(),
+		doctor.Cmd(),
 		evidence.Cmd(),
 		explainCmd(),
 		generate.Cmd(),
+		git.Cmd(),
 		presets.Cmd(),
 		rules.Cmd(),
 		scan.Cmd(),

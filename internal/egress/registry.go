@@ -598,6 +598,7 @@ func builtinPaths() []Path {
 			},
 			CodePaths: []string{
 				"internal/proxy/forward.go",
+				"internal/proxy/egress_proxy.go",
 				"internal/proxy/dialer.go",
 				"internal/proxy/pipeline.go",
 				"internal/proxy/proxy.go",
@@ -627,6 +628,7 @@ func builtinPaths() []Path {
 			},
 			CodePaths: []string{
 				"internal/proxy/forward.go",
+				"internal/proxy/egress_proxy.go",
 				"internal/proxy/sni.go",
 				"internal/proxy/proxy.go",
 				"internal/network/dial.go",

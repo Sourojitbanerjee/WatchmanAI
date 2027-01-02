@@ -120,6 +120,7 @@ func (c *Config) Clone() *Config {
 
 	clone.Rules.Disabled = slices.Clone(c.Rules.Disabled)
 	clone.Rules.TrustedKeys = slices.Clone(c.Rules.TrustedKeys)
+	clone.MCPInputScanning.ProtectControlFiles = cloneBoolPtr(c.MCPInputScanning.ProtectControlFiles)
 	if c.MCPToolPolicy.Rules != nil {
 		rules := make([]ToolPolicyRule, len(c.MCPToolPolicy.Rules))
 		for i, r := range c.MCPToolPolicy.Rules {

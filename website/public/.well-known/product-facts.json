@@ -1,0 +1,24 @@
+{
+  "name": "WatchmanAI",
+  "category": "open-source AI-agent security boundary",
+  "license": "Apache-2.0",
+  "status": "pre-release",
+  "language": "Go 1.26",
+  "direct_go_dependencies": 5,
+  "registered_egress_paths": 27,
+  "source_repository": "https://github.com/Sourojitbanerjee/WatchmanAI",
+  "transports": ["HTTP /fetch", "HTTP forward proxy", "CONNECT tunnel", "TLS MITM (opt-in)", "WebSocket", "SSE", "MCP stdio", "MCP Streamable HTTP", "MCP WebSocket", "A2A"],
+  "evidence_formats": ["Watchman receipt v1/v2 (Ed25519)", "RFC 8785 JCS DSSE v1 / in-toto Statement v1", "JSON/JSONL", "Self-contained offline HTML"],
+  "schemas": {
+    "action_receipt_v2": "/schemas/action-receipt-v2.schema.json",
+    "dsse_envelope_v1": "/schemas/dsse-envelope-v1.schema.json"
+  },
+  "verifiers": ["watchman evidence verify", "watchman evidence verify-envelope", "cmd/watchman-verifier"],
+  "known_open_boundaries": [
+    "R-01: default sandbox.network_mode is inherit (enable deny or OS firewall/NetworkPolicy)",
+    "R-02: default tls_interception.enabled is false (opaque CONNECT tunnels)",
+    "Linux Landlock/seccomp confinement not yet implemented",
+    "OTLP export not yet implemented",
+    "Pre-release source only; no versioned binary release tag yet"
+  ]
+}

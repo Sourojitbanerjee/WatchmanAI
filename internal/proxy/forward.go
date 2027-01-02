@@ -180,9 +180,21 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.unregisterTunnelClose(regID)
 
-	dialFn := SafeDialContext(p.scanner(), 10*time.Second, snapPtr)
-	upConn, err := dialFn(r.Context(), "tcp", net.JoinHostPort(host, port))
+	var upConn net.Conn
+	var err error
+	if strings.TrimSpace(cfg.ForwardProxy.EgressProxy) != "" {
+		upConn, err = dialViaEgressProxy(r.Context(), p.scanner(), cfg.ForwardProxy, net.JoinHostPort(host, port), 10*time.Second, p.UpstreamCAs)
+	} else {
+		dialFn := SafeDialContext(p.scanner(), 10*time.Second, snapPtr)
+		upConn, err = dialFn(r.Context(), "tcp", net.JoinHostPort(host, port))
+	}
 	if err != nil {
+		var proxyErr *EgressProxyError
+		if errors.As(err, &proxyErr) {
+			_ = p.emitDecision(connCtx, "connect_egress_proxy_failed", r.Method, scanURL, reqID, decision.Block(TransportConnect, "egress_proxy", blockreason.EgressProxyFailed, proxyErr.Error()), "blocked")
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.EgressProxyFailed, blockreason.SeverityHigh, blockreason.RetryLater).WithLayer("egress_proxy").WithRequestID(reqID), http.StatusBadGateway, "upstream egress proxy tunnel failed")
+			return
+		}
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
 			_ = p.emitDecision(connCtx, "connect_dial_blocked", r.Method, scanURL, reqID, decision.Block(TransportConnect, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")
@@ -451,11 +463,30 @@ func (p *Proxy) forwardHTTPRequest(
 		return
 	}
 
-	respHeaderTimeout := time.Duration(p.effectiveConfig().FetchProxy.TimeoutSeconds) * time.Second
+	cfg := p.effectiveConfig()
+	respHeaderTimeout := time.Duration(cfg.FetchProxy.TimeoutSeconds) * time.Second
 	if respHeaderTimeout <= 0 {
 		respHeaderTimeout = 30 * time.Second
 	}
-	tr := p.newBoundedTransport(SafeDialContext(p.scanner(), 10*time.Second, snap), respHeaderTimeout)
+	var tr *http.Transport
+	usingEgressProxy := strings.TrimSpace(cfg.ForwardProxy.EgressProxy) != ""
+	if usingEgressProxy {
+		proxyURL, perr := ParseEgressProxy(cfg.ForwardProxy.EgressProxy)
+		if perr != nil || proxyURL == nil {
+			_ = p.emitDecision(r.Context(), "http_egress_proxy_invalid", r.Method, targetURL.String(), reqID, decision.Block(transportName, "egress_proxy", blockreason.EgressProxyFailed, "invalid egress_proxy configuration"), "blocked")
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.EgressProxyFailed, blockreason.SeverityHigh, blockreason.RetryNever).WithLayer("egress_proxy").WithRequestID(reqID), http.StatusBadGateway, "invalid egress_proxy configuration")
+			return
+		}
+		sc := p.scanner()
+		allowPrivate := cfg.ForwardProxy.EgressProxyAllowPrivate
+		parentCAs := p.UpstreamCAs
+		tr = p.newBoundedTransport(func(dCtx context.Context, _, _ string) (net.Conn, error) {
+			return dialEgressProxySocket(dCtx, sc, proxyURL, allowPrivate, 10*time.Second, parentCAs)
+		}, respHeaderTimeout)
+		tr.Proxy = http.ProxyURL(proxyURL)
+	} else {
+		tr = p.newBoundedTransport(SafeDialContext(p.scanner(), 10*time.Second, snap), respHeaderTimeout)
+	}
 	defer tr.CloseIdleConnections()
 	if strings.EqualFold(targetURL.Scheme, "https") {
 		tr.TLSClientConfig = &tls.Config{
@@ -495,6 +526,11 @@ func (p *Proxy) forwardHTTPRequest(
 
 	resp, err := client.Do(upReq)
 	if err != nil {
+		if usingEgressProxy {
+			_ = p.emitDecision(r.Context(), "http_egress_proxy_failed", r.Method, targetURL.String(), reqID, decision.Block(transportName, "egress_proxy", blockreason.EgressProxyFailed, "egress_proxy request failed with no direct fallback"), "blocked")
+			blockreason.WriteJSONError(w, blockreason.New(blockreason.EgressProxyFailed, blockreason.SeverityHigh, blockreason.RetryLater).WithLayer("egress_proxy").WithRequestID(reqID), http.StatusBadGateway, "upstream egress proxy request failed")
+			return
+		}
 		var dialBlock *DialBlockError
 		if errors.As(err, &dialBlock) {
 			_ = p.emitDecision(r.Context(), "http_dial_blocked", r.Method, targetURL.String(), reqID, decision.Block(transportName, "ssrf", dialBlock.Reason, dialBlock.Detail), "blocked")

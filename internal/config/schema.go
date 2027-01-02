@@ -245,13 +245,15 @@ type PathEntropyExclusion struct {
 
 // ForwardProxy configures HTTP proxy and CONNECT tunnel handling.
 type ForwardProxy struct {
-	Enabled            bool   `yaml:"enabled" json:"enabled"`
-	Listen             string `yaml:"listen" json:"-"`
-	MaxTunnelSeconds   int    `yaml:"max_tunnel_seconds" json:"max_tunnel_seconds"`
-	IdleTimeoutSeconds int    `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
-	SNIVerification    *bool  `yaml:"sni_verification" json:"sni_verification"`
-	SNIRequireTLS      bool   `yaml:"sni_require_tls" json:"sni_require_tls"`
-	ConnectPorts       []int  `yaml:"connect_ports,omitempty" json:"connect_ports,omitempty"`
+	Enabled                 bool   `yaml:"enabled" json:"enabled"`
+	Listen                  string `yaml:"listen" json:"-"`
+	MaxTunnelSeconds        int    `yaml:"max_tunnel_seconds" json:"max_tunnel_seconds"`
+	IdleTimeoutSeconds      int    `yaml:"idle_timeout_seconds" json:"idle_timeout_seconds"`
+	SNIVerification         *bool  `yaml:"sni_verification" json:"sni_verification"`
+	SNIRequireTLS           bool   `yaml:"sni_require_tls" json:"sni_require_tls"`
+	ConnectPorts            []int  `yaml:"connect_ports,omitempty" json:"connect_ports,omitempty"`
+	EgressProxy             string `yaml:"egress_proxy,omitempty" json:"egress_proxy,omitempty"`
+	EgressProxyAllowPrivate bool   `yaml:"egress_proxy_allow_private,omitempty" json:"egress_proxy_allow_private,omitempty"`
 }
 
 // WebSocketProxy configures bidirectional WebSocket mediation.
@@ -418,6 +420,7 @@ type MCPInputScanning struct {
 	Action                 string `yaml:"action" json:"action"`
 	OnParseError           string `yaml:"on_parse_error" json:"on_parse_error"`
 	ResponseTimeoutSeconds int    `yaml:"response_timeout_seconds,omitempty" json:"response_timeout_seconds,omitempty"`
+	ProtectControlFiles    *bool  `yaml:"protect_control_files,omitempty" json:"protect_control_files,omitempty"`
 }
 
 // MCPToolScanning configures MCP tool listing and response inspection.

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://watchman.dev/schemas/action-receipt/v2",
+  "title": "Watchman Action Receipt v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "receipt_id",
+    "event_id",
+    "timestamp",
+    "transport",
+    "action_category",
+    "requested_operation",
+    "verdict",
+    "outcome",
+    "prev_receipt_hash",
+    "receipt_hash"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "receipt_id": { "type": "string", "minLength": 1 },
+    "event_id": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "agent_id": { "type": "string" },
+    "session_id": { "type": "string" },
+    "transport": { "type": "string", "minLength": 1 },
+    "action_category": {
+      "enum": [
+        "network_egress", "mcp_mediation", "a2a_mediation", "tool_invocation",
+        "websocket_frame", "process_execution", "approval_lifecycle",
+        "containment_lifecycle", "killswitch_lifecycle", "policy_enforcement",
+        "operator_recorded"
+      ]
+    },
+    "requested_operation": { "type": "string", "minLength": 1 },
+    "target": { "type": "string" },
+    "args_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "verdict": { "enum": ["ALLOW", "WARN", "BLOCK", "REQUIRE_APPROVAL", "CONTAIN", "KILL_SWITCH"] },
+    "outcome": {
+      "enum": [
+        "intended", "allowed", "blocked", "approval_required",
+        "contained", "kill_switched", "executed", "execution_failed"
+      ]
+    },
+    "policy_id": { "type": "string" },
+    "rule_id": { "type": "string" },
+    "reason_code": { "type": "string" },
+    "reason": { "type": "string" },
+    "redacted_findings": { "type": "array" },
+    "evidence_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "const": 1 },
+        "finalization": { "type": "string" },
+        "supersedes_receipt_id": { "type": "string" },
+        "supersedes_receipt_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "delivery_policy": { "type": "string" }
+      }
+    },
+    "prev_receipt_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "receipt_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "signing_alg": { "const": "Ed25519" },
+    "signing_key_purpose": { "const": "receipt-signing" },
+    "signing_key_fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "signature": { "type": "string" }
+  }
+}

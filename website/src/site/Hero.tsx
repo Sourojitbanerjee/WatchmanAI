@@ -33,9 +33,10 @@ export function Hero({ onOpenConsole }: HeroProps) {
 
   return (
     <section id="top" className="wm-hero" aria-labelledby="hero-title">
-      <div className="wm-hero-field" aria-hidden="true">
-        <div className="wm-softbox-1" />
-        <div className="wm-softbox-2" />
+      <div className="wm-ambient-hero" aria-hidden="true">
+        <div className="wm-light-key" />
+        <div className="wm-light-rim" />
+        <div className="wm-light-fill" />
         <div className="wm-dither" />
       </div>
 
@@ -101,7 +102,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
           transition={{ duration: 0.42, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
           <code>
-            <span style={{ color: 'var(--tx-mu)', marginRight: '8px' }} aria-hidden="true">$</span>
+            <span className="wm-cmd-prompt" aria-hidden="true">$</span>
             {WRAP_CMD}
           </code>
           <button
@@ -129,14 +130,12 @@ export function Hero({ onOpenConsole }: HeroProps) {
 
           {/* Left Icon Rail */}
           <div className="wm-rail" aria-hidden="true">
-            <div style={{ marginBottom: '6px' }}>
-              <WatchmanMark size={22} tone="dark" />
-            </div>
-            <span className="wm-ri on"><Shield size={15} strokeWidth={1.6} /></span>
-            <span className="wm-ri"><Activity size={15} strokeWidth={1.6} /></span>
-            <span className="wm-ri"><Terminal size={15} strokeWidth={1.6} /></span>
-            <span className="wm-ri"><KeyRound size={15} strokeWidth={1.6} /></span>
-            <span className="wm-ri"><Lock size={15} strokeWidth={1.6} /></span>
+            <WatchmanMark size={24} tone="dark" />
+            <span className="wm-ri on"><Shield size={16} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Activity size={16} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Terminal size={16} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><KeyRound size={16} strokeWidth={1.6} /></span>
+            <span className="wm-ri"><Lock size={16} strokeWidth={1.6} /></span>
           </div>
 
           {/* Center Ledger + Right Inspector side-by-side — ZERO overlap */}
@@ -185,7 +184,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
               </div>
 
               <div className="wm-ledger-foot">
-                <span className="wm-skel" style={{ width: '56px' }} aria-hidden="true" />
+                <span className="wm-skel" aria-hidden="true" />
                 <span>Static fixture preview · select a row to inspect</span>
               </div>
             </div>

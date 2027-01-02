@@ -611,12 +611,10 @@ export function ProductUnveil() {
               }}
             >
               <div className="wm-os-rail-inner">
-                <div style={{ marginBottom: '6px' }}>
-                  <WatchmanMark size={22} tone="dark" />
-                </div>
+                <WatchmanMark size={24} tone="dark" />
                 {[Activity, SlidersHorizontal, FileCode2, Shield, Server, GitBranch, Terminal].map((Icon, i) => (
                   <span key={i} className={`wm-os-ri${i === 3 ? ' on' : ''}`} aria-hidden="true">
-                    <Icon size={14} strokeWidth={1.6} />
+                    <Icon size={16} strokeWidth={1.6} />
                   </span>
                 ))}
                 <div className="wm-os-rail-sep" aria-hidden="true" />
@@ -751,15 +749,15 @@ export function ProductUnveil() {
                   <HydratedBlock progress={scrollYProgress} range={rightFooterRange} className="wm-os-detail-foot">
                     <span className={`wm-sp ${activeRow.status === 'Blocked' ? 'solid' : activeRow.status === 'Waiting' ? 'ring' : 'quiet'}`}>
                       {activeRow.status === 'Blocked' ? (
-                        <ShieldX size={11} strokeWidth={2} />
+                        <ShieldX size={12} strokeWidth={2} />
                       ) : activeRow.status === 'Waiting' ? (
-                        <ShieldAlert size={11} strokeWidth={2} />
+                        <ShieldAlert size={12} strokeWidth={2} />
                       ) : (
-                        <CheckCircle2 size={11} strokeWidth={2} />
+                        <CheckCircle2 size={12} strokeWidth={2} />
                       )}
                       {activeRow.status}
                     </span>
-                    <span style={{ fontSize: '12px', color: '#8f8f98' }}>{activeRow.footerNote}</span>
+                    <span>{activeRow.footerNote}</span>
                   </HydratedBlock>
                 </div>
               </div>

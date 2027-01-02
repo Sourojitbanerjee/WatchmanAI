@@ -109,7 +109,6 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
           <button
             type="button"
             className="wm-btn wm-btn-sm wm-btn-ghost"
-            style={{ marginTop: '6px' }}
             onClick={() => {
               setOpen(false);
               onOpenConsole();

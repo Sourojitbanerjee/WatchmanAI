@@ -128,8 +128,8 @@ export function PinnedWorkflows() {
             </div>
             {PRECEDENCE.map((r) => (
               <div key={r.name} className={`wm-ln-row${'active' in r && r.active ? ' emphasis' : ''}`}>
-                <span style={{ fontFamily: 'var(--font-sans)', fontSize: '13px', fontWeight: 500 }}>
-                  <span style={{ color: '#7d7d86', marginRight: '12px', fontVariantNumeric: 'tabular-nums' }}>{r.rank}</span>
+                <span style={{ fontWeight: 500 }}>
+                  <span style={{ color: '#737373', marginRight: '16px', fontVariantNumeric: 'tabular-nums' }}>{r.rank}</span>
                   {r.name.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
                 </span>
                 <span className="wm-ln-k">{r.note}</span>
@@ -256,6 +256,10 @@ export function BentoGrid() {
 
   return (
     <section id="features" className="wm-grid-band" aria-labelledby="features-h">
+      <div className="wm-ambient-hero" aria-hidden="true">
+        <div className="wm-light-rim" />
+        <div className="wm-dither" />
+      </div>
       <div className="wm-wrap">
         <div className="wm-grid-head">
           <span className="wm-kicker">Complete runtime</span>
@@ -270,7 +274,7 @@ export function BentoGrid() {
             <p>
               Mediate every agent transport from one daemon, including bidirectional MCP inspection and a rate-limited POST /api/v1/scan endpoint for CI and evaluation pipelines.
             </p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, i) => (
                 <span key={p} className={`wm-sp${i < 3 || i === 6 ? ' ring' : ' quiet'}`}>{p}</span>
               ))}
@@ -281,7 +285,7 @@ export function BentoGrid() {
             <span className="wm-cell-k"><Lock size={14} strokeWidth={1.7} /> Confinement</span>
             <h3>OS-level sandboxing</h3>
             <p>Confine files and sockets before execve across Linux, macOS, and Windows.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               {['Landlock', 'seccomp-BPF', 'CLONE_NEWNET', 'Seatbelt', 'JobObject'].map((x) => (
                 <span key={x} className="wm-acc">{x}</span>
               ))}
@@ -293,7 +297,7 @@ export function BentoGrid() {
             <h3>Spending &amp; loop caps</h3>
             <p>Stop runaway tool loops before they drain API credits.</p>
             <div className="wm-cell-foot">
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--tx-mu)', fontFamily: 'var(--font-sans)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--tx-mu)', fontSize: 'var(--t-meta)' }}>
                 <span>Session budget</span>
                 <span className="wm-acc">68%</span>
               </div>
@@ -305,7 +309,7 @@ export function BentoGrid() {
             <span className="wm-cell-k"><Archive size={14} strokeWidth={1.7} /> Contracts</span>
             <h3>Learn &amp; lock manifests</h3>
             <p>Sign approved tool schemas and escalate tainted inputs automatically.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <span className="wm-sp ring">watchman contract</span>
               <span className="wm-sp quiet">mcp integrity</span>
             </div>
@@ -315,7 +319,7 @@ export function BentoGrid() {
             <span className="wm-cell-k"><FileCheck2 size={14} strokeWidth={1.7} /> Telemetry</span>
             <h3>Native OTLP &amp; SIEM sinks</h3>
             <p>Stream structured decisions to OpenTelemetry, Prometheus, Syslog, Splunk, or Elastic.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               {['OTLP/HTTP', 'Prometheus', 'Syslog', 'Splunk', 'Elastic'].map((s) => (
                 <span key={s} className="wm-acc">{s}</span>
               ))}

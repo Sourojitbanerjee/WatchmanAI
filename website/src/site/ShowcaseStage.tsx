@@ -410,10 +410,9 @@ function ramp(p: number, start: number, end: number): number {
   return easeOutCubic(clamp01((p - start) / Math.max(0.0001, end - start)));
 }
 
-function applyReveal(el: HTMLElement | null | undefined, t: number, blurPx = 10, dy = 8): void {
+function applyReveal(el: HTMLElement | null | undefined, t: number, dy = 8): void {
   if (!el) return;
   el.style.opacity = t.toFixed(3);
-  el.style.filter = t >= 0.995 ? 'none' : `blur(${((1 - t) * blurPx).toFixed(2)}px)`;
   el.style.transform = t >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${((1 - t) * dy).toFixed(2)}px,0)`;
 }
 
@@ -451,19 +450,22 @@ export function ProductUnveil() {
     ? selectedRow
     : (visibleRows[0] ?? selectedRow);
 
-  const paintRef = useRef<() => void>(() => {});
+  const paintRef = useRef<(force?: boolean) => void>(() => {});
 
   // Deterministic imperative scroll driver — 100% locked to viewport geometry,
   // zero Motion/AnimatePresence/backdrop-filter desync across Chrome, Safari, and Lenis.
   useEffect(() => {
     if (prefersReduced) return;
 
-    const paint = () => {
+    let lastP = -1;
+    const paint = (force = false) => {
       const container = containerRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
       const total = Math.max(1, rect.height - window.innerHeight);
       const p = clamp01(-rect.top / total);
+      if (!force && Math.abs(p - lastP) < 0.0005) return;
+      lastP = p;
 
       // 1. Directional volumetric platinum spotlight
       if (shaftRef.current) {
@@ -483,9 +485,8 @@ export function ProductUnveil() {
         if (!el) return;
         const start = (idx / Math.max(1, UNVEIL_WORDS.length)) * 0.12;
         const t = ramp(p, start, start + 0.08);
-        el.style.opacity = (0.18 + t * 0.82).toFixed(3);
-        el.style.filter = t >= 0.995 ? 'none' : `blur(${((1 - t) * 11).toFixed(2)}px)`;
-        el.style.transform = t >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${((1 - t) * 12).toFixed(2)}px,0)`;
+        el.style.opacity = (0.14 + t * 0.86).toFixed(3);
+        el.style.transform = t >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${((1 - t) * 14).toFixed(2)}px,0)`;
       });
 
       // 3. 3D Liquid Glass slab rises from flat wireframe (rotateX 54° -> 0°, 0.22 -> 0.48)
@@ -505,36 +506,34 @@ export function ProductUnveil() {
         sheenRef.current.style.transform = `translate3d(${sweep.toFixed(2)}%,0,0) skewX(-18deg)`;
       }
 
-      // 4. Detached vertical icon rail floats left & docks cleanly into slot (0.18 -> 0.46)
+      // 4. Detached vertical icon rail floats left & docks cleanly into slot (pure GPU transform + opacity)
       const railT = ramp(p, 0.22, 0.48);
       if (railRef.current) {
         const rx = (1 - railT) * -60;
         const ry = (1 - railT) * -20;
-        railRef.current.style.opacity = (0.0 + railT * 1.0).toFixed(3);
-        railRef.current.style.filter = railT >= 0.995 ? 'none' : `blur(${((1 - railT) * 9).toFixed(2)}px)`;
+        railRef.current.style.opacity = railT.toFixed(3);
         railRef.current.style.transform =
           railT >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0)`;
       }
 
       // 5. Top bar & main table header (strictly AFTER rail begins docking!)
-      applyReveal(topBarRef.current, ramp(p, 0.36, 0.46), 10, 6);
-      applyReveal(paneHeadRef.current, ramp(p, 0.44, 0.54), 10, 8);
+      applyReveal(topBarRef.current, ramp(p, 0.36, 0.46), 6);
+      applyReveal(paneHeadRef.current, ramp(p, 0.44, 0.54), 8);
 
       // 6. Ledger rows cascade strictly top-to-bottom (0.50 -> 0.72)
       rowRefs.current.forEach((el, idx) => {
         const start = 0.5 + idx * 0.024;
-        applyReveal(el, ramp(p, start, start + 0.09), 7, 6);
+        applyReveal(el, ramp(p, start, start + 0.09), 6);
       });
 
       // 7. Right inspector header -> step cards cascade -> summary footer (0.64 -> 0.96)
-      applyReveal(rightHeadRef.current, ramp(p, 0.63, 0.73), 10, 8);
+      applyReveal(rightHeadRef.current, ramp(p, 0.63, 0.73), 8);
       stepRefs.current.forEach((el, idx) => {
         if (!el) return;
         const start = 0.69 + idx * 0.036;
-        const t = ramp(p, start, start + 0.095);
-        applyReveal(el, t, 9, 8);
+        applyReveal(el, ramp(p, start, start + 0.095), 8);
       });
-      applyReveal(rightFootRef.current, ramp(p, 0.88, 0.96), 8, 6);
+      applyReveal(rightFootRef.current, ramp(p, 0.88, 0.96), 6);
     };
 
     let raf = 0;
@@ -547,7 +546,7 @@ export function ProductUnveil() {
     };
 
     paintRef.current = paint;
-    paint();
+    paint(true);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
     return () => {
@@ -559,7 +558,7 @@ export function ProductUnveil() {
 
   // Repaint newly mounted rows/steps immediately when filter or selected row changes
   const scheduleRepaint = () => {
-    window.requestAnimationFrame(() => paintRef.current());
+    window.requestAnimationFrame(() => paintRef.current(true));
   };
 
   const handleSelectRow = (id: string) => {

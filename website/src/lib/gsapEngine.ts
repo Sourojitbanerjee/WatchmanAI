@@ -44,7 +44,9 @@ export function initSmoothScroll(onProgress?: (progress: number) => void): () =>
   });
 
   lenis.on('scroll', (e: { progress: number }) => {
-    ScrollTrigger.update();
+    if (ScrollTrigger.getAll().length > 0) {
+      ScrollTrigger.update();
+    }
     onProgress?.(e.progress);
   });
 
@@ -53,7 +55,6 @@ export function initSmoothScroll(onProgress?: (progress: number) => void): () =>
   };
 
   gsap.ticker.add(tick);
-  gsap.ticker.lagSmoothing(0);
   activeLenis = lenis;
 
   // Keep ScrollTrigger offsets accurate after web fonts load and dynamic heights change

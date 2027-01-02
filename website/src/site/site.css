@@ -138,14 +138,15 @@
   to { transform: translate3d(-50%, 0, 0); }
 }
 
-@keyframes wm-pulse {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(245, 245, 245, 0.14); }
-  50% { box-shadow: 0 0 0 8px rgba(245, 245, 245, 0.04); }
+/* No-paint pure GPU-composited rotation for orbiting anodized-titanium edges */
+@keyframes wm-rim-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
-@keyframes wm-edge-orbit {
-  from { --wm-angle: 0deg; }
-  to { --wm-angle: 360deg; }
+@keyframes wm-pulse-opacity {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50% { transform: scale(1.9); opacity: 0.08; }
 }
 
 .wm-site section[id],
@@ -157,7 +158,7 @@
 /* =============================================================================
  * 3-Tier Layered Glass System + Anti-Banding Micro-Dither
  * ========================================================================== */
-/* Tier 1 — Outer refractive crystal chassis */
+/* Tier 1 — Outer refractive crystal chassis (optical 20px blur = 4x faster on 2x Retina) */
 .wm-liquid-shell {
   position: relative;
   overflow: hidden;
@@ -168,8 +169,8 @@
     rgba(9, 9, 11, 0.68) 58%,
     rgba(4, 4, 6, 0.88) 100%
   );
-  -webkit-backdrop-filter: blur(40px) saturate(140%) brightness(1.04);
-  backdrop-filter: blur(40px) saturate(140%) brightness(1.04);
+  -webkit-backdrop-filter: blur(20px) saturate(135%) brightness(1.04);
+  backdrop-filter: blur(20px) saturate(135%) brightness(1.04);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
     inset 1px 0 0 rgba(255, 255, 255, 0.14),
@@ -178,16 +179,30 @@
     0 64px 128px -32px rgba(0, 0, 0, 1);
 }
 
-/* Fresnel + rotating anodized-titanium glowing 1px edge */
+/* Fresnel + GPU-composited orbiting anodized-titanium glowing 1px edge (0 repaints/frame) */
 .wm-liquid-rim {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   padding: 1px;
   pointer-events: none;
+  overflow: hidden;
   z-index: 6;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.wm-liquid-rim::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1 / 1;
   background: conic-gradient(
-    from var(--wm-angle),
+    from 0deg,
     rgba(255, 255, 255, 0.06) 0deg,
     rgba(255, 255, 255, 0.14) 55deg,
     rgba(255, 255, 255, 0.72) 92deg,
@@ -196,11 +211,7 @@
     rgba(255, 255, 255, 0.34) 268deg,
     rgba(255, 255, 255, 0.06) 360deg
   );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: wm-edge-orbit 11s linear infinite;
+  animation: wm-rim-spin 11s linear infinite;
 }
 
 /* Cursor-tracked 1px glowing hairline edge (monochrome titanium) */
@@ -257,18 +268,17 @@
   will-change: transform;
 }
 
-/* Smooth anti-banding grain texture */
+/* Smooth anti-banding grain texture (no overlay blend pass required) */
 .wm-dither {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  opacity: 0.045;
-  mix-blend-mode: overlay;
+  opacity: 0.032;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
 }
 
-/* Studio Ambient Lighting Rig — velvety directional platinum lobes */
+/* Studio Ambient Lighting Rig — Gaussian-soft multi-stop gradients (zero filter: blur GPU cost) */
 .wm-ambient-hero {
   position: absolute;
   inset: 0;
@@ -279,50 +289,51 @@
 
 .wm-light-key {
   position: absolute;
-  top: -16%;
+  top: -18%;
   left: 50%;
-  width: min(110vw, 1280px);
-  height: 560px;
-  margin-left: min(-55vw, -640px);
+  width: min(120vw, 1440px);
+  height: 680px;
+  margin-left: min(-60vw, -720px);
   background: radial-gradient(
-    ellipse at 50% 30%,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(220, 224, 232, 0.045) 40%,
-    transparent 72%
+    ellipse 52% 48% at 50% 34%,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(225, 228, 236, 0.075) 24%,
+    rgba(200, 204, 214, 0.03) 48%,
+    rgba(180, 184, 196, 0.008) 70%,
+    transparent 88%
   );
-  filter: blur(48px);
   animation: wm-drift-a 22s ease-in-out infinite;
 }
 
 .wm-light-rim {
   position: absolute;
-  top: 24%;
-  right: -8%;
-  width: 640px;
-  height: 480px;
+  top: 16%;
+  right: -12%;
+  width: 800px;
+  height: 640px;
   background: radial-gradient(
-    ellipse at 65% 40%,
-    rgba(240, 242, 248, 0.12) 0%,
-    rgba(190, 194, 204, 0.03) 48%,
-    transparent 76%
+    ellipse 50% 48% at 58% 42%,
+    rgba(240, 242, 248, 0.1) 0%,
+    rgba(210, 214, 224, 0.048) 28%,
+    rgba(190, 194, 204, 0.018) 54%,
+    transparent 82%
   );
-  filter: blur(56px);
   animation: wm-drift-b 18s ease-in-out infinite;
 }
 
 .wm-light-fill {
   position: absolute;
-  bottom: 0;
+  bottom: -40px;
   left: 50%;
-  width: min(96vw, 1120px);
-  height: 360px;
-  margin-left: min(-48vw, -560px);
+  width: min(110vw, 1280px);
+  height: 480px;
+  margin-left: min(-55vw, -640px);
   background: radial-gradient(
-    ellipse at 50% 80%,
-    rgba(255, 255, 255, 0.075) 0%,
-    transparent 68%
+    ellipse 54% 52% at 50% 72%,
+    rgba(255, 255, 255, 0.068) 0%,
+    rgba(220, 224, 232, 0.025) 38%,
+    transparent 78%
   );
-  filter: blur(64px);
 }
 
 /* Utilities */
@@ -510,8 +521,8 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
     inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-  -webkit-backdrop-filter: blur(28px) saturate(140%);
-  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
   overflow: hidden;
   transition:
     max-width 420ms var(--ease),
@@ -766,8 +777,8 @@
   padding-inline: var(--s2) var(--s1);
   border-radius: var(--r-pill);
   background: rgba(10, 10, 12, 0.72);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
 }
 
@@ -1218,9 +1229,7 @@
 .wm-chart-main {
   border-radius: var(--r2);
   padding: var(--s3);
-  background: linear-gradient(162deg, rgba(255, 255, 255, 0.075) 0%, rgba(12, 12, 16, 0.72) 48%, rgba(6, 6, 8, 0.92) 100%);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
+  background: linear-gradient(162deg, rgba(255, 255, 255, 0.078) 0%, rgba(12, 12, 16, 0.78) 48%, rgba(6, 6, 8, 0.94) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 32px 64px -24px rgba(0, 0, 0, 0.96);
 }
 
@@ -1299,10 +1308,9 @@
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(30% 42% at 80% 10%, rgba(245, 245, 250, 0.30) 0%, rgba(190, 194, 206, 0.085) 46%, transparent 76%),
-    radial-gradient(24% 62% at 88% 36%, rgba(220, 224, 236, 0.14) 0%, rgba(140, 144, 156, 0.04) 48%, transparent 74%),
-    radial-gradient(48% 40% at 18% 86%, rgba(255, 255, 255, 0.03) 0%, transparent 70%);
-  filter: blur(28px);
+    radial-gradient(36% 48% at 80% 10%, rgba(245, 245, 250, 0.26) 0%, rgba(200, 204, 214, 0.12) 30%, rgba(160, 164, 176, 0.04) 56%, transparent 82%),
+    radial-gradient(30% 66% at 88% 36%, rgba(220, 224, 236, 0.13) 0%, rgba(140, 144, 156, 0.045) 44%, transparent 78%),
+    radial-gradient(52% 46% at 18% 86%, rgba(255, 255, 255, 0.032) 0%, transparent 76%);
 }
 
 .wm-pvx-head-float {
@@ -1330,7 +1338,6 @@
 .wm-hw {
   display: inline-block;
   margin-right: 0.25em;
-  will-change: transform, opacity, filter;
 }
 
 .wm-os-perspective {
@@ -1347,11 +1354,21 @@
   padding: var(--s1);
   border-radius: var(--r3);
   transform-origin: 50% 62%;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
+/* Remove per-frame backdrop readback during 3D rotateX while preserving full translucent crystal finish */
 .wm-os-window.wm-liquid-shell {
   overflow: visible;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(26, 26, 30, 0.62) 24%,
+    rgba(9, 9, 11, 0.82) 58%,
+    rgba(4, 4, 6, 0.94) 100%
+  );
 }
 
 .wm-sweep-clip {
@@ -1373,7 +1390,6 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(12, 12, 16, 0.78) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.11), 0 16px 40px -16px rgba(0, 0, 0, 0.9);
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 .wm-os-rail-inner {
@@ -1446,7 +1462,6 @@
   font-weight: 500;
   color: #f5f5f5;
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 .wm-os-top-l,
@@ -1482,7 +1497,6 @@
   flex-direction: column;
   gap: var(--s2);
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 .wm-os-title-row {
@@ -1588,7 +1602,6 @@
   text-align: left;
   cursor: pointer;
   opacity: 0;
-  will-change: transform, opacity, filter;
   transition: background-color 140ms var(--ease);
 }
 
@@ -1639,7 +1652,6 @@
   flex-direction: column;
   gap: var(--s2);
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 .wm-os-detail-meta {
@@ -1678,7 +1690,6 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.09),
     0 16px 32px -16px rgba(0, 0, 0, 0.9);
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 .wm-step-icon {
@@ -1742,7 +1753,6 @@
   font-size: var(--t-meta);
   color: var(--tx-mu);
   opacity: 0;
-  will-change: transform, opacity, filter;
 }
 
 /* =============================================================================
@@ -1790,8 +1800,8 @@
 .wm-plate {
   border-radius: var(--r3);
   background: linear-gradient(158deg, rgba(255, 255, 255, 0.08) 0%, rgba(20, 20, 24, 0.56) 28%, rgba(6, 6, 8, 0.9) 100%);
-  -webkit-backdrop-filter: blur(32px) saturate(140%);
-  backdrop-filter: blur(32px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 1px 0 0 rgba(255, 255, 255, 0.1),
@@ -1876,13 +1886,12 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: min(110vw, 1280px);
-  height: 560px;
+  width: min(120vw, 1440px);
+  height: 700px;
   transform: translate(-50%, -44%);
   background:
-    radial-gradient(ellipse 62% 54% at 32% 36%, rgba(255, 255, 255, 0.11) 0%, transparent 72%),
-    radial-gradient(ellipse 52% 48% at 72% 62%, rgba(220, 224, 232, 0.085) 0%, transparent 70%);
-  filter: blur(56px);
+    radial-gradient(ellipse 56% 52% at 32% 36%, rgba(255, 255, 255, 0.1) 0%, rgba(230, 232, 238, 0.04) 36%, transparent 76%),
+    radial-gradient(ellipse 48% 46% at 72% 62%, rgba(220, 224, 232, 0.075) 0%, rgba(200, 204, 214, 0.025) 40%, transparent 76%);
   pointer-events: none;
 }
 
@@ -1900,8 +1909,8 @@
     rgba(16, 16, 20, 0.56) 36%,
     rgba(6, 6, 8, 0.86) 100%
   );
-  -webkit-backdrop-filter: blur(24px) saturate(130%);
-  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  backdrop-filter: blur(16px) saturate(125%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -2099,18 +2108,18 @@
 .wm-horizon-arc {
   position: absolute;
   left: 50%;
-  bottom: -240px;
+  bottom: -260px;
   transform: translateX(-50%);
-  width: min(140vw, 1800px);
-  height: 480px;
+  width: min(145vw, 1920px);
+  height: 600px;
   border-radius: 50%;
   background: radial-gradient(
-    ellipse at 50% 0%,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(210, 212, 220, 0.04) 38%,
-    transparent 70%
+    ellipse 55% 55% at 50% 16%,
+    rgba(255, 255, 255, 0.125) 0%,
+    rgba(210, 212, 220, 0.05) 34%,
+    rgba(180, 184, 196, 0.015) 60%,
+    transparent 84%
   );
-  filter: blur(48px);
   pointer-events: none;
 }
 
@@ -2158,11 +2167,20 @@
 }
 
 .wm-fw-dot {
+  position: relative;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #f5f5f5;
-  animation: wm-pulse 3.6s ease-in-out infinite;
+}
+
+.wm-fw-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #f5f5f5;
+  animation: wm-pulse-opacity 3.6s ease-in-out infinite;
 }
 
 .wm-cov-bar {
@@ -2361,13 +2379,17 @@
 
 .wm-cta-glow {
   position: absolute;
-  bottom: -160px;
+  bottom: -180px;
   left: 50%;
   transform: translateX(-50%);
-  width: 960px;
-  height: 440px;
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.16) 0%, transparent 70%);
-  filter: blur(56px);
+  width: 1120px;
+  height: 560px;
+  background: radial-gradient(
+    ellipse 52% 52% at 50% 50%,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(220, 224, 232, 0.05) 38%,
+    transparent 78%
+  );
   pointer-events: none;
 }
 
@@ -2424,24 +2446,23 @@
 
 .wm-footer-glow {
   position: absolute;
-  top: -120px;
+  top: -140px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(120vw, 1280px);
-  height: 320px;
+  width: min(125vw, 1440px);
+  height: 420px;
   background: radial-gradient(
-    ellipse at 50% 40%,
-    rgba(255, 255, 255, 0.08) 0%,
-    transparent 70%
+    ellipse 52% 52% at 50% 42%,
+    rgba(255, 255, 255, 0.078) 0%,
+    rgba(210, 214, 224, 0.025) 44%,
+    transparent 78%
   );
-  filter: blur(48px);
   pointer-events: none;
 }
 
 .wm-footer-inner {
   position: relative;
   z-index: 1;
-  will-change: transform, opacity;
 }
 
 .wm-footer-wordmark {
@@ -2557,6 +2578,6 @@
   .wm-marquee-track,
   .wm-shimmer-text,
   .wm-skel,
-  .wm-fw-dot,
-  .wm-liquid-rim { animation: none; }
+  .wm-fw-dot::after,
+  .wm-liquid-rim::before { animation: none; }
 }

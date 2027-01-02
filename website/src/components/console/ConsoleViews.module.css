@@ -127,8 +127,8 @@
     rgba(18, 18, 22, 0.42) 34%,
     rgba(6, 6, 8, 0.68) 100%
   );
-  -webkit-backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
-  backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
+  -webkit-backdrop-filter: blur(20px) saturate(140%) brightness(1.04);
+  backdrop-filter: blur(20px) saturate(140%) brightness(1.04);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 1px 0 0 rgba(255, 255, 255, 0.1),
@@ -820,8 +820,8 @@
     rgba(18, 18, 22, 0.42) 34%,
     rgba(6, 6, 8, 0.72) 100%
   );
-  -webkit-backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
-  backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
+  -webkit-backdrop-filter: blur(20px) saturate(140%) brightness(1.04);
+  backdrop-filter: blur(20px) saturate(140%) brightness(1.04);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 1px 0 0 rgba(255, 255, 255, 0.1),

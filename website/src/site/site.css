@@ -1872,6 +1872,20 @@
   gap: var(--s1);
 }
 
+.wm-bento-ambient {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(110vw, 1280px);
+  height: 560px;
+  transform: translate(-50%, -44%);
+  background:
+    radial-gradient(ellipse 62% 54% at 32% 36%, rgba(255, 255, 255, 0.11) 0%, transparent 72%),
+    radial-gradient(ellipse 52% 48% at 72% 62%, rgba(220, 224, 232, 0.085) 0%, transparent 70%);
+  filter: blur(56px);
+  pointer-events: none;
+}
+
 .wm-bento-card {
   position: relative;
   grid-column: span 4;
@@ -1880,29 +1894,20 @@
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  background: linear-gradient(160deg, rgba(16, 16, 20, 0.88) 0%, rgba(7, 7, 9, 0.96) 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(16, 16, 20, 0.56) 36%,
+    rgba(6, 6, 8, 0.86) 100%
+  );
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   overflow: hidden;
   transition: background-color 220ms var(--ease);
 }
-
-.wm-bento-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0;
-  background: radial-gradient(
-    320px circle at var(--mx, -400px) var(--my, -400px),
-    rgba(255, 255, 255, 0.07) 0%,
-    transparent 68%
-  );
-  transition: opacity 240ms var(--ease);
-}
-
-.wm-bento:hover .wm-bento-card::before { opacity: 1; }
 
 .wm-bento-card > *:not(.wm-edge-glow) {
   position: relative;

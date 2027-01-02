@@ -276,6 +276,7 @@ export function BentoGrid() {
     <section id="features" className="wm-grid-band" aria-labelledby="features-h">
       <div className="wm-ambient-hero" aria-hidden="true">
         <div className="wm-light-rim" />
+        <div className="wm-bento-ambient" />
         <div className="wm-dither" />
       </div>
       <div className="wm-wrap">

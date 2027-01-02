@@ -748,14 +748,6 @@
   text-wrap: balance;
 }
 
-.wm-hero-sub {
-  margin-top: var(--s3);
-  font-size: var(--t-body);
-  line-height: 1.5;
-  color: var(--tx-cnt);
-  max-width: 52ch;
-}
-
 .wm-hero-cta {
   margin-top: var(--s4);
   display: flex;

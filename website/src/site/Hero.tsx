@@ -67,15 +67,6 @@ export function Hero({ onOpenConsole }: HeroProps) {
           for AI agents.
         </m.h1>
 
-        <m.p
-          className="wm-hero-sub"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.52, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        >
-          One small Go binary between Claude Code, Cursor, MCP servers, or Python agents and the web. It stops leaked keys, unsafe links, and risky tools in microseconds.
-        </m.p>
-
         <m.div
           className="wm-hero-cta"
           initial={{ opacity: 0, y: 10 }}

@@ -17,45 +17,28 @@ import {
   PlugZap,
   Server,
   Shield,
-  ShieldAlert,
   ShieldCheck,
-  ShieldX,
   Terminal,
 } from 'lucide-react';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { ECOSYSTEM_TOOLS, INSTALL_COMMANDS, PROOF_STATS } from './data';
 
 const TOOL_ICONS = [
-  Terminal,
-  Code2,
-  Monitor,
-  Layers,
-  PlugZap,
-  Bot,
-  Cpu,
-  Shield,
-  Monitor,
-  Box,
-  Server,
-  GitBranch,
-  Activity,
+  Terminal, Code2, Monitor, Layers, PlugZap, Bot, Cpu, Shield, Monitor, Box, Server, GitBranch, Activity,
 ] as const;
 
 export function TrustStrip() {
   return (
-    <section className="wm-marquee-band" aria-label="Compatible agents and environments">
-      <div className="wm-wrap">
-        <p className="wm-marquee-label">Built for the agents, editors, and cloud stacks you already run</p>
-      </div>
+    <section className="wm-marquee" aria-label="Compatible agents and environments">
       <div className="wm-marquee-vp">
         <div className="wm-marquee-track">
-          {[0, 1].map((copyIdx) => (
-            <ul key={copyIdx} className="wm-marquee-group" aria-hidden={copyIdx === 1 ? true : undefined}>
+          {[0, 1].map((dup) => (
+            <ul key={dup} className="wm-marquee-group" aria-hidden={dup === 1 ? true : undefined}>
               {ECOSYSTEM_TOOLS.map((name, i) => {
                 const Icon = TOOL_ICONS[i % TOOL_ICONS.length] ?? Shield;
                 return (
-                  <li key={`${copyIdx}-${name}`} className="wm-marquee-item">
-                    <Icon size={15} strokeWidth={1.6} aria-hidden="true" />
+                  <li key={`${dup}-${name}`} className="wm-marquee-item">
+                    <Icon size={14} strokeWidth={1.6} aria-hidden="true" />
                     <span>{name}</span>
                   </li>
                 );
@@ -68,11 +51,11 @@ export function TrustStrip() {
   );
 }
 
-/* Scroll-linked word reveal matching modern editorial unveil bands */
+/* Sticky Blur-to-Sharp Word Reveal */
 const UNVEIL_WORDS =
   'Meet Watchman, the complete security boundary for autonomous agents.'.split(' ');
 
-function RevealWord({
+function BlurWord({
   word,
   index,
   total,
@@ -83,11 +66,14 @@ function RevealWord({
   total: number;
   progress: MotionValue<number>;
 }) {
-  const start = index / (total * 1.15);
-  const end = Math.min(1, start + 0.16);
-  const opacity = useTransform(progress, [start, end], [0.22, 1]);
+  const start = (index / total) * 0.62;
+  const end = Math.min(1, start + 0.22);
+  const opacity = useTransform(progress, [start, end], [0.16, 1]);
+  const y = useTransform(progress, [start, end], [14, 0]);
+  const filter = useTransform(progress, [start, end], ['blur(6px)', 'blur(0px)']);
+
   return (
-    <m.span style={{ opacity, display: 'inline-block', marginRight: '0.26em' }}>
+    <m.span className="wm-hw" style={{ opacity, y, filter }}>
       {word}
     </m.span>
   );
@@ -97,18 +83,18 @@ export function ProductUnveil() {
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({
     target: ref,
-    offset: ['start 0.85', 'center 0.45'],
+    offset: ['start end', 'end start'],
   });
 
   return (
-    <section id="product" ref={ref} className="wm-unveil" aria-label="Product overview">
-      <div className="wm-wrap">
-        <p className="wm-eyebrow" style={{ marginBottom: '20px' }}>
-          One Go binary · 5 direct dependencies
-        </p>
-        <h2 className="wm-unveil-text">
+    <section id="product" ref={ref} className="wm-pvx" aria-label="Product overview">
+      <div className="wm-pvx-sticky">
+        <span className="wm-kicker" style={{ marginBottom: '22px' }}>
+          One Go 1.26 binary · 5 direct dependencies · Apache-2.0
+        </span>
+        <h2 className="wm-pv-h">
           {UNVEIL_WORDS.map((word, idx) => (
-            <RevealWord
+            <BlurWord
               key={`${word}-${idx}`}
               word={word}
               index={idx}
@@ -118,11 +104,11 @@ export function ProductUnveil() {
           ))}
         </h2>
 
-        <dl className="wm-unveil-metrics" aria-label="Verified benchmark metrics">
+        <dl className="wm-pv-metrics" aria-label="Verified benchmark metrics">
           {PROOF_STATS.map((s) => (
-            <div key={s.label}>
-              <dt className="wm-metric-lbl">{s.label}</dt>
-              <dd className="wm-metric-val" style={{ order: -1 }}>
+            <div key={s.label} className="wm-pv-metric">
+              <dt className="wm-pv-metric-l">{s.label}</dt>
+              <dd className="wm-pv-metric-v" style={{ margin: 0, order: -1 }}>
                 {s.value}
               </dd>
             </div>
@@ -134,12 +120,12 @@ export function ProductUnveil() {
 }
 
 const PRECEDENCE = [
-  { rank: '1', name: 'KILL_SWITCH', note: 'Immediate teardown' },
-  { rank: '2', name: 'CONTAIN', note: 'Session isolated' },
-  { rank: '3', name: 'BLOCK', note: 'Denied before dial', active: true },
-  { rank: '4', name: 'REQUIRE_APPROVAL', note: 'Held for human' },
-  { rank: '5', name: 'WARN', note: 'Allowed + alerted' },
-  { rank: '6', name: 'ALLOW', note: 'Signed & forwarded' },
+  { rank: '01', name: 'KILL_SWITCH', note: 'Immediate teardown' },
+  { rank: '02', name: 'CONTAIN', note: 'Session isolated' },
+  { rank: '03', name: 'BLOCK', note: 'Denied before dial', active: true },
+  { rank: '04', name: 'REQUIRE_APPROVAL', note: 'Held for human' },
+  { rank: '05', name: 'WARN', note: 'Allowed + alerted' },
+  { rank: '06', name: 'ALLOW', note: 'Signed & forwarded' },
 ] as const;
 
 export function PinnedWorkflows() {
@@ -147,153 +133,106 @@ export function PinnedWorkflows() {
   const [tampered, setTampered] = useState(false);
 
   return (
-    <section id="workflows" className="wm-pinned" aria-labelledby="workflows-heading">
+    <section id="workflows" className="wm-story" aria-labelledby="workflows-h">
       <div className="wm-wrap">
-        <div className="wm-pinned-head">
-          <span className="wm-eyebrow">How Watchman protects every step</span>
-          <h2 id="workflows-heading" className="wm-h2">
-            Inspect, block, approve, and prove.
-          </h2>
-          <p className="wm-lead">
-            Every outbound call and tool action runs through four deterministic stages before it can touch your files, secrets, or network.
-          </p>
-        </div>
+        <h2 id="workflows-h" className="sr-only">How Watchman protects every request</h2>
 
-        {/* Row 01: Secret & Archive Scanning */}
-        <article className="wm-row">
-          <div className="wm-row-copy">
-            <span className="wm-row-idx">01 · Inspection</span>
-            <h3>Catch secrets even inside nested archives</h3>
+        {/* Row 01 */}
+        <article className="wm-story-row">
+          <div className="wm-story-copy">
+            <span className="wm-kicker">01 · Inspection</span>
+            <h2>Catch secrets hidden inside nested archives</h2>
             <p>
-              Attackers and confused agents hide credentials inside base64, hex, Unicode tags, or compressed files. Watchman decodes and peels layers under strict depth and byte budgets before scanning.
+              Attackers and confused agents conceal credentials inside base64, hex, Unicode tags, or compressed payloads. Watchman decodes and peels layers under strict depth and byte limits before running DLP scans.
             </p>
-            <ul className="wm-row-bullets">
-              <li><Check size={15} strokeWidth={2} />Peels gzip, zlib, bzip2, zip, and tar automatically</li>
-              <li><Check size={15} strokeWidth={2} />Fails closed on encrypted ZIPs, zstd, xz, 7z, and rar</li>
-              <li><Check size={15} strokeWidth={2} />Detects API keys, canary tokens, and entropy spikes</li>
-            </ul>
+            <div className="wm-story-meta">
+              <span className="wm-sp">gzip / zlib / bzip2 / zip / tar</span>
+              <span className="wm-sp wa">fail-closed: 7z, rar, xz</span>
+            </div>
           </div>
 
-          <div className="wm-mock-card" aria-label="Archive peeling preview">
-            <div className="wm-mock-head">
-              <span className="wm-mock-title">Payload peeling pipeline</span>
-              <span className="wm-badge bad">
-                <ShieldX size={12} strokeWidth={1.8} /> dlp_match
-              </span>
+          <div className="wm-plate" aria-label="Archive peeling trace">
+            <div className="wm-dx-top">
+              <strong>peel-pipeline</strong>
+              <span className="wm-sp rd">dlp_match</span>
             </div>
-            <div className="wm-peel-stack">
-              <div className="wm-peel-layer">
-                <span>Layer 0 · raw HTTP body</span>
-                <span>base64 (2.4 KB)</span>
-              </div>
-              <div className="wm-peel-layer">
-                <span>Layer 1 · decoded stream</span>
-                <span>gzip magic 1f 8b</span>
-              </div>
-              <div className="wm-peel-layer">
-                <span>Layer 2 · extracted entry</span>
-                <span>tar · .env.prod</span>
-              </div>
-              <div className="wm-peel-layer hit">
-                <span>Layer 3 · scanner match</span>
-                <span>API key redacted</span>
-              </div>
+            <div className="wm-ln-row">
+              <span>00 · raw request body</span>
+              <span className="wm-ln-k">base64 · 2.4 KB</span>
+            </div>
+            <div className="wm-ln-row">
+              <span>01 · decoded stream</span>
+              <span className="wm-ln-k">gzip magic 1f 8b</span>
+            </div>
+            <div className="wm-ln-row">
+              <span>02 · extracted member</span>
+              <span className="wm-ln-k">tar · .env.prod</span>
+            </div>
+            <div className="wm-ln-row hit">
+              <span>03 · scanner match</span>
+              <span className="wm-sp rd">API key redacted</span>
             </div>
           </div>
         </article>
 
-        {/* Row 02: Deterministic Policy Precedence */}
-        <article className="wm-row">
-          <div className="wm-row-copy">
-            <span className="wm-row-idx">02 · Policy engine</span>
-            <h3>Unbreakable safety rules that cannot be overridden</h3>
+        {/* Row 02 */}
+        <article className="wm-story-row">
+          <div className="wm-story-copy">
+            <span className="wm-kicker">02 · Policy engine</span>
+            <h2>Unbreakable safety rules that cannot be overridden</h2>
             <p>
-              Detection heuristics stay separate from deterministic YAML policy decisions. Core protections—like cloud metadata SSRF blocks and DNS IP pinning—stay active even when enforce mode is turned down.
+              Detection heuristics stay separate from deterministic YAML policy evaluation. Cloud metadata SSRF blocks, DNS IP pinning, and malformed-framing denials stay active even when enforce mode is turned down.
             </p>
-            <ul className="wm-row-bullets">
-              <li><Check size={15} strokeWidth={2} />Fixed six-level decision precedence</li>
-              <li><Check size={15} strokeWidth={2} />Strict egress_proxy chaining with zero direct fallback</li>
-              <li><Check size={15} strokeWidth={2} />Bidirectional MCP and A2A message inspection</li>
-            </ul>
+            <div className="wm-story-meta">
+              <span className="wm-sp bl">egress_proxy strict</span>
+              <span className="wm-sp">0 direct fallback</span>
+            </div>
           </div>
 
-          <div className="wm-mock-card" aria-label="Decision precedence ladder">
-            <div className="wm-mock-head">
-              <span className="wm-mock-title">Deterministic precedence order</span>
-              <span className="wm-badge blue">Safety floor on</span>
+          <div className="wm-plate" aria-label="Policy precedence ladder">
+            <div className="wm-dx-top">
+              <strong>decision-precedence</strong>
+              <span className="wm-acc">6 invariants</span>
             </div>
-            <div className="wm-peel-stack" style={{ gap: '4px' }}>
-              {PRECEDENCE.map((row) => (
-                <div
-                  key={row.name}
-                  className={`wm-prec-row${'active' in row && row.active ? ' active' : ''}`}
-                >
-                  <span>
-                    {row.rank}. {row.name}
-                  </span>
-                  <span>{row.note}</span>
-                </div>
-              ))}
-            </div>
+            {PRECEDENCE.map((r) => (
+              <div key={r.name} className={`wm-ln-row${'active' in r && r.active ? ' active' : ''}`}>
+                <span style={{ fontFamily: 'var(--font-code)', fontSize: '12px' }}>
+                  <span style={{ color: 'var(--tx-mu)', marginRight: '10px' }}>{r.rank}</span>
+                  {r.name}
+                </span>
+                <span className="wm-ln-k">{r.note}</span>
+              </div>
+            ))}
           </div>
         </article>
 
-        {/* Row 03: Human-in-the-loop Approvals */}
-        <article className="wm-row">
-          <div className="wm-row-copy">
-            <span className="wm-row-idx">03 · Human approval</span>
-            <h3>Approve only the actions that actually matter</h3>
+        {/* Row 03 */}
+        <article className="wm-story-row">
+          <div className="wm-story-copy">
+            <span className="wm-kicker">03 · Human approval</span>
+            <h2>Approve only the actions that actually matter</h2>
             <p>
-              Routine docs lookups pass automatically. Risky tool calls—like editing config files, running deploys, or touching external endpoints—pause until a human grants or denies them.
+              Routine searches flow straight through. High-impact tool calls pause for a single-use human grant that rejects replay and parameter tampering—while runaway loops trip the Denial-of-Wallet breaker.
             </p>
-            <ul className="wm-row-bullets">
-              <li><Check size={15} strokeWidth={2} />Try clicking Approve or Deny in the preview card</li>
-              <li><Check size={15} strokeWidth={2} />Single-use grants reject replay and parameter drift</li>
-              <li><Check size={15} strokeWidth={2} />Runaway loops trip the budget circuit breaker</li>
-            </ul>
-          </div>
-
-          <div className="wm-mock-card" aria-label="Interactive approval preview">
-            <div className="wm-mock-head">
-              <span className="wm-mock-title">Tool request held: deploy_service</span>
-              <span
-                className={`wm-badge ${
-                  approval === 'approved' ? 'ok' : approval === 'denied' ? 'bad' : 'warn'
-                }`}
-              >
-                {approval === 'approved'
-                  ? 'APPROVED · GRANTED'
-                  : approval === 'denied'
-                    ? 'DENIED · DROPPED'
-                    : 'HELD · REQUIRE_APPROVAL'}
-              </span>
-            </div>
-            <pre className="wm-wb-code" style={{ margin: 0 }}>
-              <code>
-                <span className="k">tool:</span> deploy_service{'\n'}
-                <span className="k">env:</span> production{'\n'}
-                <span className="k">reason:</span> policy requires human sign-off
-              </code>
-            </pre>
-            <div className="wm-approval-actions">
+            <div className="wm-story-meta">
               <button
                 type="button"
-                className="wm-btn wm-btn-sm wm-btn-blue-solid"
+                className="wm-btn wm-btn-sm wm-btn-accent"
                 onClick={() => setApproval('approved')}
               >
-                <ShieldCheck size={14} strokeWidth={1.8} /> Approve once
+                Approve once
               </button>
               <button
                 type="button"
-                className="wm-btn wm-btn-sm wm-btn-light"
+                className="wm-btn wm-btn-sm wm-btn-ghost"
                 onClick={() => setApproval('denied')}
               >
-                <ShieldAlert size={14} strokeWidth={1.8} /> Deny call
+                Deny call
               </button>
               {approval !== 'pending' && (
                 <button
                   type="button"
-                  className="wm-btn wm-btn-sm wm-btn-light"
+                  className="wm-btn wm-btn-sm wm-btn-ghost"
                   onClick={() => setApproval('pending')}
                 >
                   Reset
@@ -301,54 +240,74 @@ export function PinnedWorkflows() {
               )}
             </div>
           </div>
-        </article>
 
-        {/* Row 04: Tamper-Evident Merkle Chain */}
-        <article className="wm-row">
-          <div className="wm-row-copy">
-            <span className="wm-row-idx">04 · Signed evidence</span>
-            <h3>Tamper-evident receipts you can verify offline</h3>
-            <p>
-              Every decision is chained with SHA-256 and SHA3-256 Merkle proofs and dual-signed under Ed25519 plus pure-Go FIPS 205 SLH-DSA-SHAKE-128f. Verify records via CLI or WebAssembly with zero cloud calls.
-            </p>
-            <ul className="wm-row-bullets">
-              <li><Check size={15} strokeWidth={2} />Strict AND verification: either broken signature fails</li>
-              <li><Check size={15} strokeWidth={2} />RFC 9162 inclusion and append-only consistency proofs</li>
-              <li><Check size={15} strokeWidth={2} />Self-contained offline HTML reports & live viewer</li>
-            </ul>
-          </div>
-
-          <div className="wm-mock-card" aria-label="Interactive Merkle chain tamper check">
-            <div className="wm-mock-head">
-              <span className="wm-mock-title">RFC 9162 receipt chain (illustrative)</span>
-              <span className={`wm-badge ${tampered ? 'bad' : 'ok'}`}>
-                {tampered ? 'INVALID · HASH MISMATCH' : 'VALID · CHAIN INTACT'}
+          <div className="wm-plate" aria-label="Interactive approval preview">
+            <div className="wm-dx-top">
+              <strong>tools/call · deploy_service</strong>
+              <span className={`wm-sp ${approval === 'approved' ? 'gr' : approval === 'denied' ? 'rd' : 'wa'}`}>
+                {approval === 'approved' ? 'GRANTED' : approval === 'denied' ? 'DENIED' : 'HELD'}
               </span>
             </div>
-            <div className="wm-chain-list">
-              <div className="wm-chain-node">
-                <span>seq 01 · search() · allow</span>
-                <span>h: 9a4f…c102</span>
-              </div>
-              <div className={`wm-chain-node${tampered ? ' tampered' : ''}`}>
-                <span>
-                  seq 02 · {tampered ? 'search() · modified' : 'fetch_docs() · allow'}
-                </span>
-                <span>{tampered ? 'h: FAIL (bit flipped)' : 'h: 4d18…e7b9'}</span>
-              </div>
-              <div className={`wm-chain-node${tampered ? ' tampered' : ''}`}>
-                <span>seq 03 · send_secret() · block</span>
-                <span>{tampered ? 'prev mismatch' : 'prev: 4d18…e7b9'}</span>
-              </div>
+            <div className="wm-ln-row">
+              <span>environment</span>
+              <span className="wm-acc">production</span>
             </div>
-            <div>
+            <div className="wm-ln-row">
+              <span>policy rule</span>
+              <span className="wm-ln-k">require_approval</span>
+            </div>
+            <div className={`wm-ln-row ${approval === 'approved' ? 'ok' : approval === 'denied' ? 'hit' : ''}`}>
+              <span>status</span>
+              <span className="wm-ln-k">
+                {approval === 'approved'
+                  ? 'Single-use grant verified · dispatched'
+                  : approval === 'denied'
+                    ? 'Dropped before upstream'
+                    : 'Waiting for operator sign-off'}
+              </span>
+            </div>
+          </div>
+        </article>
+
+        {/* Row 04 */}
+        <article className="wm-story-row">
+          <div className="wm-story-copy">
+            <span className="wm-kicker">04 · Signed evidence</span>
+            <h2>Verify every action offline forever</h2>
+            <p>
+              Actions are hash-chained with RFC 9162 dual-hash Merkle proofs (SHA-256 + SHA3-256) and signed under Ed25519 plus pure-Go FIPS 205 SLH-DSA-SHAKE-128f. Verify records via CLI or WebAssembly with zero cloud calls.
+            </p>
+            <div className="wm-story-meta">
               <button
                 type="button"
-                className="wm-btn wm-btn-sm wm-btn-light"
+                className="wm-btn wm-btn-sm wm-btn-ghost"
                 onClick={() => setTampered((v) => !v)}
               >
                 {tampered ? 'Restore original byte' : 'Simulate 1-byte tamper'}
               </button>
+            </div>
+          </div>
+
+          <div className="wm-plate" aria-label="Merkle receipt chain verification">
+            <div className="wm-dx-top">
+              <strong>merkle-receipt-chain</strong>
+              <span className={`wm-sp ${tampered ? 'rd' : 'gr'}`}>
+                {tampered ? 'INVALID · TAMPERED' : 'VALID · INTACT'}
+              </span>
+            </div>
+            <div className="wm-ln-row">
+              <span>seq 01 · search()</span>
+              <span className="wm-acc">9a4f…c102</span>
+            </div>
+            <div className={`wm-ln-row${tampered ? ' hit' : ''}`}>
+              <span>seq 02 · {tampered ? 'search() · bit flipped' : 'fetch_docs()'}</span>
+              <span className={`wm-acc${tampered ? '' : ''}`} style={tampered ? { color: 'var(--rd)' } : undefined}>
+                {tampered ? 'FAIL' : '4d18…e7b9'}
+              </span>
+            </div>
+            <div className={`wm-ln-row${tampered ? ' hit' : ''}`}>
+              <span>seq 03 · send_secret() · block</span>
+              <span className="wm-ln-k">{tampered ? 'prev hash mismatch' : 'prev 4d18…e7b9'}</span>
             </div>
           </div>
         </article>
@@ -361,133 +320,113 @@ export function BentoGrid() {
   const defaultInstall = INSTALL_COMMANDS[0];
   const [installId, setInstallId] = useState<(typeof INSTALL_COMMANDS)[number]['id']>(defaultInstall.id);
   const { status, copy } = useCopyToClipboard();
-  const activeInstall =
-    INSTALL_COMMANDS.find((c) => c.id === installId) ?? defaultInstall;
+  const activeInstall = INSTALL_COMMANDS.find((c) => c.id === installId) ?? defaultInstall;
 
   return (
-    <section id="features" className="wm-bento-band" aria-labelledby="features-heading">
+    <section id="features" className="wm-grid-band" aria-labelledby="features-h">
       <div className="wm-wrap">
-        <span className="wm-eyebrow">Platform capabilities</span>
-        <h2 id="features-heading" className="wm-h2" style={{ marginTop: '12px' }}>
-          Everything required to run agents safely.
-        </h2>
-        <p className="wm-lead" style={{ marginTop: '12px' }}>
-          No plugins to stitch together, no split enterprise license. Every control ships inside the Apache-2.0 repository.
-        </p>
+        <div className="wm-grid-head">
+          <span className="wm-kicker">Complete runtime</span>
+          <h2 id="features-h">Every layer built into one small binary.</h2>
+          <p>Zero sidecars to babysit, zero split enterprise license. Inspect every control in Go under Apache-2.0.</p>
+        </div>
 
-        <div className="wm-bento-grid">
-          <article className="wm-bcard wide">
-            <span className="wm-bcard-icon"><PlugZap size={18} strokeWidth={1.7} /></span>
-            <h3>One binary across every transport</h3>
+        <div className="wm-hair-grid">
+          <article className="wm-cell span-8">
+            <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.7} /> transports</span>
+            <h3>HTTP, WebSocket, SSE, MCP, A2A &amp; Scan API</h3>
             <p>
-              Mediate outbound HTTP, HTTPS CONNECT, WebSocket, SSE, MCP (stdio, Streamable HTTP, WebSocket), and A2A traffic—plus a dedicated POST /api/v1/scan endpoint for CI and evaluation planes.
+              Mediate every agent transport from one daemon, including bidirectional MCP inspection and a rate-limited POST /api/v1/scan endpoint for CI and evaluation pipelines.
             </p>
-            <div className="wm-bcard-visual wm-pill-cloud">
-              {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, idx) => (
-                <span key={p} className={`wm-mini-pill${idx < 3 || idx === 6 ? ' on' : ''}`}>
-                  {p}
-                </span>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, i) => (
+                <span key={p} className={`wm-sp${i < 3 || i === 6 ? ' bl' : ''}`}>{p}</span>
               ))}
             </div>
           </article>
 
-          <article className="wm-bcard">
-            <span className="wm-bcard-icon"><Lock size={18} strokeWidth={1.7} /></span>
+          <article className="wm-cell">
+            <span className="wm-cell-k"><Lock size={14} strokeWidth={1.7} /> confinement</span>
             <h3>OS-level sandboxing</h3>
-            <p>
-              Confine files and sockets before execve using Landlock ABI v1–v4 and seccomp-BPF on Linux, Seatbelt on macOS, or Job Objects on Windows.
-            </p>
-            <div className="wm-bcard-visual wm-pill-cloud">
+            <p>Confine files and sockets before execve across Linux, macOS, and Windows.</p>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {['Landlock', 'seccomp-BPF', 'CLONE_NEWNET', 'Seatbelt', 'JobObject'].map((x) => (
-                <span key={x} className="wm-mini-pill">{x}</span>
+                <span key={x} className="wm-acc">{x}</span>
               ))}
             </div>
           </article>
 
-          <article className="wm-bcard">
-            <span className="wm-bcard-icon"><Gauge size={18} strokeWidth={1.7} /></span>
-            <h3>Spending & loop caps</h3>
-            <p>
-              Prevent runaway agents from draining API budgets with per-session request limits, token ceilings, and automatic loop circuit breakers.
-            </p>
-            <div className="wm-bcard-visual">
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--w-muted)', fontFamily: 'var(--font-code)' }}>
-                <span>Session cap</span>
-                <span>68% of budget</span>
+          <article className="wm-cell">
+            <span className="wm-cell-k"><Gauge size={14} strokeWidth={1.7} /> budgets</span>
+            <h3>Spending &amp; loop caps</h3>
+            <p>Stop runaway tool loops before they drain API credits.</p>
+            <div className="wm-cell-foot">
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--tx-mu)', fontFamily: 'var(--font-code)' }}>
+                <span>session_budget</span>
+                <span className="wm-acc">68%</span>
               </div>
-              <div className="wm-meter"><span /></div>
+              <div className="wm-bar-track"><span className="wm-bar-fill" /></div>
             </div>
           </article>
 
-          <article className="wm-bcard">
-            <span className="wm-bcard-icon"><Archive size={18} strokeWidth={1.7} /></span>
-            <h3>Behavioral contracts</h3>
-            <p>
-              Learn approved tool schemas, lock them with signed manifests, and auto-escalate tainted inputs before they chain into risky actions.
-            </p>
-            <div className="wm-bcard-visual wm-pill-cloud">
-              <span className="wm-mini-pill on">watchman contract</span>
-              <span className="wm-mini-pill">mcp integrity</span>
+          <article className="wm-cell">
+            <span className="wm-cell-k"><Archive size={14} strokeWidth={1.7} /> contracts</span>
+            <h3>Learn &amp; lock manifests</h3>
+            <p>Sign approved tool schemas and escalate tainted inputs automatically.</p>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              <span className="wm-sp bl">watchman contract</span>
+              <span className="wm-sp">mcp integrity</span>
             </div>
           </article>
 
-          <article className="wm-bcard">
-            <span className="wm-bcard-icon"><FileCheck2 size={18} strokeWidth={1.7} /></span>
-            <h3>Native telemetry</h3>
-            <p>
-              Export structured alerts and metrics natively to OpenTelemetry OTLP/HTTP JSON, Prometheus, RFC 5424 Syslog, Splunk HEC, or Elastic.
-            </p>
-            <div className="wm-bcard-visual wm-pill-cloud">
+          <article className="wm-cell">
+            <span className="wm-cell-k"><FileCheck2 size={14} strokeWidth={1.7} /> telemetry</span>
+            <h3>Native OTLP &amp; SIEM sinks</h3>
+            <p>Stream structured decisions to OpenTelemetry, Prometheus, Syslog, Splunk, or Elastic.</p>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {['OTLP/HTTP', 'Prometheus', 'Syslog', 'Splunk', 'Elastic'].map((s) => (
-                <span key={s} className="wm-mini-pill">{s}</span>
+                <span key={s} className="wm-acc">{s}</span>
               ))}
             </div>
           </article>
 
-          <article className="wm-bcard half">
-            <span className="wm-bcard-icon"><ShieldCheck size={18} strokeWidth={1.7} /></span>
-            <h3>Deploy in one command</h3>
-            <p>
-              Launch Claude Code or Python agents inside an ephemeral local firewall, install with Go 1.26+, pull a signed archive, or run the non-root container.
-            </p>
-            <div className="wm-bcard-visual">
-              <div className="wm-install-tabs" role="tablist" aria-label="Quick install methods">
+          <article className="wm-cell span-6">
+            <span className="wm-cell-k"><ShieldCheck size={14} strokeWidth={1.7} /> install</span>
+            <h3>Start in under a minute</h3>
+            <p>Wrap Claude Code, install via Go 1.26+, download a signed binary, or run non-root Docker.</p>
+            <div className="wm-cell-foot">
+              <div className="wm-tabs-inline" role="tablist" aria-label="Install methods">
                 {INSTALL_COMMANDS.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     role="tab"
                     aria-selected={c.id === activeInstall.id}
-                    className={`wm-install-tab${c.id === activeInstall.id ? ' is-active' : ''}`}
+                    className={`wm-tab-i${c.id === activeInstall.id ? ' on' : ''}`}
                     onClick={() => setInstallId(c.id)}
                   >
                     {c.label}
                   </button>
                 ))}
               </div>
-              <div className="wm-dark-cmd">
+              <div className="wm-code-strip">
                 <code>{activeInstall.cmd}</code>
                 <button type="button" onClick={() => void copy(activeInstall.cmd)}>
-                  {status === 'copied' ? 'Copied' : 'Copy'}
+                  {status === 'copied' ? <Check size={11} strokeWidth={2} /> : 'Copy'}
                 </button>
               </div>
             </div>
           </article>
 
-          <article className="wm-bcard half">
-            <span className="wm-bcard-icon"><Terminal size={18} strokeWidth={1.7} /></span>
-            <h3>Built to audit in an afternoon</h3>
-            <p>
-              Written in Go 1.26 with only 5 direct module dependencies, zero proprietary cryptography, and pure Apache-2.0 licensing from proxy to verifier.
-            </p>
-            <div className="wm-bcard-visual" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontFamily: 'var(--font-code)', fontSize: '12.5px', color: 'var(--w-ink)' }}>
-              <span>Go 1.26</span>
-              <span>·</span>
-              <span>5 direct deps</span>
-              <span>·</span>
-              <span>Apache-2.0</span>
-              <span>·</span>
-              <span>WASM verifier</span>
+          <article className="wm-cell span-6">
+            <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.7} /> supply chain</span>
+            <h3>Minimal dependencies, zero paywall</h3>
+            <p>Auditable Go codebase with signed cross-platform archives, CycloneDX 1.6 SBOMs, Helm chart, and browser WASM verifier.</p>
+            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <span className="wm-sp gr">Apache-2.0</span>
+              <span className="wm-acc">Go 1.26</span>
+              <span className="wm-acc">5 direct deps</span>
+              <span className="wm-acc">WASM verifier</span>
             </div>
           </article>
         </div>

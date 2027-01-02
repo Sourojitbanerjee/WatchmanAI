@@ -10,38 +10,25 @@ interface NavbarProps {
 }
 
 export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
-  const [onLight, setOnLight] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const update = () => {
-      const hero = document.getElementById('top');
-      const sec = document.getElementById('security');
-      const cta = document.getElementById('get-started');
-      const y = window.scrollY + 48;
-      const inHero = hero ? y < hero.offsetTop + hero.offsetHeight - 180 : false;
-      const inSec = sec ? y >= sec.offsetTop && y < sec.offsetTop + sec.offsetHeight : false;
-      const inCta = cta ? y >= cta.offsetTop : false;
-      setOnLight(!inHero && !inSec && !inCta);
-    };
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    return () => {
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-    };
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   const go = (href: string) => {
-    setMobileOpen(false);
+    setOpen(false);
     smoothScrollToAnchor(href.slice(1));
   };
 
   return (
     <>
-      <header className="wm-nav-outer">
-        <nav className={`wm-nav${onLight ? ' is-light' : ''}`} aria-label="Primary">
+      <header className="wm-nav-wrap">
+        <nav className={`wm-nav${scrolled ? ' is-scrolled' : ''}`} aria-label="Primary">
           <a
             href="#top"
             className="wm-nav-brand"
@@ -51,7 +38,7 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
               go('#top');
             }}
           >
-            <WatchmanMark size={26} tone="blue" />
+            <WatchmanMark size={24} tone="dark" />
             <span>WatchmanAI</span>
           </a>
 
@@ -60,7 +47,6 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
               <li key={item.href}>
                 <a
                   href={item.href}
-                  className="wm-nav-link"
                   onClick={(e) => {
                     e.preventDefault();
                     go(item.href);
@@ -72,22 +58,22 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
             ))}
           </ul>
 
-          <div className="wm-nav-actions">
+          <div className="wm-nav-right">
             <button
               type="button"
-              className="wm-nav-ghost"
+              className="wm-btn wm-btn-sm wm-btn-ghost"
               onClick={onOpenCommand}
-              aria-label="Search commands (Command K)"
+              aria-label="Open command search"
             >
-              <Search size={13} strokeWidth={1.7} aria-hidden="true" />
+              <Search size={12} strokeWidth={1.8} aria-hidden="true" />
               <span>⌘K</span>
             </button>
-            <button type="button" className="wm-nav-ghost" onClick={onOpenConsole}>
+            <button type="button" className="wm-btn wm-btn-sm wm-btn-ghost" onClick={onOpenConsole}>
               Console
             </button>
             <button
               type="button"
-              className={`wm-btn wm-btn-sm ${onLight ? 'wm-btn-blue-solid' : 'wm-btn-blue'}`}
+              className="wm-btn wm-btn-sm wm-btn-accent"
               onClick={() => go('#install')}
             >
               Install free
@@ -96,18 +82,18 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
 
           <button
             type="button"
-            className="wm-nav-mobile-toggle"
-            aria-expanded={mobileOpen}
-            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            onClick={() => setMobileOpen((p) => !p)}
+            className="wm-nav-mob-btn"
+            aria-expanded={open}
+            aria-label={open ? 'Close navigation' : 'Open navigation'}
+            onClick={() => setOpen((p) => !p)}
           >
-            {mobileOpen ? <X size={17} strokeWidth={1.7} /> : <Menu size={17} strokeWidth={1.7} />}
+            {open ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
           </button>
         </nav>
       </header>
 
-      {mobileOpen && (
-        <div className="wm-mobile-sheet" aria-label="Mobile navigation">
+      {open && (
+        <div className="wm-mob-drawer" aria-label="Mobile navigation">
           {NAV_LINKS.map((item) => (
             <a
               key={item.href}
@@ -122,9 +108,10 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
           ))}
           <button
             type="button"
-            className="wm-btn wm-btn-light"
+            className="wm-btn wm-btn-sm wm-btn-ghost"
+            style={{ marginTop: '6px' }}
             onClick={() => {
-              setMobileOpen(false);
+              setOpen(false);
               onOpenConsole();
             }}
           >
@@ -132,7 +119,7 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
           </button>
           <button
             type="button"
-            className="wm-btn wm-btn-blue-solid"
+            className="wm-btn wm-btn-sm wm-btn-accent"
             onClick={() => go('#install')}
           >
             Install free

@@ -1,122 +1,109 @@
 import { useState } from 'react';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronDown,
-  FileCode2,
-  GitBranch,
-  KeyRound,
-  Minus,
-  Plus,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, Minus, Plus } from 'lucide-react';
 import { WatchmanMark } from '../components/ui/WatchmanMark';
 import { smoothScrollToAnchor } from '../lib/gsapEngine';
 import { DOC_LINKS, EXCEPTION_PATHS, FAQ_ITEMS, RELEASE_URL, REPO_URL } from './data';
+
+const HORIZON_MARKERS = [
+  'ML-KEM-1024 + P-384 HPKE',
+  'Ed25519 + SLH-DSA-SHAKE-128f',
+  'RFC 9162 dual-hash Merkle',
+  'WASM offline verifier',
+  'Landlock ABI v1–v4',
+  'CycloneDX 1.6 SBOM',
+] as const;
 
 export function SecurityBand() {
   const [showExceptions, setShowExceptions] = useState(false);
 
   return (
-    <section id="security" className="wm-security-band" aria-labelledby="security-heading">
-      <div className="wm-security-glow" aria-hidden="true" />
-      <div className="wm-wrap wm-security-inner">
-        <span className="wm-eyebrow wm-eyebrow-dark">Post-quantum security &amp; honesty</span>
-        <h2 id="security-heading" className="wm-h2" style={{ color: '#ffffff', marginTop: '12px' }}>
-          Built for decades. Transparent about limits.
+    <section id="security" className="wm-horizon" aria-labelledby="security-h">
+      <div className="wm-horizon-arc" aria-hidden="true" />
+      <div className="wm-wrap wm-horizon-inner">
+        <span className="wm-kicker">Post-quantum security &amp; honest boundaries</span>
+        <h2
+          id="security-h"
+          style={{
+            marginTop: '12px',
+            fontSize: 'clamp(2rem, 4vw, 3.25rem)',
+            lineHeight: 1.08,
+            letterSpacing: '-0.038em',
+            maxWidth: '20ch',
+          }}
+        >
+          Built for decades. Transparent about every limit.
         </h2>
-        <p className="wm-lead wm-lead-dark" style={{ marginTop: '12px' }}>
-          WatchmanAI ships hybrid post-quantum cryptography on Go 1.26 stdlib primitives—and openly documents every network path and unverified boundary.
+        <p style={{ marginTop: '12px', fontSize: '15px', color: 'var(--tx-cnt)', maxWidth: '58ch' }}>
+          Hybrid post-quantum cryptography on Go 1.26 stdlib primitives—paired with a full 27-path egress registry documenting what is enforced, partial, unprotected, or unsupported.
         </p>
 
-        <div className="wm-sec-grid">
-          <article className="wm-sec-card">
-            <KeyRound size={18} strokeWidth={1.6} aria-hidden="true" />
-            <h3>Hybrid KEM sealing</h3>
-            <p>RFC 9180 HPKE combining ML-KEM-768+X25519 and ML-KEM-1024+P-384 to protect archived evidence.</p>
-          </article>
-          <article className="wm-sec-card">
-            <ShieldCheck size={18} strokeWidth={1.6} aria-hidden="true" />
-            <h3>Dual PQ signatures</h3>
-            <p>Strict AND of Ed25519 and pure-Go FIPS 205 SLH-DSA-SHAKE-128f over SHA-256 || SHA3-256.</p>
-          </article>
-          <article className="wm-sec-card">
-            <GitBranch size={18} strokeWidth={1.6} aria-hidden="true" />
-            <h3>Merkle &amp; WASM verifier</h3>
-            <p>RFC 9162 inclusion and consistency proofs verifiable offline in CLI or WebAssembly.</p>
-          </article>
-          <article className="wm-sec-card">
-            <FileCode2 size={18} strokeWidth={1.6} aria-hidden="true" />
-            <h3>Signed release artifacts</h3>
-            <p>CycloneDX 1.6 SBOMs, SHA-256 checksums, Helm chart, and non-root distroless image.</p>
-          </article>
+        <div className="wm-fw-pills" aria-label="Cryptographic and confinement guarantees">
+          {HORIZON_MARKERS.map((label) => (
+            <span key={label} className="wm-fw-marker">
+              <span className="wm-fw-dot" aria-hidden="true" />
+              <span>{label}</span>
+            </span>
+          ))}
         </div>
 
-        <div className="wm-coverage-panel">
-          <div className="wm-coverage-top">
-            <div>
-              <h3 style={{ fontSize: '18px', color: '#ffffff' }}>Egress path registry (27 paths mapped)</h3>
-              <p style={{ fontSize: '13.5px', color: 'var(--d-muted)', marginTop: '4px' }}>
-                Default network_mode is inherit (R-01) and TLS MITM is off (R-02). SLH-DSA-SHAKE-128f awaits external NIST ACVP validation.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="wm-btn wm-btn-sm wm-btn-glass"
-              onClick={() => setShowExceptions((v) => !v)}
-              aria-expanded={showExceptions}
-            >
-              <span>{showExceptions ? 'Hide 9 exceptions' : 'Inspect 9 exceptions'}</span>
-              <ChevronDown
-                size={14}
-                strokeWidth={1.8}
-                style={{
-                  transform: showExceptions ? 'rotate(180deg)' : 'none',
-                  transition: 'transform 160ms ease',
-                }}
-              />
-            </button>
-          </div>
+        <div className="wm-cov-bar" aria-hidden="true">
+          <span style={{ flex: 18, background: 'var(--gr)' }} />
+          <span style={{ flex: 3, background: 'var(--wa)' }} />
+          <span style={{ flex: 3, background: 'var(--rd)' }} />
+          <span style={{ flex: 3, background: '#474e5e' }} />
+        </div>
 
-          <div className="wm-coverage-bar" aria-hidden="true">
-            <span className="wm-cov-seg enforced" />
-            <span className="wm-cov-seg partial" />
-            <span className="wm-cov-seg unprotected" />
-            <span className="wm-cov-seg unsupported" />
+        <div className="wm-cov-row">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
+            <span style={{ color: 'var(--gr)' }}>18 enforced</span>
+            <span style={{ color: 'var(--wa)' }}>3 partial</span>
+            <span style={{ color: 'var(--rd)' }}>3 unprotected</span>
+            <span style={{ color: 'var(--tx-mu)' }}>3 unsupported</span>
           </div>
+          <button
+            type="button"
+            className="wm-btn wm-btn-sm wm-btn-ghost"
+            aria-expanded={showExceptions}
+            onClick={() => setShowExceptions((v) => !v)}
+          >
+            <span>{showExceptions ? 'Hide 9 exceptions' : 'Inspect 9 exceptions'}</span>
+            <ChevronDown
+              size={13}
+              strokeWidth={1.8}
+              style={{ transform: showExceptions ? 'rotate(180deg)' : 'none', transition: 'transform 160ms ease' }}
+            />
+          </button>
+        </div>
 
-          <div className="wm-coverage-legend">
-            <span><i style={{ background: 'var(--ok-bright)' }} />18 enforced</span>
-            <span><i style={{ background: 'var(--warn-bright)' }} />3 partial</span>
-            <span><i style={{ background: 'var(--bad-bright)' }} />3 unprotected</span>
-            <span><i style={{ background: '#525866' }} />3 unsupported</span>
+        {showExceptions && (
+          <div className="wm-exc-list">
+            {EXCEPTION_PATHS.map((p) => (
+              <div key={p.id} className="wm-exc-item">
+                <code>{p.id}</code>
+                <span className={`wm-sp ${p.status === 'PARTIAL' ? 'wa' : p.status === 'UNPROTECTED' ? 'rd' : ''}`}>
+                  {p.status}
+                </span>
+                <p>{p.note}</p>
+              </div>
+            ))}
           </div>
+        )}
 
-          {showExceptions && (
-            <div className="wm-boundary-table">
-              {EXCEPTION_PATHS.map((p) => (
-                <div key={p.id} className="wm-boundary-item">
-                  <code>{p.id} · {p.status}</code>
-                  <p>{p.note}</p>
-                </div>
-              ))}
-            </div>
-          )}
+        <p style={{ marginTop: '18px', fontSize: '12.5px', color: 'var(--tx-mu)', maxWidth: '68ch' }}>
+          Open boundaries: default network_mode is inherit (R-01) and TLS MITM is off (R-02). Pure-Go SLH-DSA-SHAKE-128f has round-trip and tamper tests; external NIST ACVP validation and third-party audit are still pending.
+        </p>
 
-          <div className="wm-spec-links">
-            <a className="wm-spec-link" href="/.well-known/product-facts.json">
-              product-facts.json <ArrowUpRight size={12} />
+        <div style={{ marginTop: '20px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {[
+            { label: 'product-facts.json', href: '/.well-known/product-facts.json' },
+            { label: 'llms.txt', href: '/llms.txt' },
+            { label: 'receipt-v2.schema.json', href: '/schemas/action-receipt-v2.schema.json' },
+            { label: 'dsse-envelope-v1.schema.json', href: '/schemas/dsse-envelope-v1.schema.json' },
+          ].map((s) => (
+            <a key={s.href} href={s.href} className="wm-sp" style={{ textDecoration: 'none' }}>
+              {s.label} <ArrowUpRight size={11} strokeWidth={1.7} />
             </a>
-            <a className="wm-spec-link" href="/llms.txt">
-              llms.txt <ArrowUpRight size={12} />
-            </a>
-            <a className="wm-spec-link" href="/schemas/action-receipt-v2.schema.json">
-              receipt-v2.schema.json <ArrowUpRight size={12} />
-            </a>
-            <a className="wm-spec-link" href="/schemas/dsse-envelope-v1.schema.json">
-              dsse-envelope-v1.schema.json <ArrowUpRight size={12} />
-            </a>
-          </div>
+          ))}
         </div>
       </div>
     </section>
@@ -127,62 +114,56 @@ export function FaqAndDocs() {
   const [openId, setOpenId] = useState<string | null>(FAQ_ITEMS[0].id);
 
   return (
-    <section id="faq" className="wm-faq-band" aria-labelledby="faq-heading">
+    <section id="faq" className="wm-faq-band" aria-labelledby="faq-h">
       <div className="wm-wrap wm-faq-grid">
         <div id="install">
-          <span className="wm-eyebrow">Questions &amp; docs</span>
-          <h2 id="faq-heading" className="wm-h2" style={{ marginTop: '12px' }}>
+          <span className="wm-kicker">Questions &amp; docs</span>
+          <h2 id="faq-h" style={{ marginTop: '10px', fontSize: 'clamp(1.85rem, 3.2vw, 2.65rem)', lineHeight: 1.1, letterSpacing: '-0.035em' }}>
             Straight answers before you install.
           </h2>
-          <p className="wm-lead" style={{ marginTop: '12px' }}>
-            Read the architecture specs or download WatchmanAI v0.2.0 directly from GitHub.
+          <p style={{ marginTop: '10px', fontSize: '14.5px', color: 'var(--tx-cnt)' }}>
+            Browse the technical docs or download WatchmanAI v0.2.0 directly from GitHub.
           </p>
 
-          <div className="wm-doc-list">
+          <div className="wm-hair-list" style={{ marginTop: '24px' }}>
             {DOC_LINKS.map((doc) => (
-              <a
-                key={doc.href}
-                href={doc.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="wm-doc-link"
-              >
+              <a key={doc.href} href={doc.href} target="_blank" rel="noopener noreferrer" className="wm-hair-link">
                 <div>
                   {doc.label}
                   <span>{doc.desc}</span>
                 </div>
-                <ArrowUpRight size={15} strokeWidth={1.7} aria-hidden="true" />
+                <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
               </a>
             ))}
           </div>
         </div>
 
-        <div className="wm-faq-list">
+        <div className="wm-hair-list">
           {FAQ_ITEMS.map((item) => {
             const isOpen = openId === item.id;
             const panelId = `faq-panel-${item.id}`;
             const triggerId = `faq-btn-${item.id}`;
             return (
-              <div key={item.id} className={`wm-faq-item${isOpen ? ' is-open' : ''}`}>
+              <div key={item.id} className="wm-faq-q">
                 <h3>
                   <button
                     id={triggerId}
                     type="button"
-                    className="wm-faq-trigger"
+                    className="wm-faq-btn"
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => setOpenId(isOpen ? null : item.id)}
                   >
                     <span>{item.question}</span>
                     {isOpen ? (
-                      <Minus size={16} strokeWidth={1.8} aria-hidden="true" />
+                      <Minus size={15} strokeWidth={1.8} aria-hidden="true" />
                     ) : (
-                      <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
+                      <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
                     )}
                   </button>
                 </h3>
                 {isOpen && (
-                  <section id={panelId} aria-labelledby={triggerId} className="wm-faq-answer">
+                  <section id={panelId} aria-labelledby={triggerId} className="wm-faq-ans">
                     <p>{item.answer}</p>
                   </section>
                 )}
@@ -197,33 +178,21 @@ export function FaqAndDocs() {
 
 export function ClosingCta({ onOpenConsole }: { onOpenConsole: () => void }) {
   return (
-    <section id="get-started" className="wm-cta-band" aria-labelledby="cta-heading">
+    <section id="get-started" className="wm-cta" aria-labelledby="cta-h">
       <div className="wm-cta-glow" aria-hidden="true" />
       <div className="wm-wrap wm-cta-inner">
-        <WatchmanMark size={40} tone="dark" />
-        <h2 id="cta-heading">Make every AI agent safe by default.</h2>
-        <p>
-          Free, open source under Apache-2.0, and ready to run in front of Claude Code, Cursor, MCP servers, or your own agents today.
-        </p>
-        <div className="wm-hero-ctas" style={{ marginTop: '8px' }}>
-          <a
-            href={RELEASE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="wm-btn wm-btn-blue"
-          >
+        <WatchmanMark size={36} tone="dark" />
+        <h2 id="cta-h">Make every AI agent safe by default.</h2>
+        <p>Free under Apache-2.0. Ready for Claude Code, Cursor, MCP servers, and Python agents today.</p>
+        <div className="wm-hero-cta" style={{ marginTop: '8px' }}>
+          <a href={RELEASE_URL} target="_blank" rel="noopener noreferrer" className="wm-btn wm-btn-accent">
             <span>Download v0.2.0</span>
-            <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
+            <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
           </a>
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="wm-btn wm-btn-glass"
-          >
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="wm-btn wm-btn-ghost">
             View on GitHub
           </a>
-          <button type="button" className="wm-btn wm-btn-glass" onClick={onOpenConsole}>
+          <button type="button" className="wm-btn wm-btn-ghost" onClick={onOpenConsole}>
             Open Console
           </button>
         </div>
@@ -236,26 +205,24 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
   return (
     <footer className="wm-footer">
       <div className="wm-wrap">
-        <div className="wm-footer-grid">
+        <div className="wm-footer-cols">
           <div>
             <a
               href="#top"
               className="wm-nav-brand"
-              style={{ color: '#ffffff', paddingInline: 0 }}
               onClick={(e) => {
                 e.preventDefault();
                 smoothScrollToAnchor('top');
               }}
             >
-              <WatchmanMark size={24} tone="dark" />
+              <WatchmanMark size={22} tone="dark" />
               <span>WatchmanAI</span>
             </a>
-            <p style={{ marginTop: '12px', fontSize: '13.5px', lineHeight: 1.6, maxWidth: '34ch' }}>
-              Open-source Apache-2.0 AI agent firewall in Go 1.26. Project-authored reviews only; no independent third-party audit yet.
+            <p style={{ marginTop: '10px', fontSize: '12.8px', lineHeight: 1.6, maxWidth: '32ch' }}>
+              Apache-2.0 AI agent firewall in Go 1.26. Project-authored reviews only; no independent third-party audit yet.
             </p>
           </div>
-
-          <div className="wm-footer-col">
+          <div>
             <h3>Product</h3>
             <ul>
               <li><a href="#product" onClick={(e) => { e.preventDefault(); smoothScrollToAnchor('product'); }}>Overview</a></li>
@@ -264,8 +231,7 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
               <li><a href="#/console" onClick={(e) => { e.preventDefault(); onOpenConsole(); }}>Live Console</a></li>
             </ul>
           </div>
-
-          <div className="wm-footer-col">
+          <div>
             <h3>Security</h3>
             <ul>
               <li><a href="#security" onClick={(e) => { e.preventDefault(); smoothScrollToAnchor('security'); }}>Post-quantum crypto</a></li>
@@ -274,8 +240,7 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
               <li><a href="/schemas/action-receipt-v2.schema.json">Receipt v2 Schema</a></li>
             </ul>
           </div>
-
-          <div className="wm-footer-col">
+          <div>
             <h3>Repository</h3>
             <ul>
               <li><a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a></li>
@@ -285,8 +250,7 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
             </ul>
           </div>
         </div>
-
-        <div className="wm-footer-bottom">
+        <div className="wm-footer-base">
           <span>© 2026 Sourojit Banerjee · Apache-2.0</span>
           <span>Static site · zero analytics or tracking</span>
         </div>

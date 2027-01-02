@@ -2198,16 +2198,57 @@
 
 .wm-exc-item {
   display: grid;
-  grid-template-columns: 240px 128px minmax(0, 1fr);
-  gap: var(--s2);
+  grid-template-columns: 224px 112px minmax(0, 1fr);
+  gap: var(--s3);
   align-items: center;
-  padding-block: var(--s2);
+  min-height: 48px;
+  padding-block: var(--s1);
   border-bottom: 1px solid var(--line-row);
+  font-family: var(--font-sans);
   font-size: var(--t-meta);
 }
 
-.wm-exc-item code { color: var(--tx); }
-.wm-exc-item p { color: var(--tx-mu); }
+.wm-exc-id {
+  font-family: var(--font-sans);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-exc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  justify-self: start;
+  font-size: var(--t-meta);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wm-exc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.wm-exc-status.is-high { color: #f5f5f5; }
+.wm-exc-status.is-high .wm-exc-dot { background: #f5f5f5; }
+
+.wm-exc-status.is-mid { color: var(--tx-cnt); }
+.wm-exc-status.is-mid .wm-exc-dot { background: transparent; box-shadow: inset 0 0 0 1px #a3a3a3; }
+
+.wm-exc-status.is-low { color: var(--tx-mu); }
+.wm-exc-status.is-low .wm-exc-dot { background: #525252; }
+
+.wm-exc-note {
+  font-size: var(--t-meta);
+  line-height: 1.5;
+  color: var(--tx-mu);
+}
 
 .wm-horizon-note {
   font-size: var(--t-meta);

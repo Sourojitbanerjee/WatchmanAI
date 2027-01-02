@@ -70,15 +70,19 @@ export function SecurityBand() {
 
         {showExceptions && (
           <div className="wm-exc-list">
-            {EXCEPTION_PATHS.map((p) => (
-              <div key={p.id} className="wm-exc-item">
-                <code>{p.id}</code>
-                <span className={`wm-sp ${p.status === 'UNPROTECTED' ? 'solid' : p.status === 'PARTIAL' ? 'ring' : 'quiet'}`}>
-                  {p.status.charAt(0) + p.status.slice(1).toLowerCase()}
-                </span>
-                <p>{p.note}</p>
-              </div>
-            ))}
+            {EXCEPTION_PATHS.map((p) => {
+              const statusTone = p.status === 'UNPROTECTED' ? 'is-high' : p.status === 'PARTIAL' ? 'is-mid' : 'is-low';
+              return (
+                <div key={p.id} className="wm-exc-item">
+                  <span className="wm-exc-id">{p.id}</span>
+                  <span className={`wm-exc-status ${statusTone}`}>
+                    <span className="wm-exc-dot" aria-hidden="true" />
+                    {p.status.charAt(0) + p.status.slice(1).toLowerCase()}
+                  </span>
+                  <p className="wm-exc-note">{p.note}</p>
+                </div>
+              );
+            })}
           </div>
         )}
 

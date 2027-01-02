@@ -225,13 +225,13 @@ export const FAQ_ITEMS = [
 ] as const;
 
 export const EXCEPTION_PATHS = [
-  { id: 'proxy.connect.opaque', status: 'PARTIAL', note: 'Host/SNI/pinning enforced; encrypted bytes unread unless TLS MITM is enabled.' },
-  { id: 'dns.resolution', status: 'PARTIAL', note: 'Resolved A/AAAA checked for SSRF; OS resolver unencrypted.' },
-  { id: 'cli.admin_client.http', status: 'PARTIAL', note: 'Pinned dialer & TLS 1.2+; omits flight-recorder receipt.' },
-  { id: 'process.raw_tcp.direct', status: 'UNPROTECTED', note: 'Bypasses proxy under default inherit; enable network_mode: deny or OS firewall.' },
-  { id: 'process.raw_udp.direct', status: 'UNPROTECTED', note: 'Direct UDP/QUIC skips proxy mediation unless isolated.' },
-  { id: 'process.unix_socket.direct', status: 'UNPROTECTED', note: 'Unix domain socket mediation is not implemented.' },
-  { id: 'dns.encrypted_transport', status: 'UNSUPPORTED', note: 'No built-in DoH/DoT client; delegates to OS resolver.' },
-  { id: 'http2.cleartext', status: 'UNSUPPORTED', note: 'No h2c listener or upstream; plaintext uses HTTP/1.1.' },
+  { id: 'proxy.connect.opaque', status: 'PARTIAL', note: 'Host and IP are checked. Encrypted bytes need opt-in TLS interception.' },
+  { id: 'dns.resolution', status: 'PARTIAL', note: 'Resolved IPs are checked for SSRF. Uses the OS DNS resolver.' },
+  { id: 'cli.admin_client.http', status: 'PARTIAL', note: 'Uses pinned TLS 1.2+. Does not write a flight-recorder receipt.' },
+  { id: 'process.raw_tcp.direct', status: 'UNPROTECTED', note: 'Skips the proxy by default. Enable network_mode: deny or a firewall.' },
+  { id: 'process.raw_udp.direct', status: 'UNPROTECTED', note: 'Direct UDP and QUIC skip the proxy unless isolated.' },
+  { id: 'process.unix_socket.direct', status: 'UNPROTECTED', note: 'Unix domain sockets are not mediated.' },
+  { id: 'dns.encrypted_transport', status: 'UNSUPPORTED', note: 'No built-in DoH or DoT client.' },
+  { id: 'http2.cleartext', status: 'UNSUPPORTED', note: 'Plaintext traffic uses HTTP/1.1 only.' },
   { id: 'http3.quic', status: 'UNSUPPORTED', note: 'No QUIC listener or relay.' },
 ] as const;

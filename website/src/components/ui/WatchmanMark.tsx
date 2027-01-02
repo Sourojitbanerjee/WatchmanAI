@@ -2,48 +2,57 @@ interface WatchmanMarkProps {
   size?: number | undefined;
   label?: string | undefined;
   className?: string | undefined;
+  tone?: 'auto' | 'light' | 'dark' | 'blue' | undefined;
 }
 
 /**
- * Watchman hexagonal optical-shield mark echoing the anodized titanium prism monolith.
- * Flat geometric outer shield paired with a single refracted prism core seam.
+ * WatchmanAI geometric hexagonal shield mark.
+ * Supports adaptive light/dark/electric-blue surfaces cleanly.
  */
-export function WatchmanMark({ size = 24, label, className }: WatchmanMarkProps) {
+export function WatchmanMark({
+  size = 24,
+  label,
+  className,
+  tone = 'auto',
+}: WatchmanMarkProps) {
   const isDecorative = !label;
+  const tileFill =
+    tone === 'blue'
+      ? '#004ecc'
+      : tone === 'light'
+        ? '#0b1022'
+        : tone === 'dark'
+          ? '#1a66ff'
+          : 'var(--wm-mark-bg, #004ecc)';
+  const strokeColor = '#ffffff';
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox="0 0 28 28"
       fill="none"
       className={className}
       aria-hidden={isDecorative ? true : undefined}
       role={isDecorative ? undefined : 'img'}
       aria-label={label}
     >
+      <rect width="28" height="28" rx="7" fill={tileFill} />
       <path
-        d="M12 2.25 20.5 7.1v9.8L12 21.75 3.5 16.9V7.1L12 2.25Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
+        d="M14 5 21.8 9.5v9L14 23 6.2 18.5v-9L14 5Z"
+        stroke={strokeColor}
+        strokeWidth="1.75"
         strokeLinejoin="round"
       />
       <path
-        d="M12 6.2 16.8 9v6L12 17.8 7.2 15V9L12 6.2Z"
-        fill="var(--color-accent)"
-        fillOpacity="0.18"
-        stroke="var(--color-accent)"
-        strokeWidth="1.35"
+        d="M14 9.5 18 11.8v4.4L14 18.5l-4-2.3v-4.4L14 9.5Z"
+        fill={strokeColor}
+        fillOpacity="0.22"
+        stroke={strokeColor}
+        strokeWidth="1.2"
         strokeLinejoin="round"
       />
-      <line
-        x1="12"
-        y1="6.4"
-        x2="12"
-        y2="17.6"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeOpacity="0.85"
-      />
+      <line x1="14" y1="9.6" x2="14" y2="18.4" stroke={strokeColor} strokeWidth="1.4" />
     </svg>
   );
 }

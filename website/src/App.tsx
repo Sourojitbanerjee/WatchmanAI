@@ -1,22 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { SiteFooter } from './components/layout/SiteFooter';
-import { SiteHeader } from './components/layout/SiteHeader';
-import { ArchitectureSection } from './components/sections/ArchitectureSection';
-import { CapabilitiesSection } from './components/sections/CapabilitiesSection';
-import { ClosingSection } from './components/sections/ClosingSection';
-import { DocsSection } from './components/sections/DocsSection';
-import { EcosystemMarquee } from './components/sections/EcosystemMarquee';
-import { EvidenceSection } from './components/sections/EvidenceSection';
-import { FaqSection } from './components/sections/FaqSection';
-import { FlowFirewallSection } from './components/sections/FlowFirewallSection';
-import { HeroSection } from './components/sections/HeroSection';
-import { IntegrationsSection } from './components/sections/IntegrationsSection';
-import { NetworkSecuritySection } from './components/sections/NetworkSecuritySection';
-import { QuantumTrustSection } from './components/sections/QuantumTrustSection';
-import { SecurityDemoSection } from './components/sections/SecurityDemoSection';
-import { CommandPalette, CurtainTransition, ScrollRail } from './components/ui';
-import { initSmoothScroll, prefersReducedMotion, smoothScrollToAnchor } from './lib/gsapEngine';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { CommandPalette } from './components/ui';
+import { initSmoothScroll, smoothScrollToAnchor } from './lib/gsapEngine';
 import type { ConsoleViewId } from './data/consoleData';
+import { Navbar } from './site/Navbar';
+import { Hero } from './site/Hero';
+import { BentoGrid, PinnedWorkflows, ProductUnveil, TrustStrip } from './site/ProductSections';
+import { ClosingCta, FaqAndDocs, Footer, SecurityBand } from './site/ClosingSections';
 
 const ConsoleApp = lazy(async () => {
   const mod = await import('./components/console/ConsoleApp');
@@ -46,92 +35,42 @@ function parseHashRoute(): { mode: 'site' | 'console'; view: ConsoleViewId } {
   return { mode: 'site', view: 'overview' };
 }
 
-/**
- * Dual-surface WatchmanAI frontend (v7.0):
- *  - Default route (`/`): Luxury smoked-obsidian experience powered by OGL, Three.js, Lottie, GSAP, Lenis, and Motion.
- *  - Console route (`#/console`): Precision inspection workspace (lazy-loaded).
- *  - Barba-inspired GSAP `CurtainTransition` bridges surface switches cleanly inside React 19.
- */
 export function App() {
   const initial = parseHashRoute();
   const [mode, setMode] = useState<'site' | 'console'>(initial.mode);
   const [consoleView, setConsoleView] = useState<ConsoleViewId>(initial.view);
   const [consoleEventId, setConsoleEventId] = useState<string | undefined>(undefined);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [transition, setTransition] = useState<{ key: string; label: string }>({
-    key: 'init',
-    label: 'Watchman',
-  });
-  const pendingTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (pendingTimerRef.current !== null) {
-        window.clearTimeout(pendingTimerRef.current);
-      }
-    };
+  const openConsole = useCallback((view: ConsoleViewId = 'overview', eventId?: string) => {
+    setMode('console');
+    setConsoleView(view);
+    setConsoleEventId(eventId);
+    window.location.hash = view === 'overview' ? '/console' : `/console/${view}`;
+    window.scrollTo({ top: 0 });
   }, []);
 
-  const openConsole = useCallback(
-    (view: ConsoleViewId = 'overview', eventId?: string) => {
-      const swap = () => {
-        setMode('console');
-        setConsoleView(view);
-        setConsoleEventId(eventId);
-        window.location.hash = view === 'overview' ? '/console' : `/console/${view}`;
-        window.scrollTo({ top: 0 });
-      };
-
-      if (mode === 'console' || prefersReducedMotion()) {
-        swap();
-        return;
-      }
-
-      setTransition({ key: `to-console-${Date.now()}`, label: 'Watchman Console' });
-      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
-      pendingTimerRef.current = window.setTimeout(swap, 290);
-    },
-    [mode],
-  );
-
-  const openSite = useCallback(
-    (anchor?: string) => {
-      const swap = () => {
-        setMode('site');
-        if (anchor) {
-          window.location.hash = anchor;
-          window.setTimeout(() => smoothScrollToAnchor(anchor), 50);
-        } else {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-          window.scrollTo({ top: 0 });
-        }
-      };
-
-      if (mode === 'site' || prefersReducedMotion()) {
-        swap();
-        return;
-      }
-
-      setTransition({ key: `to-site-${Date.now()}`, label: 'Watchman Overview' });
-      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
-      pendingTimerRef.current = window.setTimeout(swap, 290);
-    },
-    [mode],
-  );
+  const openSite = useCallback((anchor?: string) => {
+    setMode('site');
+    if (anchor) {
+      window.location.hash = anchor;
+      window.setTimeout(() => smoothScrollToAnchor(anchor), 50);
+    } else {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.scrollTo({ top: 0 });
+    }
+  }, []);
 
   useEffect(() => {
     if (mode !== 'site') return;
-    return initSmoothScroll((p) => setScrollProgress(p));
+    return initSmoothScroll();
   }, [mode]);
 
   useEffect(() => {
     const onHash = () => {
       const next = parseHashRoute();
       setMode(next.mode);
-      if (next.mode === 'console') {
-        setConsoleView(next.view);
-      }
+      if (next.mode === 'console') setConsoleView(next.view);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -154,8 +93,6 @@ export function App() {
         Skip to content
       </a>
 
-      <CurtainTransition transitionKey={transition.key} label={transition.label} />
-
       {mode === 'console' ? (
         <Suspense
           fallback={
@@ -164,10 +101,10 @@ export function App() {
                 minHeight: '100svh',
                 display: 'grid',
                 placeItems: 'center',
-                backgroundColor: 'var(--color-paper)',
-                color: 'var(--color-muted)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--text-meta)',
+                backgroundColor: '#05070d',
+                color: '#9aa1b2',
+                fontFamily: 'var(--font-code)',
+                fontSize: '13px',
               }}
             >
               Loading Watchman Console…
@@ -183,33 +120,23 @@ export function App() {
           />
         </Suspense>
       ) : (
-        <>
-          <SiteHeader
-            scrollProgress={scrollProgress}
+        <div className="wm-site">
+          <Navbar
             onOpenConsole={() => openConsole('overview')}
             onOpenCommand={() => setCmdOpen(true)}
           />
-          <ScrollRail progress={scrollProgress} />
           <main id="main-content">
-            <HeroSection onOpenConsole={() => openConsole('overview')} />
-            <EcosystemMarquee />
-            <FlowFirewallSection />
-            <QuantumTrustSection />
-            <SecurityDemoSection />
-            <ArchitectureSection />
-            <CapabilitiesSection />
-            <NetworkSecuritySection />
-            <EvidenceSection />
-            <IntegrationsSection />
-            <FaqSection />
-            <DocsSection />
-            <ClosingSection onOpenConsole={() => openConsole('overview')} />
+            <Hero onOpenConsole={() => openConsole('overview')} />
+            <TrustStrip />
+            <ProductUnveil />
+            <PinnedWorkflows />
+            <BentoGrid />
+            <SecurityBand />
+            <FaqAndDocs />
+            <ClosingCta onOpenConsole={() => openConsole('overview')} />
           </main>
-          <SiteFooter
-            scrollProgress={scrollProgress}
-            onOpenConsole={() => openConsole('overview')}
-          />
-        </>
+          <Footer onOpenConsole={() => openConsole('overview')} />
+        </div>
       )}
 
       <CommandPalette

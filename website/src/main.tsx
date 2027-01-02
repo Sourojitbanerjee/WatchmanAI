@@ -2,20 +2,18 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 
-/* Self-hosted fonts (Watchman v8.1 — Obsidian Optical × Modular Clarity):
- * - DM Sans Variable: crisp geometric display & UI sans with tight optical balance
- * - Inter Variable w/ opsz: ultra-legible body fallback for dense tables & docs
- * - IBM Plex Mono (400/500): engineered monospace for commands, headers, and receipts
+/* Clean-slate typography stack:
+ * - Geist Variable: crisp Swiss-geometric display & UI sans
+ * - Geist Mono Variable: engineered monospace for code, headers, and receipts
  */
 import './styles/tokens.css';
 
-import '@fontsource-variable/dm-sans';
-import '@fontsource-variable/inter/opsz.css';
-import '@fontsource/ibm-plex-mono/400.css';
-import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
 
 import './styles/base.css';
 import './styles/layout.css';
+import './site/site.css';
 
 import { App } from './App';
 

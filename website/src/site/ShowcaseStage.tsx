@@ -4,9 +4,6 @@ import {
   m,
   useInView,
   useReducedMotion,
-  useScroll,
-  useTransform,
-  type MotionValue,
 } from 'motion/react';
 import {
   Activity,
@@ -399,92 +396,46 @@ const LEDGER_ROWS: readonly LedgerRow[] = [
 ];
 
 const UNVEIL_WORDS = 'Meet Watchman, the complete security boundary'.split(' ');
-
-function BlurWord({
-  word,
-  index,
-  total,
-  progress,
-}: {
-  word: string;
-  index: number;
-  total: number;
-  progress: MotionValue<number>;
-}) {
-  // Fast, razor-clean left-to-right resolve: ALL words are 100% sharp by progress 0.22!
-  const start = 0.01 + (index / total) * 0.12;
-  const end = start + 0.085;
-  const opacity = useTransform(progress, [start, end], [0.22, 1]);
-  const filter = useTransform(progress, [start, end], ['blur(10px)', 'blur(0px)']);
-  const y = useTransform(progress, [start, end], [12, 0]);
-  return (
-    <m.span className="wm-hw" style={{ opacity, filter, y }}>
-      {word}
-    </m.span>
-  );
-}
-
-function HydratedBlock({
-  progress,
-  range,
-  children,
-  className,
-}: {
-  progress: MotionValue<number>;
-  range: [number, number];
-  children: React.ReactNode;
-  className?: string | undefined;
-}) {
-  const opacity = useTransform(progress, range, [0, 1]);
-  const filter = useTransform(progress, range, ['blur(10px)', 'blur(0px)']);
-  const y = useTransform(progress, range, [10, 0]);
-  return (
-    <m.div className={className} style={{ opacity, filter, y }}>
-      {children}
-    </m.div>
-  );
-}
-
 const STEP_ICONS = [Terminal, Shield, Archive, KeyRound, Lock, CheckCircle2] as const;
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function ramp(p: number, start: number, end: number): number {
+  return easeOutCubic(clamp01((p - start) / Math.max(0.0001, end - start)));
+}
+
+function applyReveal(el: HTMLElement | null | undefined, t: number, blurPx = 10, dy = 8): void {
+  if (!el) return;
+  el.style.opacity = t.toFixed(3);
+  el.style.filter = t >= 0.995 ? 'none' : `blur(${((1 - t) * blurPx).toFixed(2)}px)`;
+  el.style.transform = t >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${((1 - t) * dy).toFixed(2)}px,0)`;
+}
 
 export function ProductUnveil() {
   const containerRef = useRef<HTMLElement>(null);
+  const shaftRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const winRef = useRef<HTMLDivElement>(null);
+  const sheenRef = useRef<HTMLSpanElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const topBarRef = useRef<HTMLDivElement>(null);
+  const paneHeadRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const rightHeadRef = useRef<HTMLDivElement>(null);
+  const stepRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const rightFootRef = useRef<HTMLDivElement>(null);
+
   const prefersReduced = useReducedMotion();
   const [selectedId, setSelectedId] = useState<string>(LEDGER_ROWS[0]!.id);
   const [filterMode, setFilterMode] = useState<'All' | 'Blocked' | 'Allowed'>('All');
   const [clickSeq, setClickSeq] = useState(0);
-
-  const { scrollYProgress } = useScroll({
-    target: containerRef,
-    offset: ['start start', 'end end'],
-  });
-
-  // Volumetric studio spotlight drift & sheen sweep
-  const spotX = useTransform(scrollYProgress, [0, 1], ['-4%', '6%']);
-  const spotOpacity = useTransform(scrollYProgress, [0, 0.25, 0.85, 1], [0.72, 1, 0.94, 0.65]);
-  const sheenX = useTransform(scrollYProgress, [0.16, 0.85], ['-45%', '120%']);
-
-  // Headline sits RAZOR SHARP over the flat wireframe (0.20–0.32), then lifts smoothly out
-  const headY = useTransform(scrollYProgress, [0.28, 0.45], [0, -64]);
-  const headOpacity = useTransform(scrollYProgress, [0.3, 0.44], [1, 0]);
-
-  // Outer 3D liquid-glass slab tilts upright from lying flat backward
-  const winRotateX = useTransform(scrollYProgress, [0.24, 0.5], [54, 0]);
-  const winScale = useTransform(scrollYProgress, [0.24, 0.52], [0.88, 1]);
-  const winY = useTransform(scrollYProgress, [0.24, 0.5], [140, 0]);
-  const winOpacity = useTransform(scrollYProgress, [0.02, 0.16], [0.65, 1]);
-
-  // Detached 3D left icon rail floats left & docks cleanly into the recessed slot
-  const railX = useTransform(scrollYProgress, [0.33, 0.52], [-42, 0]);
-  const railY = useTransform(scrollYProgress, [0.33, 0.52], [-18, 0]);
-  const railOpacity = useTransform(scrollYProgress, [0.33, 0.48], [0, 1]);
-  const railBlur = useTransform(scrollYProgress, [0.33, 0.48], ['blur(8px)', 'blur(0px)']);
-
-  // STRICT monotonic hydration bands (NO sticky boolean mismatch!)
-  const topBarRange: [number, number] = [0.38, 0.48];
-  const paneHeadRange: [number, number] = [0.46, 0.56];
-  const rightHeadRange: [number, number] = [0.6, 0.7];
-  const rightFooterRange: [number, number] = [0.86, 0.96];
 
   const visibleRows = useMemo(
     () =>
@@ -500,9 +451,126 @@ export function ProductUnveil() {
     ? selectedRow
     : (visibleRows[0] ?? selectedRow);
 
+  const paintRef = useRef<() => void>(() => {});
+
+  // Deterministic imperative scroll driver — 100% locked to viewport geometry,
+  // zero Motion/AnimatePresence/backdrop-filter desync across Chrome, Safari, and Lenis.
+  useEffect(() => {
+    if (prefersReduced) return;
+
+    const paint = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const total = Math.max(1, rect.height - window.innerHeight);
+      const p = clamp01(-rect.top / total);
+
+      // 1. Directional volumetric platinum spotlight
+      if (shaftRef.current) {
+        const sx = -4 + p * 10;
+        const so = p < 0.25 ? 0.68 + (p / 0.25) * 0.32 : p > 0.85 ? 1 - ((p - 0.85) / 0.15) * 0.3 : 1;
+        shaftRef.current.style.transform = `translate3d(${sx.toFixed(2)}%,0,0)`;
+        shaftRef.current.style.opacity = so.toFixed(3);
+      }
+
+      // 2. Headline word-by-word blur-to-sharp (0.00 -> 0.18), sharp hold (0.18 -> 0.23), clean exit (0.23 -> 0.35)
+      const headExit = ramp(p, 0.23, 0.35);
+      if (headRef.current) {
+        headRef.current.style.opacity = (1 - headExit).toFixed(3);
+        headRef.current.style.transform = `translate3d(0,${(-headExit * 72).toFixed(2)}px,0)`;
+      }
+      wordRefs.current.forEach((el, idx) => {
+        if (!el) return;
+        const start = (idx / Math.max(1, UNVEIL_WORDS.length)) * 0.12;
+        const t = ramp(p, start, start + 0.08);
+        el.style.opacity = (0.18 + t * 0.82).toFixed(3);
+        el.style.filter = t >= 0.995 ? 'none' : `blur(${((1 - t) * 11).toFixed(2)}px)`;
+        el.style.transform = t >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${((1 - t) * 12).toFixed(2)}px,0)`;
+      });
+
+      // 3. 3D Liquid Glass slab rises from flat wireframe (rotateX 54° -> 0°, 0.22 -> 0.48)
+      const tilt = ramp(p, 0.22, 0.48);
+      const scale = 0.86 + tilt * 0.14;
+      const winY = (1 - tilt) * 128;
+      const rotX = (1 - tilt) * 54;
+      if (winRef.current) {
+        winRef.current.style.opacity = (0.7 + ramp(p, 0.0, 0.14) * 0.3).toFixed(3);
+        winRef.current.style.transform =
+          tilt >= 0.995
+            ? 'translate3d(0,0,0) scale(1) rotateX(0deg)'
+            : `translate3d(0,${winY.toFixed(2)}px,0) scale(${scale.toFixed(4)}) rotateX(${rotX.toFixed(2)}deg)`;
+      }
+      if (sheenRef.current) {
+        const sweep = -120 + ramp(p, 0.18, 0.88) * 320;
+        sheenRef.current.style.transform = `translate3d(${sweep.toFixed(2)}%,0,0) skewX(-18deg)`;
+      }
+
+      // 4. Detached vertical icon rail floats left & docks cleanly into slot (0.18 -> 0.46)
+      const railT = ramp(p, 0.22, 0.48);
+      if (railRef.current) {
+        const rx = (1 - railT) * -60;
+        const ry = (1 - railT) * -20;
+        railRef.current.style.opacity = (0.0 + railT * 1.0).toFixed(3);
+        railRef.current.style.filter = railT >= 0.995 ? 'none' : `blur(${((1 - railT) * 9).toFixed(2)}px)`;
+        railRef.current.style.transform =
+          railT >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0)`;
+      }
+
+      // 5. Top bar & main table header (strictly AFTER rail begins docking!)
+      applyReveal(topBarRef.current, ramp(p, 0.36, 0.46), 10, 6);
+      applyReveal(paneHeadRef.current, ramp(p, 0.44, 0.54), 10, 8);
+
+      // 6. Ledger rows cascade strictly top-to-bottom (0.50 -> 0.72)
+      rowRefs.current.forEach((el, idx) => {
+        const start = 0.5 + idx * 0.024;
+        applyReveal(el, ramp(p, start, start + 0.09), 7, 6);
+      });
+
+      // 7. Right inspector header -> step cards cascade -> summary footer (0.64 -> 0.96)
+      applyReveal(rightHeadRef.current, ramp(p, 0.63, 0.73), 10, 8);
+      stepRefs.current.forEach((el, idx) => {
+        if (!el) return;
+        const start = 0.69 + idx * 0.036;
+        const t = ramp(p, start, start + 0.095);
+        applyReveal(el, t, 9, 8);
+      });
+      applyReveal(rightFootRef.current, ramp(p, 0.88, 0.96), 8, 6);
+    };
+
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        paint();
+      });
+    };
+
+    paintRef.current = paint;
+    paint();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [prefersReduced]);
+
+  // Repaint newly mounted rows/steps immediately when filter or selected row changes
+  const scheduleRepaint = () => {
+    window.requestAnimationFrame(() => paintRef.current());
+  };
+
   const handleSelectRow = (id: string) => {
     setSelectedId(id);
     setClickSeq((c) => c + 1);
+    scheduleRepaint();
+  };
+
+  const handleSetFilter = (tab: 'All' | 'Blocked' | 'Allowed') => {
+    setFilterMode(tab);
+    scheduleRepaint();
   };
 
   if (prefersReduced) {
@@ -522,7 +590,7 @@ export function ProductUnveil() {
                 <div className="wm-os-table-pane">
                   {LEDGER_ROWS.map((r) => (
                     <div key={r.id} className="wm-os-row">
-                      <span className="wm-mono" style={{ color: '#86868e' }}>{r.id}</span>
+                      <span className="wm-mono-muted">{r.id}</span>
                       <span className="wm-os-row-t">{r.title}</span>
                       <span className={`wm-sp ${r.status === 'Blocked' ? 'solid' : r.status === 'Waiting' ? 'ring' : 'quiet'}`}>{r.status}</span>
                     </div>
@@ -552,64 +620,40 @@ export function ProductUnveil() {
   return (
     <section id="product" ref={containerRef} className="wm-pvx-tall" aria-label="Interactive security workspace showcase">
       <div className="wm-pvx-sticky-stage">
-        {/* Velvety jet-black void + crisp upper-right platinum spotlight + micro-dither film grain */}
-        <m.div
-          className="wm-studio-shaft"
-          aria-hidden="true"
-          style={{ x: spotX, opacity: spotOpacity }}
-        />
+        <div ref={shaftRef} className="wm-studio-shaft" aria-hidden="true" />
         <div className="wm-dither" aria-hidden="true" />
 
-        {/* Razor-clean blur-to-sharp headline */}
-        <m.div
-          className="wm-pvx-head-float"
-          style={{ y: headY, opacity: headOpacity }}
-        >
+        <div ref={headRef} className="wm-pvx-head-float">
           <h2 className="wm-pv-h">
             {UNVEIL_WORDS.map((word, idx) => (
-              <BlurWord
+              <span
                 key={`${word}-${idx}`}
-                word={word}
-                index={idx}
-                total={UNVEIL_WORDS.length}
-                progress={scrollYProgress}
-              />
+                ref={(el) => {
+                  wordRefs.current[idx] = el;
+                }}
+                className="wm-hw"
+              >
+                {word}
+              </span>
             ))}
           </h2>
-        </m.div>
+        </div>
 
-        {/* 3D Liquid Glass OS Slab */}
         <div className="wm-os-perspective">
-          <m.div
+          <div
+            ref={winRef}
             className="wm-os-window wm-liquid-shell"
-            style={{
-              rotateX: winRotateX,
-              scale: winScale,
-              y: winY,
-              opacity: winOpacity,
-              transformOrigin: '50% 62%',
-            }}
+            style={{ transformOrigin: '50% 62%' }}
           >
-            {/* Dynamic optical Fresnel rim + specular top corner catches */}
             <span className="wm-liquid-rim" aria-hidden="true" />
             <span className="wm-corner-catch wm-catch-l" aria-hidden="true" />
             <span className="wm-corner-catch wm-catch-r" aria-hidden="true" />
-            <m.span
-              className="wm-glass-sweep"
-              aria-hidden="true"
-              style={{ x: sheenX }}
-            />
+            <span className="wm-sweep-clip" aria-hidden="true">
+              <span ref={sheenRef} className="wm-glass-sweep" />
+            </span>
 
-            {/* Detached 3D Left Rail gliding & docking into its recessed glass slot */}
-            <m.div
-              className="wm-os-rail"
-              style={{
-                x: railX,
-                y: railY,
-                opacity: railOpacity,
-                filter: railBlur,
-              }}
-            >
+            {/* Detached floating glass rail (no nested backdrop-filter) */}
+            <div ref={railRef} className="wm-os-rail">
               <div className="wm-os-rail-inner">
                 <WatchmanMark size={24} tone="dark" />
                 {[Activity, SlidersHorizontal, FileCode2, Shield, Server, GitBranch, Terminal].map((Icon, i) => (
@@ -622,12 +666,11 @@ export function ProductUnveil() {
                   <span key={code} className="wm-os-agent" aria-hidden="true">{code}</span>
                 ))}
               </div>
-            </m.div>
+            </div>
 
-            {/* Inner Frosted Glass Partition Shell (crisp wireframe visible even when flat!) */}
             <div className="wm-os-main">
               <div className="wm-os-top-frame">
-                <HydratedBlock progress={scrollYProgress} range={topBarRange} className="wm-os-top">
+                <div ref={topBarRef} className="wm-os-top">
                   <div className="wm-os-top-l">
                     <PanelLeft size={14} strokeWidth={1.6} style={{ color: '#86868e' }} />
                     <span>Requests</span>
@@ -641,13 +684,13 @@ export function ProductUnveil() {
                     <Search size={13} strokeWidth={1.7} />
                     <WatchmanMark size={18} tone="dark" />
                   </div>
-                </HydratedBlock>
+                </div>
               </div>
 
               <div className="wm-os-split">
                 <div className="wm-os-table-pane">
                   <div className="wm-os-head-frame">
-                    <HydratedBlock progress={scrollYProgress} range={paneHeadRange} className="wm-os-table-head">
+                    <div ref={paneHeadRef} className="wm-os-table-head">
                       <div className="wm-os-title-row">
                         <div>
                           <div className="wm-os-h">Requests</div>
@@ -667,7 +710,7 @@ export function ProductUnveil() {
                             role="tab"
                             aria-selected={filterMode === tab}
                             className={`wm-os-tab${filterMode === tab ? ' on' : ''}`}
-                            onClick={() => setFilterMode(tab)}
+                            onClick={() => handleSetFilter(tab)}
                           >
                             {tab}
                           </button>
@@ -680,73 +723,76 @@ export function ProductUnveil() {
                         <span className="wm-os-fchip"><Calendar size={11} strokeWidth={1.7} /> Last 24h</span>
                         <span className="wm-os-fchip" style={{ marginLeft: 'auto' }}><SlidersHorizontal size={11} strokeWidth={1.7} /> View</span>
                       </div>
-                    </HydratedBlock>
+                    </div>
                   </div>
 
-                  {/* Ledger rows strictly tied to scrollProgress — NEVER appear before header! */}
                   <div className="wm-os-rows">
                     {visibleRows.map((row, idx) => {
                       const isSel = row.id === activeRow.id;
-                      const start = 0.52 + idx * 0.025;
-                      const end = Math.min(0.8, start + 0.1);
                       return (
-                        <HydratedLedgerRow
+                        <button
                           key={row.id}
-                          row={row}
-                          selected={isSel}
-                          progress={scrollYProgress}
-                          range={[start, end]}
-                          onSelect={() => handleSelectRow(row.id)}
-                        />
+                          ref={(el) => {
+                            rowRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          className={`wm-os-row${isSel ? ' is-sel' : ''}`}
+                          onClick={() => handleSelectRow(row.id)}
+                        >
+                          <span className="wm-os-chk" aria-hidden="true" />
+                          <span className="wm-mono wm-os-id">{row.id}</span>
+                          <span className="wm-os-row-t">{row.title}</span>
+                          <span className={`wm-sp ${row.status === 'Blocked' ? 'solid' : row.status === 'Waiting' ? 'ring' : 'quiet'}`}>
+                            {row.status}
+                          </span>
+                          <span className="wm-os-date">{row.date}</span>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
 
                 <div className="wm-os-detail-pane">
-                  <HydratedBlock progress={scrollYProgress} range={rightHeadRange} className="wm-os-detail-head">
+                  <div ref={rightHeadRef} className="wm-os-detail-head">
                     <div className="wm-os-detail-meta">
-                      <span className="wm-mono" style={{ color: '#8f8f98' }}>{activeRow.id}</span>
+                      <span className="wm-mono-muted">{activeRow.id}</span>
                       <span className={`wm-sp ${activeRow.status === 'Blocked' ? 'solid' : activeRow.status === 'Waiting' ? 'ring' : 'quiet'}`}>
                         {activeRow.status}
                       </span>
                       <span className="wm-acc">{activeRow.agent}</span>
-                      <Maximize2 size={12} strokeWidth={1.6} style={{ marginLeft: 'auto', color: '#6e6e77' }} aria-hidden="true" />
+                      <Maximize2 size={12} strokeWidth={1.6} style={{ marginLeft: 'auto', color: '#737373' }} aria-hidden="true" />
                     </div>
                     <h3 className="wm-os-detail-title">{activeRow.title}</h3>
-                  </HydratedBlock>
-
-                  <div className="wm-os-steps">
-                    <AnimatePresence mode="wait" initial={false}>
-                      <m.div
-                        key={`${activeRow.id}-${clickSeq}`}
-                        className="wm-os-steps-inner"
-                        initial={{ opacity: clickSeq > 0 ? 0.3 : 1 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.14 }}
-                      >
-                        {activeRow.steps.map((step, i) => {
-                          const Icon = STEP_ICONS[i % STEP_ICONS.length] ?? ShieldCheck;
-                          const sStart = 0.65 + i * 0.036;
-                          const sEnd = Math.min(0.92, sStart + 0.1);
-                          return (
-                            <HydratedStepCard
-                              key={step.title}
-                              step={step}
-                              index={i}
-                              Icon={Icon}
-                              progress={scrollYProgress}
-                              range={[sStart, sEnd]}
-                              replayOnClick={clickSeq > 0}
-                            />
-                          );
-                        })}
-                      </m.div>
-                    </AnimatePresence>
                   </div>
 
-                  <HydratedBlock progress={scrollYProgress} range={rightFooterRange} className="wm-os-detail-foot">
+                  <div className="wm-os-steps">
+                    <div key={`${activeRow.id}-${clickSeq}`} className="wm-os-steps-inner">
+                      {activeRow.steps.map((step, i) => {
+                        const Icon = STEP_ICONS[i % STEP_ICONS.length] ?? ShieldCheck;
+                        return (
+                          <div
+                            key={step.title}
+                            ref={(el) => {
+                              stepRefs.current[i] = el;
+                            }}
+                            className="wm-step-card"
+                          >
+                            <span className="wm-step-icon" aria-hidden="true">
+                              <Icon size={14} strokeWidth={1.6} />
+                            </span>
+                            <div className="wm-step-copy">
+                              <strong>{step.title}</strong>
+                              <span>{step.sub}</span>
+                            </div>
+                            {step.metric && <span className="wm-step-metric">{step.metric}</span>}
+                            <CheckCircle2 size={14} strokeWidth={1.6} className="wm-step-ok" aria-hidden="true" />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div ref={rightFootRef} className="wm-os-detail-foot">
                     <span className={`wm-sp ${activeRow.status === 'Blocked' ? 'solid' : activeRow.status === 'Waiting' ? 'ring' : 'quiet'}`}>
                       {activeRow.status === 'Blocked' ? (
                         <ShieldX size={12} strokeWidth={2} />
@@ -758,106 +804,13 @@ export function ProductUnveil() {
                       {activeRow.status}
                     </span>
                     <span>{activeRow.footerNote}</span>
-                  </HydratedBlock>
+                  </div>
                 </div>
               </div>
             </div>
-          </m.div>
+          </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function HydratedLedgerRow({
-  row,
-  selected,
-  progress,
-  range,
-  onSelect,
-}: {
-  row: LedgerRow;
-  selected: boolean;
-  progress: MotionValue<number>;
-  range: [number, number];
-  onSelect: () => void;
-}) {
-  const opacity = useTransform(progress, range, [0, 1]);
-  const filter = useTransform(progress, range, ['blur(6px)', 'blur(0px)']);
-  const y = useTransform(progress, range, [6, 0]);
-
-  return (
-    <m.button
-      type="button"
-      className={`wm-os-row${selected ? ' is-sel' : ''}`}
-      style={{ opacity, filter, y }}
-      onClick={onSelect}
-    >
-      <span className="wm-os-chk" aria-hidden="true" />
-      <span className="wm-mono wm-os-id">{row.id}</span>
-      <span className="wm-os-row-t">{row.title}</span>
-      <span className={`wm-sp ${row.status === 'Blocked' ? 'solid' : row.status === 'Waiting' ? 'ring' : 'quiet'}`}>
-        {row.status}
-      </span>
-      <span className="wm-os-date">{row.date}</span>
-    </m.button>
-  );
-}
-
-function HydratedStepCard({
-  step,
-  index,
-  Icon,
-  progress,
-  range,
-  replayOnClick,
-}: {
-  step: CheckStep;
-  index: number;
-  Icon: typeof Shield;
-  progress: MotionValue<number>;
-  range: [number, number];
-  replayOnClick: boolean;
-}) {
-  const opacity = useTransform(progress, range, [0, 1]);
-  const filter = useTransform(progress, range, ['blur(8px)', 'blur(0px)']);
-  const y = useTransform(progress, range, [8, 0]);
-
-  if (replayOnClick) {
-    return (
-      <m.div
-        className="wm-step-card"
-        initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
-        animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-        transition={{ duration: 0.34, delay: index * 0.055, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <span className="wm-step-icon" aria-hidden="true">
-          <Icon size={14} strokeWidth={1.6} />
-        </span>
-        <div className="wm-step-copy">
-          <strong>{step.title}</strong>
-          <span>{step.sub}</span>
-        </div>
-        {step.metric && <span className="wm-step-metric">{step.metric}</span>}
-        <CheckCircle2 size={14} strokeWidth={1.6} className="wm-step-ok" aria-hidden="true" />
-      </m.div>
-    );
-  }
-
-  return (
-    <m.div
-      className="wm-step-card"
-      style={{ opacity, filter, y }}
-    >
-      <span className="wm-step-icon" aria-hidden="true">
-        <Icon size={14} strokeWidth={1.6} />
-      </span>
-      <div className="wm-step-copy">
-        <strong>{step.title}</strong>
-        <span>{step.sub}</span>
-      </div>
-      {step.metric && <span className="wm-step-metric">{step.metric}</span>}
-      <CheckCircle2 size={14} strokeWidth={1.6} className="wm-step-ok" aria-hidden="true" />
-    </m.div>
   );
 }

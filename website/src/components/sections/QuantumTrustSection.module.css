@@ -1,0 +1,305 @@
+.bentoGrid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-rule);
+  background: var(--glass-bg-card);
+  min-width: 0;
+  transition: border-color var(--dur-short) var(--ease-out);
+}
+
+.card:hover {
+  border-color: var(--color-rule-strong);
+}
+
+.cardWide {
+  grid-column: span 7;
+}
+
+.cardSide {
+  grid-column: span 5;
+}
+
+.cardThird {
+  grid-column: span 4;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.cardIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent-hi);
+  flex-shrink: 0;
+}
+
+.cardMeta {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.cardTitle {
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+  max-width: none;
+}
+
+.cardDesc {
+  font-size: var(--text-body);
+  line-height: 1.58;
+  color: var(--color-ink-2);
+  max-width: none;
+}
+
+/* Crypto workbench inside wide bento card */
+.workbench {
+  margin-top: auto;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-rule);
+  background-color: var(--color-paper-void);
+  overflow: hidden;
+}
+
+.workbenchTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-rule);
+  background-color: rgba(255, 255, 255, 0.025);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workbenchTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.wbTab {
+  height: 28px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.wbTab:hover {
+  color: var(--color-ink);
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.wbTabActive {
+  color: var(--color-ink);
+  background-color: rgba(94, 146, 255, 0.16);
+}
+
+.wbCopy {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-xs);
+  background-color: rgba(255, 255, 255, 0.04);
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wbCopy:hover {
+  border-color: var(--color-rule-strong);
+  color: var(--color-ink);
+}
+
+.wbCmd {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-rule-subtle);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.65;
+  color: var(--color-ink);
+}
+
+.wbOut {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.6;
+  color: var(--color-allow);
+  background-color: rgba(52, 211, 153, 0.03);
+}
+
+.wbNote {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--color-rule-subtle);
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+  max-width: none;
+}
+
+/* Kernel confinement key-value list */
+.kvList {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--color-rule);
+}
+
+.kvRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: 12px;
+  border-bottom: 1px solid var(--color-rule-subtle);
+  font-size: var(--text-ui);
+}
+
+.kvRow:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.kvRow dt {
+  color: var(--color-muted);
+  font-weight: var(--weight-medium);
+  flex-shrink: 0;
+}
+
+.kvRow dd {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--color-ink);
+  text-align: right;
+}
+
+/* Live interactive optical gate band */
+.liveGateBand {
+  margin-top: var(--space-2xl);
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-xl);
+  align-items: center;
+  padding-top: var(--space-2xl);
+  border-top: 1px solid var(--color-rule);
+}
+
+.liveGateCopy {
+  grid-column: span 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.liveGateKicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-accent-hi);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+}
+
+.liveGateTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  font-weight: var(--weight-medium);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--color-ink);
+}
+
+.liveGateDesc {
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--color-ink-2);
+}
+
+.liveGateLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding-top: var(--space-xs);
+}
+
+.trustChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-rule-strong);
+  background-color: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  text-decoration: none;
+  transition: border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.trustChip:hover {
+  border-color: var(--color-accent-border);
+  color: var(--color-ink);
+}
+
+.liveGateVisual {
+  grid-column: span 7;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+@media (max-width: 63.99rem) {
+  .cardWide,
+  .cardSide,
+  .cardThird,
+  .liveGateCopy,
+  .liveGateVisual {
+    grid-column: span 12;
+  }
+
+  .liveGateVisual {
+    justify-content: stretch;
+  }
+}

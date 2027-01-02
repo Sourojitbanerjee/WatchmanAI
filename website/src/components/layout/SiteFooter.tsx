@@ -62,7 +62,7 @@ export function SiteFooter({ scrollProgress = 0, onOpenConsole }: SiteFooterProp
               <span className={styles.wordmark}>Watchman</span>
             </a>
             <p className={styles.summary}>
-              An open-source security boundary for AI agents, written in Go. Pre-release source code with project-authored reviews only and no independent third-party audit yet.
+              An open-source, Apache-2.0 AI-agent security boundary in Go 1.26 with hybrid post-quantum cryptography and offline-verifiable Merkle evidence. Project-authored reviews only; no independent third-party audit yet.
             </p>
           </div>
 

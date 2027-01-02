@@ -79,19 +79,19 @@ export const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
 
 export const EXCLUDED_INTEGRATIONS: readonly { name: string; reason: string }[] = [
   {
-    name: 'OpenTelemetry (emit.otlp)',
-    reason: 'Not implemented; rejected explicitly by configuration validation.',
+    name: 'OpenTelemetry gRPC (OTLP/gRPC)',
+    reason: 'Watchman ships native OTLP/HTTP JSON (/v1/logs) export; OTLP/gRPC protobuf transport is not bundled to keep dependencies minimal.',
   },
   {
     name: 'Browserless example',
     reason: 'Standalone Playwright CDP script in examples/browserless; Watchman does not depend on or integrate with it.',
   },
   {
-    name: 'Native IDE plugins or SDKs',
-    reason: 'No editor extension or language SDK ships; clients integrate over HTTP, WebSocket, or MCP.',
+    name: 'Native IDE plugins or language SDKs',
+    reason: 'No editor extension ships; clients integrate via watchman wrap, HTTP/WS/MCP proxies, or watchman scan-api.',
   },
   {
-    name: 'Published binaries and registry images',
-    reason: 'Pre-release source only; no versioned release tag or signed binary artifact exists yet.',
+    name: 'External FIPS 205 certification',
+    reason: 'Pure-Go SLH-DSA-SHAKE-128f ships with automated round-trip/tamper tests; run external NIST ACVP KAT validation before claiming formal certification.',
   },
 ];

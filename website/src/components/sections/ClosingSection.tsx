@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import visualRibbon from '../../assets/visual-ribbon.jpg';
 import { CONTRIBUTING_URL } from '../../data/documentation';
-import { DOCS_URL, REPO_URL } from '../../data/navigation';
+import { DOCS_URL, RELEASE_URL, REPO_URL } from '../../data/navigation';
 import { gsap, SplitText, prefersReducedMotion } from '../../lib/gsapEngine';
 import { CrosshairRow, KineticPill, RollingText, WatchmanMark } from '../ui';
 import styles from './ClosingSection.module.css';
@@ -134,24 +134,28 @@ export function ClosingSection({ onOpenConsole }: ClosingSectionProps) {
 
         <div ref={copyRef} className={styles.copyCluster}>
           <p className={styles.lead}>
-            Watchman is open source under Apache-2.0. Read the Go implementation, inspect where the boundary stops, or help sharpen the first release.
+            WatchmanAI v0.2.0 is pure Apache-2.0 with zero enterprise paywall. Install the binary, inspect every egress path and cryptographic proof offline, or contribute on GitHub.
           </p>
 
           <div className={styles.actions}>
             <KineticPill
-              href={REPO_URL}
+              href={RELEASE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              label="View on GitHub"
+              label="Download v0.2.0"
               tone="light"
             />
             <KineticPill
-              href={DOCS_URL}
+              href={REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              label="Browse docs"
+              label="View source"
               tone="dark"
             />
+            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className={styles.contributeLink}>
+              <RollingText text="Browse docs" />
+              <ArrowUpRight size={13} strokeWidth={1.6} aria-hidden="true" />
+            </a>
             {onOpenConsole && (
               <button
                 type="button"

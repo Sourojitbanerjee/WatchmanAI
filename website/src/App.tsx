@@ -9,6 +9,7 @@ import { EvidenceSection } from './components/sections/EvidenceSection';
 import { HeroSection } from './components/sections/HeroSection';
 import { IntegrationsSection } from './components/sections/IntegrationsSection';
 import { NetworkSecuritySection } from './components/sections/NetworkSecuritySection';
+import { QuantumTrustSection } from './components/sections/QuantumTrustSection';
 import { SecurityDemoSection } from './components/sections/SecurityDemoSection';
 import { CommandPalette, CurtainTransition, ScrollRail } from './components/ui';
 import { initSmoothScroll, prefersReducedMotion, smoothScrollToAnchor } from './lib/gsapEngine';
@@ -188,6 +189,7 @@ export function App() {
           <ScrollRail progress={scrollProgress} />
           <main id="main-content">
             <HeroSection onOpenConsole={() => openConsole('overview')} />
+            <QuantumTrustSection />
             <SecurityDemoSection />
             <ArchitectureSection />
             <CapabilitiesSection />

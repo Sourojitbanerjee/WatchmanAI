@@ -19,6 +19,7 @@ interface SiteHeaderProps {
 const DRAWER_ID = 'watchman-mobile-nav';
 const TRACKED_SECTION_IDS = [
   'top',
+  'v02',
   'demo',
   'architecture',
   'capabilities',
@@ -30,6 +31,7 @@ const TRACKED_SECTION_IDS = [
 
 const SECTION_TO_NAV: Record<(typeof TRACKED_SECTION_IDS)[number], string> = {
   top: '#top',
+  v02: '#v02',
   demo: '#demo',
   architecture: '#architecture',
   capabilities: '#capabilities',

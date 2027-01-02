@@ -109,7 +109,7 @@ export function SystemStatusView() {
         <div>
           <h1 className={styles.viewTitle}>System status & egress registry</h1>
           <p className={styles.viewSub}>
-            Honest pre-release status, platform isolation support, open architectural risks, and all 27 registered network paths.
+            WatchmanAI v0.2.0 status, platform isolation support, open architectural risks, and all 27 registered network paths.
           </p>
         </div>
       </div>

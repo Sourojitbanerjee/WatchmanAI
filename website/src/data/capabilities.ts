@@ -179,8 +179,8 @@ export const CAPABILITY_ITEMS: readonly CapabilityItem[] = [
 ];
 
 export const NOT_IMPLEMENTED_NOTES: readonly string[] = [
-  'OpenTelemetry export (emit.otlp is rejected during config checks)',
-  'Kernel eBPF hooks or host-wide firewall management for unproxied apps',
-  'Landlock, seccomp, and user-namespace confinement on Linux',
+  'External NIST ACVP KAT validation pending before claiming formal FIPS 205 certification for SLH-DSA-SHAKE-128f',
+  'Host-wide kernel eBPF firewalling for unproxied apps (use network_mode: deny, Landlock/seccomp, or NetworkPolicy)',
+  'Native Windows T-14 runner validation for Job Object / ACL / symlink runtime checks',
   'Independent third-party security audit (current reports are project-authored)',
 ];

@@ -11,57 +11,52 @@ export interface DocLinkGroup {
 
 const BLOB_BASE = 'https://github.com/Sourojitbanerjee/WatchmanAI/blob/main';
 
-export const QUICK_START_COMMANDS = `# 1. Build from source (Go 1.26+, CI uses go1.26.12)
-git clone https://github.com/Sourojitbanerjee/WatchmanAI.git
-cd WatchmanAI
-go build -trimpath -o watchman ./cmd/watchman
-./watchman version
+export const QUICK_START_COMMANDS = `# 1. Install v0.2.0 with Go 1.26+ (5 direct deps)
+go install github.com/Sourojitbanerjee/WatchmanAI/cmd/watchman@v0.2.0
+watchman version
 
-# 2. Generate and validate a starter policy
-./watchman generate config --preset balanced -o watchman.yaml
-./watchman check --config watchman.yaml
+# 2. Wrap any AI agent behind an ephemeral loopback proxy
+watchman wrap -- claude
+# or enforce Linux kernel confinement:
+watchman wrap --landlock --seccomp --workspace . -- python agent.py
 
-# 3. Run offline checks (no network traffic)
-./watchman test --config watchman.yaml --fail-on-gap
-./watchman explain http://169.254.169.254/latest/meta-data/
-
-# 4. Start the local proxy or try the 5-case MCP example
-./watchman run --config watchman.yaml --forward --ws
-# or: ./examples/demo/run.sh`;
+# 3. Run the zero-network posture audit & attack benchmark
+watchman doctor --strict
+go run ./cmd/watchman-bench`;
 
 export const DOC_GROUPS: readonly DocLinkGroup[] = [
   {
     title: 'Start here',
     links: [
       {
+        label: 'v0.2.0 Release & Checksums',
+        detail: 'Signed binaries, CycloneDX 1.6 SBOMs, and OCI archive.',
+        href: 'https://github.com/Sourojitbanerjee/WatchmanAI/releases/tag/v0.2.0',
+      },
+      {
         label: 'Installation',
-        detail: 'Requirements, source build, and PATH setup.',
+        detail: 'Prebuilt archives, go install, Docker, and Helm chart.',
         href: `${BLOB_BASE}/docs/installation.md`,
       },
       {
-        label: 'Quick start',
-        detail: 'Generate a config, check it, and run locally.',
-        href: `${BLOB_BASE}/docs/quick-start.md`,
-      },
-      {
         label: 'Configuration',
-        detail: 'YAML fields, presets, and validation rules.',
+        detail: 'YAML fields, budgets, contracts, OTLP, and validation.',
         href: `${BLOB_BASE}/docs/configuration.md`,
       },
       {
         label: 'CLI reference',
-        detail: 'Subcommands, flags, and exit codes.',
+        detail: 'wrap, scan-api, pq, contract, doctor, discover, and exit codes.',
         href: `${BLOB_BASE}/docs/cli.md`,
       },
     ],
   },
   {
-    title: 'Understand the boundary',
+    title: 'Cryptography & boundary',
     links: [
       {
-        label: 'Architecture',
-        detail: 'Packages, listeners, and request pipeline.',
-        href: `${BLOB_BASE}/docs/architecture.md`,
+        label: 'Cryptography architecture',
+        detail: 'ML-KEM HPKE, SLH-DSA-SHAKE-128f, and RFC 9162 Merkle proofs.',
+        href: `${BLOB_BASE}/docs/cryptography.md`,
       },
       {
         label: 'Security model',
@@ -69,38 +64,38 @@ export const DOC_GROUPS: readonly DocLinkGroup[] = [
         href: `${BLOB_BASE}/docs/security-model.md`,
       },
       {
-        label: 'Known limitations',
-        detail: 'What Watchman does not cover today.',
-        href: `${BLOB_BASE}/docs/known-limitations.md`,
+        label: 'OWASP Agentic mapping',
+        detail: 'ASI01–ASI10 control coverage and honest boundaries.',
+        href: `${BLOB_BASE}/docs/compliance/owasp-agentic-mapping.md`,
       },
       {
         label: 'Platform support',
-        detail: 'Linux, macOS, Windows, and js/wasm differences.',
+        detail: 'Linux Landlock/seccomp, macOS Seatbelt, Windows JobObject.',
         href: `${BLOB_BASE}/docs/platform-support.md`,
       },
     ],
   },
   {
-    title: 'Integrate, test, and contribute',
+    title: 'Verify & integrate',
     links: [
       {
         label: 'MCP integration',
-        detail: 'Stdio, HTTP/SSE, WebSocket, and baseline checks.',
+        detail: 'Stdio, HTTP/SSE, WebSocket, control-file guards, integrity.',
         href: `${BLOB_BASE}/docs/mcp-integration.md`,
       },
       {
         label: 'Evidence verification',
-        detail: 'Offline verifier states and remote receipts.',
+        detail: 'DSSE v1, Merkle consistency, WASM verifier, evidence serve.',
         href: `${BLOB_BASE}/docs/evidence-verification.md`,
       },
       {
-        label: 'Security testing',
-        detail: 'Offline vectors and how to test policies.',
-        href: `${BLOB_BASE}/docs/security-testing.md`,
+        label: 'Machine-readable specs',
+        detail: 'product-facts.json, llms.txt, and JSON Schemas.',
+        href: '/.well-known/product-facts.json',
       },
       {
         label: 'Contributing',
-        detail: 'How to propose fixes and open pull requests.',
+        detail: 'Pure Apache-2.0 governance and pull-request guide.',
         href: `${BLOB_BASE}/CONTRIBUTING.md`,
       },
     ],

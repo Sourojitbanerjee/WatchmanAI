@@ -5,17 +5,13 @@ export interface NavItem {
 }
 
 export const REPO_URL = 'https://github.com/Sourojitbanerjee/WatchmanAI';
+export const RELEASE_URL = 'https://github.com/Sourojitbanerjee/WatchmanAI/releases/tag/v0.2.0';
 export const DOCS_URL = 'https://github.com/Sourojitbanerjee/WatchmanAI/tree/main/docs';
 
-/**
- * Verified navigation destinations.
- * Stage E links Architecture, Capabilities, and Integrations to their live on-page sections;
- * Docs and GitHub point to verified repository paths.
- */
 export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   {
-    label: 'Overview',
-    href: '#top',
+    label: 'Stack',
+    href: '#v02',
     external: false,
   },
   {
@@ -24,12 +20,12 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     external: false,
   },
   {
-    label: 'How it works',
+    label: 'Architecture',
     href: '#architecture',
     external: false,
   },
   {
-    label: 'What it covers',
+    label: 'Coverage',
     href: '#capabilities',
     external: false,
   },
@@ -39,7 +35,7 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     external: false,
   },
   {
-    label: 'Docs',
+    label: 'Install',
     href: '#docs',
     external: false,
   },

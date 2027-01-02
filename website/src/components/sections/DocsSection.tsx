@@ -9,35 +9,37 @@ import styles from './DocsSection.module.css';
 const TERMINAL_TABS = [
   {
     id: 'build',
-    label: 'Build & check',
-    title: 'Source build and offline validation',
+    label: 'Install & wrap',
+    title: 'Install v0.2.0 and wrap an agent',
     code: QUICK_START_COMMANDS,
   },
   {
     id: 'demo',
-    label: 'MCP demo',
-    title: 'Five-case local MCP demonstration',
-    code: `# Run the local MCP fixture & verifier
-make build
-./examples/demo/run.sh
+    label: 'PQ & Merkle',
+    title: 'Hybrid post-quantum signing and Merkle proofs',
+    code: `# Generate hybrid Ed25519 + SLH-DSA-SHAKE-128f keypair
+watchman pq keygen-sig --priv-out pq.priv --pub-out pq.pub
 
-# Keep artifacts for manual inspection
-KEEP_DEMO_WORKDIR=1 ./examples/demo/run.sh`,
+# Dual-sign an artifact (SHA-256 || SHA3-256)
+watchman pq sign release.tar.gz --key pq.priv --context release -o release.sig.json
+watchman pq verify release.tar.gz --sig release.sig.json --pub pq.pub
+
+# Build and verify an RFC 9162 Signed Tree Head
+watchman evidence merkle build ./evidence --pq-key pq.priv -o sth.json`,
   },
   {
     id: 'verify',
     label: 'Verify evidence',
-    title: 'Offline receipt v2 / v1 verification',
-    code: `# Verify hash chain and Ed25519 signatures
-./watchman evidence verify ./evidence \\
+    title: 'Offline receipt v2, DSSE v1, and live console',
+    code: `# Verify hash chain and Ed25519 signatures offline
+watchman evidence verify ./evidence \\
   --pub receipt.pub \\
   --require-signature \\
   --strict-permissions
 
-# Export verified JSON report
-./watchman evidence export ./evidence \\
-  --pub receipt.pub \\
-  --output ./evidence-export.json`,
+# Generate a self-contained HTML report or launch live read-only console
+watchman evidence report ./evidence -o report.html
+watchman evidence serve ./evidence --listen 127.0.0.1:8891`,
   },
 ] as const;
 
@@ -105,9 +107,9 @@ const EMBEDDED_DOCS = [
     summary:
       'Documented boundaries worth reading before deploying Watchman alongside untrusted agents or production workloads.',
     bullets: [
-      'R-01 / R-02 remain open owner-accepted risks under default inherit / opaque CONNECT settings.',
+      'R-01 / R-02 remain open under default inherit / opaque CONNECT settings (enable network_mode: deny, Landlock/seccomp, or TLS interception).',
       'T-14 (native Windows Job Object, ACL, and symlink runtime checks) remains pending a Windows runner.',
-      'OpenTelemetry export (emit.otlp) is not implemented and is rejected during YAML config validation. No independent third-party audit exists yet.',
+      'Pure-Go SLH-DSA-SHAKE-128f has automated round-trip/tamper tests; run external NIST ACVP validation before claiming formal FIPS 205 certification.',
     ],
     snippetTitle: 'Check platform isolation capabilities',
     snippetLang: 'shell' as const,
@@ -191,10 +193,10 @@ export function DocsSection() {
     <SectionShell
       id="docs"
       headingId="docs-heading"
-      eyebrow="Documentation"
-      title="Get running"
-      mutedTitle="from source."
-      lead="Build with Go 1.26 or later (CI pins Go 1.26.12). Preview core docs inside the embedded reader below or open the matching file directly on GitHub."
+      eyebrow="Install & docs"
+      title="Running on your machine"
+      mutedTitle="in under a minute."
+      lead="Install WatchmanAI v0.2.0 via Go 1.26+, release archives, Docker, or Helm. Preview core architecture docs below or jump straight to GitHub."
       surface="paper"
       ruleTop
       showSeam
@@ -224,7 +226,7 @@ export function DocsSection() {
             title={activeTab.title}
             language="shell"
             lineNumbers
-            note="Pre-release source only. No prebuilt release binaries or container registry tags exist yet."
+            note="v0.2.0 ships signed cross-platform archives (macOS, Linux, Windows), CycloneDX 1.6 SBOMs, Helm chart, and non-root OCI container."
           />
 
           <p className={styles.caveat}>

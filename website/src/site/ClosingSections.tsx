@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronDown, Minus, Plus } from 'lucide-react';
 import { WatchmanMark } from '../components/ui/WatchmanMark';
+import { isAnalyticsEnabled } from '../lib/analytics';
 import { smoothScrollToAnchor } from '../lib/gsapEngine';
 import { DOC_LINKS, EXCEPTION_PATHS, FAQ_ITEMS, RELEASE_URL, REPO_URL } from './data';
 
@@ -23,10 +24,10 @@ export function SecurityBand() {
       <div className="wm-wrap wm-horizon-inner">
         <span className="wm-kicker">Post-quantum security &amp; honest boundaries</span>
         <h2 id="security-h" className="wm-horizon-title">
-          Built for decades. Transparent about every limit.
+          Built to last. Honest about every limit.
         </h2>
         <p className="wm-horizon-lead">
-          Hybrid post-quantum cryptography on Go 1.26 stdlib primitives—paired with a full 27-path egress registry documenting what is enforced, partial, unprotected, or unsupported.
+          Hybrid post-quantum crypto on Go 1.26 standard library primitives—plus a 27-path egress registry showing what is enforced, partial, unprotected, or unsupported.
         </p>
 
         <div className="wm-fw-pills" aria-label="Cryptographic and confinement guarantees">
@@ -245,7 +246,7 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
         </div>
         <div className="wm-footer-base">
           <span>© 2026 Sourojit Banerjee · Apache-2.0</span>
-          <span>Static site · zero analytics or tracking</span>
+          <span>{isAnalyticsEnabled() ? 'Static site · privacy-first analytics' : 'Static site · no tracking enabled'}</span>
         </div>
       </div>
     </footer>

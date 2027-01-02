@@ -73,9 +73,9 @@ export function PinnedWorkflows() {
         <article className="wm-story-row">
           <div className="wm-story-copy">
             <span className="wm-kicker">01 · Inspection</span>
-            <h2>Catch secrets hidden inside nested archives</h2>
+            <h2>Find secrets tucked inside nested archives</h2>
             <p>
-              Attackers and confused agents conceal credentials inside base64, hex, Unicode tags, or compressed payloads. Watchman decodes and peels layers under strict depth and byte limits before running DLP scans.
+              People and confused agents hide keys inside base64, hex, invisible Unicode, or zipped files. Watchman unpacks each layer within strict depth and size limits before running DLP checks.
             </p>
             <div className="wm-story-meta">
               <span className="wm-sp">gzip / zlib / bzip2 / zip / tar</span>
@@ -111,9 +111,9 @@ export function PinnedWorkflows() {
         <article className="wm-story-row">
           <div className="wm-story-copy">
             <span className="wm-kicker">02 · Policy engine</span>
-            <h2>Unbreakable safety rules that cannot be overridden</h2>
+            <h2>Safety rules your agent can&apos;t switch off</h2>
             <p>
-              Detection heuristics stay separate from deterministic YAML policy evaluation. Cloud metadata SSRF blocks, DNS IP pinning, and malformed-framing denials stay active even when enforce mode is turned down.
+              Pattern checks stay separate from your YAML rules. Cloud metadata SSRF blocks, DNS IP pinning, and malformed-request denials stay on even if you relax enforce mode.
             </p>
             <div className="wm-story-meta">
               <span className="wm-sp ring">egress_proxy strict</span>
@@ -142,9 +142,9 @@ export function PinnedWorkflows() {
         <article className="wm-story-row">
           <div className="wm-story-copy">
             <span className="wm-kicker">03 · Human approval</span>
-            <h2>Approve only the actions that actually matter</h2>
+            <h2>Approve only the calls that matter</h2>
             <p>
-              Routine searches flow straight through. High-impact tool calls pause for a single-use human grant that rejects replay and parameter tampering—while runaway loops trip the Denial-of-Wallet breaker.
+              Everyday searches go right through. High-impact tool calls wait for a one-time approval that rejects replays and changed arguments, while runaway loops hit the budget breaker.
             </p>
             <div className="wm-story-meta">
               <button
@@ -205,9 +205,9 @@ export function PinnedWorkflows() {
         <article className="wm-story-row">
           <div className="wm-story-copy">
             <span className="wm-kicker">04 · Signed evidence</span>
-            <h2>Verify every action offline forever</h2>
+            <h2>Check every action offline, anytime</h2>
             <p>
-              Actions are hash-chained with RFC 9162 dual-hash Merkle proofs (SHA-256 + SHA3-256) and signed under Ed25519 plus pure-Go FIPS 205 SLH-DSA-SHAKE-128f. Verify records via CLI or WebAssembly with zero cloud calls.
+              Actions are hash-chained with RFC 9162 dual-hash Merkle proofs (SHA-256 + SHA3-256) and signed with Ed25519 plus pure-Go FIPS 205 SLH-DSA-SHAKE-128f. Verify records via CLI or WebAssembly with no cloud calls.
             </p>
             <div className="wm-story-meta">
               <button
@@ -272,7 +272,7 @@ export function BentoGrid() {
             <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.7} /> Transports</span>
             <h3>HTTP, WebSocket, SSE, MCP, A2A &amp; Scan API</h3>
             <p>
-              Mediate every agent transport from one daemon, including bidirectional MCP inspection and a rate-limited POST /api/v1/scan endpoint for CI and evaluation pipelines.
+              Inspect every agent transport from one tool, including two-way MCP checks and a rate-limited POST /api/v1/scan endpoint for CI and eval pipelines.
             </p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, i) => (
@@ -356,7 +356,7 @@ export function BentoGrid() {
 
           <article className="wm-cell span-6">
             <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.7} /> Supply chain</span>
-            <h3>Minimal dependencies, zero paywall</h3>
+            <h3>Small footprint, zero paywall</h3>
             <p>Auditable Go codebase with signed cross-platform archives, CycloneDX 1.6 SBOMs, Helm chart, and browser WASM verifier.</p>
             <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <span className="wm-sp solid">Apache-2.0</span>

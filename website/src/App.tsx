@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { CommandPalette } from './components/ui';
+import { initAnalytics, trackPageView } from './lib/analytics';
 import { initSmoothScroll, smoothScrollToAnchor } from './lib/gsapEngine';
+import { applyPageSeo } from './lib/seo';
 import type { ConsoleViewId } from './data/consoleData';
 import { Navbar } from './site/Navbar';
 import { Hero } from './site/Hero';
@@ -66,6 +68,15 @@ export function App() {
       window.scrollTo({ top: 0 });
     }
   }, []);
+
+  useEffect(() => {
+    initAnalytics();
+  }, []);
+
+  useEffect(() => {
+    const meta = applyPageSeo(mode, consoleView);
+    trackPageView(meta.path, meta.title);
+  }, [mode, consoleView]);
 
   useEffect(() => {
     if (mode !== 'site') return;

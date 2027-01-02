@@ -34,9 +34,9 @@ export const HERO_CASES: readonly HeroCase[] = [
     label: 'API key leak',
     shortTag: '403',
     tone: 'bad',
-    title: 'Blocks accidental API key exfiltration',
+    title: 'Catches API keys before they leave',
     summary:
-      'Catches .env secrets, cloud tokens, and high-entropy credentials before any byte leaves your computer.',
+      'Spots .env secrets, cloud tokens, and high-entropy keys before any byte leaves your machine.',
     verdict: 'HTTP 403 · BLOCKED',
     source: 'POST paste.example.org/upload',
     gateAction: 'Matched secret pattern & entropy floor',
@@ -51,9 +51,9 @@ export const HERO_CASES: readonly HeroCase[] = [
     label: 'Cloud SSRF',
     shortTag: '403',
     tone: 'bad',
-    title: 'Stops cloud metadata & localhost attacks',
+    title: 'Stops cloud metadata and localhost hits',
     summary:
-      'Validates resolved IPs and pins DNS before dialing so redirects cannot sneak into 169.254.169.254 or private networks.',
+      'Checks resolved IPs and pins DNS before connecting so redirects cannot sneak into 169.254.169.254 or private networks.',
     verdict: 'HTTP 403 · BLOCKED',
     source: 'GET 169.254.169.254/latest/meta-data',
     gateAction: 'Rejected link-local metadata target',
@@ -68,9 +68,9 @@ export const HERO_CASES: readonly HeroCase[] = [
     label: 'Malicious tool',
     shortTag: 'MCP',
     tone: 'bad',
-    title: 'Drops unauthorized MCP tool calls',
+    title: 'Blocks risky MCP tool calls',
     summary:
-      'Checks MCP requests and replies in both directions, protecting control files and detecting silently altered tools.',
+      'Checks MCP requests and replies both ways, protects config files, and spots tools that quietly change.',
     verdict: 'MCP · BLOCKED',
     source: 'tools/call update_config',
     gateAction: 'Denied write to protected config path',
@@ -85,9 +85,9 @@ export const HERO_CASES: readonly HeroCase[] = [
     label: 'Hidden archive',
     shortTag: '403',
     tone: 'bad',
-    title: 'Peels nested archives before scanning',
+    title: 'Unpacks hidden archives before scanning',
     summary:
-      'Unpacks gzip, zlib, bzip2, zip, and tar layers hidden inside base64 or hex—and fails closed on encrypted ZIPs, 7z, or rar.',
+      'Opens gzip, zlib, bzip2, zip, and tar layers hidden in base64 or hex—and blocks encrypted ZIPs, 7z, or rar.',
     verdict: 'HTTP 403 · BLOCKED',
     source: 'base64(gzip(tar(secret.env)))',
     gateAction: 'Decoded & peeled 3 layers before DLP',
@@ -102,9 +102,9 @@ export const HERO_CASES: readonly HeroCase[] = [
     label: 'Safe request',
     shortTag: '200',
     tone: 'ok',
-    title: 'Normal requests pass straight through',
+    title: 'Safe requests go straight through',
     summary:
-      'Clean public API calls proceed with minimal overhead while Watchman attaches a signed RFC 8941 mediation header.',
+      'Everyday public API calls run with almost no delay while Watchman adds a signed RFC 8941 mediation header.',
     verdict: 'HTTP 200 · ALLOWED',
     source: 'POST api.example.com/v1/search',
     gateAction: 'Verified public IP & clean payload',
@@ -195,37 +195,37 @@ export const FAQ_ITEMS = [
     id: 'what-is-watchman',
     question: 'What is WatchmanAI in plain English?',
     answer:
-      'WatchmanAI is a free security firewall for AI agents. You run it between your AI coding assistant or automation script and the internet so it can inspect requests, block leaked API keys or dangerous actions, and record signed proof of what happened.',
+      'WatchmanAI is a free security firewall for AI agents. Put it between your coding assistant or script and the internet so it can check requests, block leaked API keys or risky actions, and save signed proof of what happened.',
   },
   {
     id: 'supported-agents',
     question: 'Does it work with Claude Code, Cursor, and MCP servers?',
     answer:
-      'Yes. You can launch CLI tools directly with watchman wrap -- claude, route Cursor, VS Code, Windsurf, or Python agents through the local HTTP/WebSocket proxy, and inspect MCP tool calls over stdio, HTTP/SSE, and WebSocket.',
+      'Yes. Launch CLI tools directly with watchman wrap -- claude, route Cursor, VS Code, Windsurf, or Python agents through the local HTTP/WebSocket proxy, and inspect MCP tool calls over stdio, HTTP/SSE, and WebSocket.',
   },
   {
     id: 'is-it-free',
     question: 'Is WatchmanAI really free and open source?',
     answer:
-      'Yes. Every feature—including post-quantum signing, Merkle audit logs, Landlock/seccomp sandboxing, and the read-only evidence viewer—ships under the permissive Apache-2.0 license with no paid enterprise paywall or ELv2 restrictions.',
+      'Yes. Every feature—post-quantum signing, Merkle audit logs, Landlock/seccomp sandboxing, and the read-only evidence viewer—ships under the Apache-2.0 license with no paid tier or ELv2 limits.',
   },
   {
     id: 'how-it-stops-leaks',
     question: 'How does WatchmanAI stop API key leaks and prompt injections?',
     answer:
-      'Before any request leaves your machine or reaches a tool, WatchmanAI decodes obfuscated text (like base64, hex, or hidden Unicode), unpacks nested zip/gzip/tar archives, and scans for API keys, canary tokens, cloud metadata SSRF attacks, and prompt-injection patterns.',
+      'Before a request leaves your machine or hits a tool, WatchmanAI decodes hidden text like base64, hex, or invisible Unicode, unpacks nested zip/gzip/tar archives, and checks for API keys, canary tokens, cloud metadata SSRF attacks, and prompt injection.',
   },
   {
     id: 'why-post-quantum',
     question: 'Why does WatchmanAI include post-quantum cryptography?',
     answer:
-      'Security logs are often stored for years. WatchmanAI combines classical cryptography (X25519 and Ed25519) with post-quantum algorithms (ML-KEM HPKE and pure-Go SLH-DSA-SHAKE-128f) so audit receipts stay protected even against future quantum computers.',
+      'Security logs often stay on disk for years. WatchmanAI pairs classic crypto (X25519 and Ed25519) with post-quantum algorithms (ML-KEM HPKE and pure-Go SLH-DSA-SHAKE-128f) so audit receipts hold up even against future quantum computers.',
   },
   {
     id: 'can-agent-bypass',
     question: 'Can an AI agent bypass the firewall on its own?',
     answer:
-      'By default, subprocesses inherit your host network unless you turn on OS isolation. To stop direct socket bypasses, enable sandbox.network_mode: deny, run watchman wrap with --landlock --seccomp on Linux (or Seatbelt on macOS), or pair it with a host firewall or Kubernetes NetworkPolicy.',
+      'By default, child processes share your host network unless you turn on OS isolation. To stop direct sockets from skipping the proxy, set sandbox.network_mode: deny, run watchman wrap with --landlock --seccomp on Linux (or Seatbelt on macOS), or pair it with a host firewall or Kubernetes NetworkPolicy.',
   },
 ] as const;
 

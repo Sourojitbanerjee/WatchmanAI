@@ -73,7 +73,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.52, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
         >
-          One fast Go binary between Claude Code, Cursor, MCP servers, or Python agents and the internet—blocking leaked keys, cloud SSRF, and bad tools in microseconds.
+          One small Go binary between Claude Code, Cursor, MCP servers, or Python agents and the web. It stops leaked keys, unsafe links, and risky tools in microseconds.
         </m.p>
 
         <m.div

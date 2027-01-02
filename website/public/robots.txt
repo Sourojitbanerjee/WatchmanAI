@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 
-# Machine-readable project context for search and AI crawlers
-# See /llms.txt and /.well-known/product-facts.json
+# Sitemap is emitted and appended automatically at build time when VITE_SITE_URL is set.
+# Machine-readable project context for search and AI crawlers:
+# /llms.txt and /.well-known/product-facts.json

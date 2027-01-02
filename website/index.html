@@ -7,34 +7,37 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="index, follow" />
 
-    <title>WatchmanAI — Free Open-Source AI Agent Firewall &amp; MCP Security Proxy</title>
+    <title>WatchmanAI — Open-Source Firewall for AI Agents</title>
     <meta
       name="description"
-      content="Stop AI agents from leaking API keys, hitting unsafe websites, or running malicious tools. WatchmanAI is a free Apache-2.0 firewall and MCP security proxy for Claude Code, Cursor, and Python agents with OS sandboxing and post-quantum signed receipts."
+      content="Keep AI agents from leaking API keys, hitting private networks, or running risky tools. Free Apache-2.0 firewall for Claude Code, Cursor, and MCP servers."
     />
     <meta
       name="keywords"
-      content="AI agent firewall, MCP security proxy, stop API key leaks, block prompt injection, sandbox Claude Code, Cursor AI security, open source AI security, SSRF protection for AI agents, post-quantum security receipts, WatchmanAI"
+      content="AI agent firewall, MCP security proxy, stop API key leaks, block prompt injection, sandbox Claude Code, Cursor security, open source AI security, SSRF protection, WatchmanAI"
     />
     <meta name="author" content="Sourojit Banerjee" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="WatchmanAI" />
-    <meta property="og:title" content="WatchmanAI — Stop AI Agents from Leaking Your Secrets" />
+    <meta property="og:title" content="WatchmanAI — Stop AI Agents From Leaking Your Keys" />
     <meta
       property="og:description"
-      content="One free open-source firewall for Claude Code, Cursor, MCP servers, and Python agents. Block API key leaks, SSRF, malicious tools, and hidden archive attacks with tamper-proof receipts."
+      content="A free open-source firewall for Claude Code, Cursor, MCP servers, and Python agents. Block leaked keys, unsafe links, and bad tools with signed proof."
     />
     <meta property="og:image" content="/og-watchmanai.jpg" />
+    <meta property="og:image:width" content="1344" />
+    <meta property="og:image:height" content="756" />
     <meta property="og:image:alt" content="WatchmanAI anodized hexagonal titanium shield refracting a coherent optical beam" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="WatchmanAI — Free Open-Source AI Agent Firewall" />
+    <meta name="twitter:title" content="WatchmanAI — Open-Source Firewall for AI Agents" />
     <meta
       name="twitter:description"
-      content="Block leaked API keys, prompt injection, SSRF, and malicious MCP tools across Claude Code, Cursor, and Python agents. Free Apache-2.0 Go binary."
+      content="Stop leaked API keys, prompt injection, SSRF, and risky MCP tools in Claude Code, Cursor, and Python agents. Free Apache-2.0 Go binary."
     />
     <meta name="twitter:image" content="/og-watchmanai.jpg" />
 
@@ -54,6 +57,10 @@
             "softwareVersion": "0.2.0",
             "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "isAccessibleForFree": true,
+            "author": {
+              "@type": "Person",
+              "name": "Sourojit Banerjee"
+            },
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -62,7 +69,7 @@
             "url": "https://github.com/Sourojitbanerjee/WatchmanAI",
             "downloadUrl": "https://github.com/Sourojitbanerjee/WatchmanAI/releases/tag/v0.2.0",
             "codeRepository": "https://github.com/Sourojitbanerjee/WatchmanAI",
-            "description": "Free open-source AI agent firewall and MCP security proxy that blocks API key leaks, cloud SSRF, prompt injection, malicious tool calls, and hidden archive secrets with hybrid post-quantum signed receipts."
+            "description": "Keep AI agents from leaking API keys, hitting private networks, or running risky tools. Free Apache-2.0 firewall for Claude Code, Cursor, and MCP servers with OS sandboxing and signed receipts."
           },
           {
             "@type": "FAQPage",
@@ -72,7 +79,7 @@
                 "name": "What is WatchmanAI in plain English?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "WatchmanAI is a free security firewall for AI agents. You run it between your AI coding assistant or automation script and the internet so it can inspect requests, block leaked API keys or dangerous actions, and record signed proof of what happened."
+                  "text": "WatchmanAI is a free security firewall for AI agents. Put it between your coding assistant or script and the internet so it can check requests, block leaked API keys or risky actions, and save signed proof of what happened."
                 }
               },
               {
@@ -80,7 +87,7 @@
                 "name": "Does it work with Claude Code, Cursor, and MCP servers?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. You can launch CLI tools directly with watchman wrap -- claude, route Cursor, VS Code, Windsurf, or Python agents through the local HTTP/WebSocket proxy, and inspect MCP tool calls over stdio, HTTP/SSE, and WebSocket."
+                  "text": "Yes. Launch CLI tools directly with watchman wrap -- claude, route Cursor, VS Code, Windsurf, or Python agents through the local HTTP/WebSocket proxy, and inspect MCP tool calls over stdio, HTTP/SSE, and WebSocket."
                 }
               },
               {
@@ -88,7 +95,7 @@
                 "name": "Is WatchmanAI really free and open source?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Every feature—including post-quantum signing, Merkle audit logs, Landlock/seccomp sandboxing, and the read-only evidence viewer—ships under the permissive Apache-2.0 license with no paid enterprise paywall or ELv2 restrictions."
+                  "text": "Yes. Every feature—post-quantum signing, Merkle audit logs, Landlock/seccomp sandboxing, and the read-only evidence viewer—ships under the Apache-2.0 license with no paid tier or ELv2 limits."
                 }
               },
               {
@@ -96,7 +103,7 @@
                 "name": "How does WatchmanAI stop API key leaks and prompt injections?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Before any request leaves your machine or reaches a tool, WatchmanAI decodes obfuscated text (like base64, hex, or hidden Unicode), unpacks nested zip/gzip/tar archives, and scans for API keys, canary tokens, cloud metadata SSRF attacks, and prompt-injection patterns."
+                  "text": "Before a request leaves your machine or hits a tool, WatchmanAI decodes hidden text like base64, hex, or invisible Unicode, unpacks nested zip/gzip/tar archives, and checks for API keys, canary tokens, cloud metadata SSRF attacks, and prompt injection."
                 }
               },
               {
@@ -104,7 +111,7 @@
                 "name": "Why does WatchmanAI include post-quantum cryptography?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Security logs are often stored for years. WatchmanAI combines classical cryptography (X25519 and Ed25519) with post-quantum algorithms (ML-KEM HPKE and pure-Go SLH-DSA-SHAKE-128f) so audit receipts stay protected even against future quantum computers."
+                  "text": "Security logs often stay on disk for years. WatchmanAI pairs classic crypto (X25519 and Ed25519) with post-quantum algorithms (ML-KEM HPKE and pure-Go SLH-DSA-SHAKE-128f) so audit receipts hold up even against future quantum computers."
                 }
               },
               {
@@ -112,7 +119,7 @@
                 "name": "Can an AI agent bypass the firewall on its own?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "By default, subprocesses inherit your host network unless you turn on OS isolation. To stop direct socket bypasses, enable sandbox.network_mode: deny, run watchman wrap with --landlock --seccomp on Linux (or Seatbelt on macOS), or pair it with a host firewall or Kubernetes NetworkPolicy."
+                  "text": "By default, child processes share your host network unless you turn on OS isolation. To stop direct sockets from skipping the proxy, set sandbox.network_mode: deny, run watchman wrap with --landlock --seccomp on Linux (or Seatbelt on macOS), or pair it with a host firewall or Kubernetes NetworkPolicy."
                 }
               }
             ]

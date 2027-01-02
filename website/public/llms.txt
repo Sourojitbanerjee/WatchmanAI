@@ -1,6 +1,6 @@
 # WatchmanAI — Machine-Readable Site Context
 
-> WatchmanAI is an independent, Apache-2.0 open-source AI-agent security boundary written in Go 1.26 with 5 direct dependencies. It mediates supported HTTP, CONNECT, WebSocket, SSE, MCP, and A2A traffic, enforces deterministic policy and control-file guardrails, and emits Ed25519-signed receipts (schema v2) and RFC 8785 JCS DSSE v1 / in-toto Statement v1 envelopes verifiable offline.
+> WatchmanAI is an independent, Apache-2.0 open-source AI-agent security boundary written in Go 1.26 with 5 direct dependencies. It mediates supported HTTP, CONNECT, WebSocket, SSE, MCP, and A2A traffic, enforces deterministic policy, budget/loop circuit breakers, signed behavioral contracts, Linux Landlock/seccomp confinement, and emits Ed25519-signed receipts (schema v2) and RFC 8785 JCS DSSE v1 / in-toto Statement v1 envelopes verifiable offline.
 
 ## Key Trust & Spec Surfaces
 - Product facts: `/.well-known/product-facts.json`
@@ -10,14 +10,15 @@
 
 ## Core Capabilities
 - Network & SSRF boundary: IANA special-purpose IP registry classifier, mixed-answer DNS rejection, IP pinning, redirect hop pinning, `forward_proxy.connect_ports`, and strict `forward_proxy.egress_proxy` chaining with zero direct fallback.
-- MCP & Tool security: bidirectional stdio/HTTP/WS scanning, tool poisoning & rug-pull drift baselines (HMAC-authenticated), control-file write protection for recognized file tools, and `watchman mcp integrity` Ed25519 manifests.
-- Developer security workflow: `watchman discover`, `watchman doctor`, `watchman git scan-diff`, `watchman scan --format sarif`, `watchman explain`, `watchman skill-scan`, and reusable `action.yml`.
-- Cryptographic evidence: schema v2 Ed25519 hash-chained flight recorder, RFC 8785 JCS DSSE v1 / in-toto v1 export & verification, self-contained HTML `watchman evidence report`, and standalone minimal `cmd/watchman-verifier`.
+- OS & kernel confinement: Linux pre-exec helper with `setrlimit`, opt-in Landlock ABI v1-v4 filesystem/TCP rules, opt-in architecture-verified seccomp-BPF syscall and socket filtering, `CLONE_NEWNET`, macOS Seatbelt, and Windows JobObjects.
+- MCP, Budget & Contract security: bidirectional stdio/HTTP/WS scanning, HMAC-authenticated rug-pull drift baselines, control-file write protection, `watchman mcp integrity` Ed25519 manifests, per-session taint auto-escalation, Denial-of-Wallet request/token/cost budgets + loop circuit breaker (`budget`), and signed Learn-and-Lock behavioral contracts (`watchman contract learn|sign|verify|inspect`).
+- Telemetry & Observability: Prometheus `/metrics`, Webhook, Syslog RFC 5424, Splunk HEC, Elastic bulk, and native OpenTelemetry OTLP/HTTP JSON (`/v1/logs`).
+- Cryptographic evidence & Console: schema v2 Ed25519 hash-chained flight recorder, RFC 8785 JCS DSSE v1 / in-toto v1 export & verification, self-contained HTML `watchman evidence report`, authenticated read-only `watchman evidence serve` console, and standalone `cmd/watchman-verifier`.
+- CI/CD & Packaging: `watchman discover`, `watchman doctor`, `watchman git scan-diff`, `watchman scan --format sarif`, `watchman skill-scan`, `action.yml`, Helm chart (`deploy/helm/watchman`), and `.goreleaser.yaml`.
 - Reproducible offline benchmark: `cmd/watchman-bench` (`go run ./cmd/watchman-bench`).
 
 ## Explicit Boundaries
 - Pre-release source repository (no versioned binary tags published yet).
-- Default `sandbox.network_mode: inherit` permits direct child sockets unless paired with `network_mode: deny`, OS firewall, or Kubernetes NetworkPolicy (R-01).
+- Default `sandbox.network_mode: inherit` permits direct child sockets unless paired with `network_mode: deny`, `landlock`/`seccomp`, OS firewall, or Kubernetes NetworkPolicy (R-01).
 - Default `tls_interception.enabled: false` leaves HTTPS CONNECT tunnels opaque (R-02).
 - Control-file write guardrails cover recognized file-mutation MCP tools only; shell tools require policy rules and OS containment.
-- Linux Landlock/seccomp confinement and OTLP export are not implemented yet.

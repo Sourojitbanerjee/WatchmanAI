@@ -22,7 +22,9 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/budget"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/contract"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/filescan"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/finding"
@@ -42,6 +44,8 @@ type inspectorPolicy struct {
 	cfg        *config.Config
 	toolPolicy *policy.Config
 	chains     *chains.Matcher
+	budget     *budget.Limiter
+	contract   *contract.Contract
 }
 
 // Inspector mediates MCP and A2A requests and responses against Phase 2 scanners
@@ -87,6 +91,15 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 		enforcePtr = cfg.Enforce
 	}
 	chainMatcher := chains.New(cfg.ToolChainDetection)
+	lim := budget.New(cfg.Budget)
+	var ctr *contract.Contract
+	if cfg.Contract.Enabled {
+		var err error
+		ctr, err = contract.Load(cfg.Contract.Path, cfg.Contract.PublicKeyPath)
+		if err != nil {
+			return nil, err
+		}
+	}
 	ins := &Inspector{
 		Config:          cfg,
 		Scanner:         sc,
@@ -99,7 +112,7 @@ func NewInspector(cfg *config.Config, sc *scanner.Scanner, auditLog *audit.Logge
 		Audit:           auditLog,
 		MaxMessageBytes: 10 * 1024 * 1024,
 	}
-	ins.policy.Store(&inspectorPolicy{cfg: cfg, toolPolicy: polCfg, chains: chainMatcher})
+	ins.policy.Store(&inspectorPolicy{cfg: cfg, toolPolicy: polCfg, chains: chainMatcher, budget: lim, contract: ctr})
 	return ins, nil
 }
 
@@ -141,7 +154,16 @@ func (ins *Inspector) UpdateConfig(cfg *config.Config) error {
 		}
 	}
 	chainMatcher := chains.New(candidate.ToolChainDetection)
-	ins.policy.Store(&inspectorPolicy{cfg: candidate, toolPolicy: polCfg, chains: chainMatcher})
+	lim := budget.New(candidate.Budget)
+	var ctr *contract.Contract
+	if candidate.Contract.Enabled {
+		var err error
+		ctr, err = contract.Load(candidate.Contract.Path, candidate.Contract.PublicKeyPath)
+		if err != nil {
+			return err
+		}
+	}
+	ins.policy.Store(&inspectorPolicy{cfg: candidate, toolPolicy: polCfg, chains: chainMatcher, budget: lim, contract: ctr})
 	ins.Config = candidate
 	ins.ToolPolicy = polCfg
 	ins.Chains = chainMatcher
@@ -376,6 +398,13 @@ func (ins *Inspector) inspectSingleRequest(ctx context.Context, sess *session.St
 		return d, nil, meta
 	}
 
+	// Behavioral contract enforcement for MCP methods.
+	if ctr := ins.activeContract(); ctr != nil {
+		if cd := ctr.CheckMethod(method, transport, cfg.Contract.Action); !cd.Allowed {
+			return cd, nil, meta
+		}
+	}
+
 	if ins.RequireInitialized && kind != jsonrpc.MethodPing && kind != jsonrpc.MethodInitialized && sess != nil && !sess.Initialized() {
 		return decision.Block(transport, "mcp_session_binding", blockreason.MCPSessionBinding, fmt.Sprintf("MCP method %q arrived before initialize completed", method)), nil, meta
 	}
@@ -458,19 +487,47 @@ func (ins *Inspector) inspectToolsCall(ctx context.Context, sess *session.State,
 		}
 	}
 
+	// 1c. Signed Learn-and-Lock behavioral contract tool-name gate.
+	if ctr := ins.activeContract(); ctr != nil {
+		cd := ctr.CheckToolCall(params.Name, transport, cfg.Contract.Action)
+		if cd.Verdict != decision.VerdictAllow {
+			stages = append(stages, cd)
+		}
+	}
+
+	// 1d. Per-session Denial-of-Wallet tool-rate and runaway loop circuit breaker.
+	if lim := ins.activeBudget(); lim != nil {
+		scopeKey := "default"
+		if sess != nil {
+			scopeKey = sess.ID()
+		}
+		bd := lim.CheckToolCall(scopeKey, transport, params.Name, params.Arguments)
+		if bd.Verdict != decision.VerdictAllow {
+			stages = append(stages, bd)
+		}
+	}
+
 	// 2. Deterministic MCP tool policy rules + shell normalization.
 	if ins.toolPolicy() != nil {
 		pv := ins.toolPolicy().Evaluate(params.Name, params.Arguments)
 		stages = append(stages, pv.Decision(transport))
 	}
 
-	// 3. Multi-step session tool-chain and hashed taint-flow detection.
+	// 3. Multi-step session tool-chain and hashed taint-flow detection with escalation.
 	if ins.chains() != nil && sess != nil {
 		tv := ins.chains().CheckTaint(sess.ID(), params.Name, string(params.Arguments))
 		if tv.Matched {
+			sess.RecordSignal(session.SignalChain, 3.0)
+			if sess.EscalationLevel() >= 2 && tv.Action == config.ActionWarn {
+				tv.Action = config.ActionBlock
+				tv.Reason += " (auto-escalated to block after repeated session taint signals)"
+			}
 			stages = append(stages, tv.Decision(transport, sess.ID()))
 		}
 		cv := ins.chains().CheckAndRecord(sess.ID(), params.Name, string(params.Arguments))
+		if cv.Matched {
+			sess.RecordSignal(session.SignalChain, 3.0)
+		}
 		stages = append(stages, cv.Decision(transport, sess.ID()))
 	}
 
@@ -635,6 +692,11 @@ func (ins *Inspector) inspectSingleResponse(ctx context.Context, sess *session.S
 
 	// 3. Scan result, error, or server notification params recursively via Phase 2 scanners.
 	if len(bytes.TrimSpace(env.Result)) > 0 {
+		if lim := ins.activeBudget(); lim != nil && sess != nil {
+			if bd := lim.ObserveResponseTokens(sess.ID(), len(env.Result)); bd.Verdict != decision.VerdictAllow {
+				stages = append(stages, bd)
+			}
+		}
 		stages = append(stages, ins.scanGenericJSONFields(ctx, env.Result, "mcp_response", transport, true))
 		if ins.chains() != nil && sess != nil && (meta.Method == "tools/call" || meta.Method == "resources/read" || meta.Method == "prompts/get") {
 			ins.chains().RecordOutput(sess.ID(), string(env.Result))
@@ -916,6 +978,24 @@ func (ins *Inspector) chains() *chains.Matcher {
 			return state.chains
 		}
 		return ins.Chains
+	}
+	return nil
+}
+
+func (ins *Inspector) activeBudget() *budget.Limiter {
+	if ins != nil {
+		if state := ins.policy.Load(); state != nil {
+			return state.budget
+		}
+	}
+	return nil
+}
+
+func (ins *Inspector) activeContract() *contract.Contract {
+	if ins != nil {
+		if state := ins.policy.Load(); state != nil {
+			return state.contract
+		}
 	}
 	return nil
 }

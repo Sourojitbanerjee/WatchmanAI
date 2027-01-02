@@ -739,6 +739,12 @@ func (c *Config) validateEnforcement() error {
 	if c.Sandbox.BestEffort && c.Sandbox.Strict {
 		return fmt.Errorf("sandbox.strict and sandbox.best_effort cannot both be true")
 	}
+	if err := validateBudgetConfig(c.Budget); err != nil {
+		return err
+	}
+	if err := validateContractConfig(c.Contract); err != nil {
+		return err
+	}
 	if c.Sandbox.BestEffortExpiry != "" {
 		exp, err := time.Parse(time.RFC3339, c.Sandbox.BestEffortExpiry)
 		if err != nil {

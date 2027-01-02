@@ -32,6 +32,7 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/approval"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/audit"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/budget"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/containment"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
@@ -71,6 +72,7 @@ type EvidenceForwarder interface {
 // Containment, and Approval controls cleanly without duplicating scanners.
 type Engine struct {
 	cfgPtr        atomic.Pointer[config.Config]
+	budgetPtr     atomic.Pointer[budget.Limiter]
 	reloadMu      sync.Mutex
 	KillSwitch    *killswitch.Controller
 	Containment   *containment.Manager
@@ -228,6 +230,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Containment = ct
 	e.Approvals = ap
 	e.Sessions = ss
+	e.budgetPtr.Store(budget.New(cfg.Budget))
 	return e, nil
 }
 
@@ -373,6 +376,7 @@ func (e *Engine) UpdateConfigWithActor(cfg *config.Config, actor, reason string)
 	}
 
 	e.cfgPtr.Store(candidate)
+	e.budgetPtr.Store(budget.New(candidate.Budget))
 	if e.KillSwitch != nil {
 		e.KillSwitch.Reload(candidate)
 	}
@@ -560,6 +564,24 @@ func (e *Engine) Apply(ctx context.Context, d decision.Decision) (out decision.D
 	if d.Verdict == decision.VerdictContain {
 		d.Allowed = false
 		return d, nil
+	}
+
+	// 2b. Per-session/per-agent Denial-of-Wallet budget check across all transports.
+	if lim := e.budgetPtr.Load(); lim != nil && !ac.ExplicitAdmin {
+		scopeKey := firstNonEmpty(sessID, agentID, "default")
+		bd := lim.CheckRequest(scopeKey, transport, len(target))
+		if !bd.Allowed {
+			bd.SessionID = sessID
+			bd.PolicyHash = policyHash
+			if agentID != "" {
+				bd.SetMeta(decision.MetaAgentID, agentID)
+			}
+			e.logEnforcedBlock("budget_exceeded", action, target, d.Metadata, bd)
+			return bd, nil
+		}
+		if bd.Verdict == decision.VerdictWarn {
+			d = decision.Combine(d, bd)
+		}
 	}
 
 	// 3. Guard against malformed or unsupported verdict claims. Unknown verdicts

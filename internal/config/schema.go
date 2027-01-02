@@ -180,6 +180,8 @@ type Config struct {
 	SessionProfiling            SessionProfiling    `yaml:"session_profiling" json:"session_profiling"`
 	Airlock                     Airlock             `yaml:"airlock" json:"airlock"`
 	Sandbox                     Sandbox             `yaml:"sandbox" json:"sandbox"`
+	Budget                      BudgetConfig        `yaml:"budget,omitempty" json:"budget,omitempty"`
+	Contract                    ContractConfig      `yaml:"contract,omitempty" json:"contract,omitempty"`
 	FileSentry                  FileSentry          `yaml:"file_sentry" json:"file_sentry"`
 	FlightRecorder              FlightRecorder      `yaml:"flight_recorder" json:"flight_recorder"`
 	Evidence                    EvidenceConfig      `yaml:"evidence" json:"evidence"`
@@ -658,20 +660,47 @@ const (
 
 // Sandbox configures OS-level child process containment and resource limits.
 type Sandbox struct {
-	Enabled                 bool   `yaml:"enabled" json:"enabled"`
-	NetworkMode             string `yaml:"network_mode,omitempty" json:"network_mode,omitempty"`
-	Strict                  bool   `yaml:"strict" json:"strict"`
-	BestEffort              bool   `yaml:"best_effort" json:"best_effort"`
-	BestEffortReason        string `yaml:"best_effort_reason" json:"-"`
-	BestEffortExpiry        string `yaml:"best_effort_expiry" json:"-"`
-	Workspace               string `yaml:"workspace,omitempty" json:"-"`
-	MaxOpenFiles            int    `yaml:"max_open_files,omitempty" json:"max_open_files,omitempty"`
-	MaxMemoryMB             int    `yaml:"max_memory_mb,omitempty" json:"max_memory_mb,omitempty"`
-	MaxFileSizeMB           int    `yaml:"max_file_size_mb,omitempty" json:"max_file_size_mb,omitempty"`
-	GracefulShutdownSeconds int    `yaml:"graceful_shutdown_seconds,omitempty" json:"graceful_shutdown_seconds,omitempty"`
-	DisableCoreDumps        *bool  `yaml:"disable_core_dumps,omitempty" json:"disable_core_dumps,omitempty"`
-	KillProcessTree         *bool  `yaml:"kill_process_tree,omitempty" json:"kill_process_tree,omitempty"`
-	CleanEnv                *bool  `yaml:"clean_env,omitempty" json:"clean_env,omitempty"`
+	Enabled                 bool     `yaml:"enabled" json:"enabled"`
+	NetworkMode             string   `yaml:"network_mode,omitempty" json:"network_mode,omitempty"`
+	Strict                  bool     `yaml:"strict" json:"strict"`
+	BestEffort              bool     `yaml:"best_effort" json:"best_effort"`
+	BestEffortReason        string   `yaml:"best_effort_reason" json:"-"`
+	BestEffortExpiry        string   `yaml:"best_effort_expiry" json:"-"`
+	Workspace               string   `yaml:"workspace,omitempty" json:"-"`
+	MaxOpenFiles            int      `yaml:"max_open_files,omitempty" json:"max_open_files,omitempty"`
+	MaxMemoryMB             int      `yaml:"max_memory_mb,omitempty" json:"max_memory_mb,omitempty"`
+	MaxFileSizeMB           int      `yaml:"max_file_size_mb,omitempty" json:"max_file_size_mb,omitempty"`
+	GracefulShutdownSeconds int      `yaml:"graceful_shutdown_seconds,omitempty" json:"graceful_shutdown_seconds,omitempty"`
+	DisableCoreDumps        *bool    `yaml:"disable_core_dumps,omitempty" json:"disable_core_dumps,omitempty"`
+	KillProcessTree         *bool    `yaml:"kill_process_tree,omitempty" json:"kill_process_tree,omitempty"`
+	CleanEnv                *bool    `yaml:"clean_env,omitempty" json:"clean_env,omitempty"`
+	Landlock                bool     `yaml:"landlock,omitempty" json:"landlock,omitempty"`
+	Seccomp                 bool     `yaml:"seccomp,omitempty" json:"seccomp,omitempty"`
+	LandlockReadOnlyPaths   []string `yaml:"landlock_read_only_paths,omitempty" json:"-"`
+	LandlockReadWritePaths  []string `yaml:"landlock_read_write_paths,omitempty" json:"-"`
+}
+
+// BudgetConfig configures per-agent and per-session Denial-of-Wallet caps and
+// runaway identical tool-call circuit breakers.
+type BudgetConfig struct {
+	Enabled               bool    `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	MaxRequestsPerSession int     `yaml:"max_requests_per_session,omitempty" json:"max_requests_per_session,omitempty"`
+	MaxToolCallsPerMin    int     `yaml:"max_tool_calls_per_min,omitempty" json:"max_tool_calls_per_min,omitempty"`
+	MaxEstimatedTokens    int64   `yaml:"max_estimated_tokens,omitempty" json:"max_estimated_tokens,omitempty"`
+	MaxCostUSD            float64 `yaml:"max_cost_usd,omitempty" json:"max_cost_usd,omitempty"`
+	WarnThresholdPercent  int     `yaml:"warn_threshold_percent,omitempty" json:"warn_threshold_percent,omitempty"`
+	MaxIdenticalToolCalls int     `yaml:"max_identical_tool_calls,omitempty" json:"max_identical_tool_calls,omitempty"`
+	LoopWindowSeconds     int     `yaml:"loop_window_seconds,omitempty" json:"loop_window_seconds,omitempty"`
+	Action                string  `yaml:"action,omitempty" json:"action,omitempty"`
+}
+
+// ContractConfig configures optional enforcement against a signed Learn-and-Lock
+// behavioral contract file.
+type ContractConfig struct {
+	Enabled       bool   `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Path          string `yaml:"path,omitempty" json:"-"`
+	PublicKeyPath string `yaml:"public_key_path,omitempty" json:"-"`
+	Action        string `yaml:"action,omitempty" json:"action,omitempty"`
 }
 
 // FileSentry configures filesystem write monitoring for agent subprocesses.
@@ -827,10 +856,15 @@ type ElasticConfig struct {
 	CAFile    string `yaml:"ca_file,omitempty"`
 }
 
-// OTLPConfig is reserved for OpenTelemetry export and is not implemented.
+// OTLPConfig configures native OpenTelemetry OTLP/HTTP JSON log and metric export.
 type OTLPConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	Endpoint string `yaml:"endpoint"`
+	Enabled              bool   `yaml:"enabled"`
+	Endpoint             string `yaml:"endpoint"`
+	TokenFile            string `yaml:"token_file,omitempty"`
+	CAFile               string `yaml:"ca_file,omitempty"`
+	ServiceName          string `yaml:"service_name,omitempty"`
+	TimeoutSeconds       int    `yaml:"timeout_seconds,omitempty"`
+	AllowPrivateNetworks bool   `yaml:"allow_private_networks,omitempty"`
 }
 
 // HealthWatchdog configures internal runtime health monitoring.

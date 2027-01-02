@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "watchman.fullname" . }}
+  labels:
+    {{- include "watchman.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "watchman.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: fetch
+      port: {{ .Values.service.fetchPort }}
+      targetPort: fetch
+      protocol: TCP
+    - name: forward
+      port: {{ .Values.service.forwardPort }}
+      targetPort: forward
+      protocol: TCP

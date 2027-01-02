@@ -6,6 +6,7 @@
 package process
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,7 +20,10 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 )
 
-const rlimitHelperMarker = "__watchman_rlimit_helper_v1__"
+const (
+	rlimitHelperMarker      = "__watchman_rlimit_helper_v1__"
+	confinementHelperMarker = "__watchman_exec_helper_v2__"
+)
 
 // ProbeCapabilities inspects Linux process isolation and rlimit availability.
 func ProbeCapabilities() Capabilities {
@@ -38,6 +42,7 @@ func ProbeCapabilities() Capabilities {
 	if lsm, err := os.ReadFile("/sys/kernel/security/lsm"); err == nil {
 		caps.Landlock = strings.Contains(string(lsm), "landlock")
 	}
+	caps.Seccomp = seccompAvailable()
 	if maxNS, err := os.ReadFile("/proc/sys/user/max_user_namespaces"); err == nil {
 		if n, conv := strconv.Atoi(strings.TrimSpace(string(maxNS))); conv == nil && n > 0 {
 			caps.UserNamespaces = true
@@ -47,11 +52,12 @@ func ProbeCapabilities() Capabilities {
 	caps.Notes = []string{
 		"Setpgid process-group teardown and PR_SET_PDEATHSIG=SIGTERM are enforced on supervised children.",
 		"Resource limits are applied by a self-exec pre-exec helper that calls setrlimit before execve of the target; a handshake pipe confirms limits are set before the target executes.",
-		"sandbox.network_mode=deny starts the child in a new network namespace (CLONE_NEWNET) with no external interfaces and loopback down. It requires CAP_SYS_ADMIN/root and fails closed if the namespace cannot be created; the child cannot reach the Watchman proxy in this mode.",
-		"Landlock/seccomp kernel confinement is not applied; Watchman does not fake those controls.",
+		"sandbox.landlock=true enforces Landlock LSM ABI v1-v4 filesystem isolation (and TCP bind/connect denial on ABI v4+ with network_mode=deny) inside the pre-exec helper before execve, failing closed if unsupported.",
+		"sandbox.seccomp=true enforces an architecture-verified seccomp-BPF syscall filter blocking ptrace/mount/module/bpf/io_uring/namespace-escape syscalls (and AF_INET/AF_INET6/AF_NETLINK/AF_PACKET sockets when network_mode=deny), failing closed if rejected.",
+		"sandbox.network_mode=deny also isolates the child in CLONE_NEWNET when CAP_SYS_ADMIN is available; when unprivileged with seccomp/landlock ABI v4+, socket/TCP denial is enforced without CAP_SYS_ADMIN.",
 	}
-	caps.HonestSummary = fmt.Sprintf("linux/%s: pgroup+pdeathsig+rlimit_pre_exec_helper active; network_mode=deny uses CLONE_NEWNET (requires CAP_SYS_ADMIN, fails closed); landlock_lsm=%v userns_sysctl=%v",
-		caps.Arch, caps.Landlock, caps.UserNamespaces)
+	caps.HonestSummary = fmt.Sprintf("linux/%s: pgroup+pdeathsig+rlimit+landlock=%v+seccomp=%v; network_mode=deny uses CLONE_NEWNET or kernel filters; userns_sysctl=%v",
+		caps.Arch, caps.Landlock, caps.Seccomp, caps.UserNamespaces)
 	return caps
 }
 
@@ -63,9 +69,11 @@ func configureProcessAttrs(cmd *exec.Cmd, sb config.Sandbox, killTree bool) stri
 		attrs.Pdeathsig = syscall.SIGTERM
 		labels = append(labels, "pgroup+pdeathsig")
 	}
-	if sb.NetworkMode == config.SandboxNetworkDeny {
+	if sb.NetworkMode == config.SandboxNetworkDeny && !sb.Seccomp {
 		// CLONE_NEWNET gives the child only an isolated loopback/network
 		// namespace. It fails closed at Start when the caller lacks permission.
+		// When seccomp=true is requested, seccomp-BPF blocks IP/netlink/packet
+		// sockets unprivileged without requiring CAP_SYS_ADMIN.
 		attrs.Cloneflags |= syscall.CLONE_NEWNET
 		labels = append(labels, "network_deny=netns")
 	}
@@ -103,8 +111,19 @@ func rlimitLabels(sb config.Sandbox) []string {
 	return labels
 }
 
-func preparePlatformCommand(cmd *exec.Cmd, _ string, sb config.Sandbox, _ Capabilities) ([]string, any, func(), error) {
-	if !hasRLimitConfig(sb) {
+func preparePlatformCommand(cmd *exec.Cmd, workspace string, sb config.Sandbox, _ Capabilities) ([]string, any, func(), error) {
+	conf := ConfinementSpec{
+		Landlock:       sb.Landlock,
+		Seccomp:        sb.Seccomp,
+		DenyNetwork:    sb.NetworkMode == config.SandboxNetworkDeny,
+		ReadOnlyPaths:  append([]string(nil), sb.LandlockReadOnlyPaths...),
+		ReadWritePaths: append([]string(nil), sb.LandlockReadWritePaths...),
+		TargetPath:     cmd.Path,
+	}
+	if sb.Landlock && workspace != "" {
+		conf.ReadWritePaths = append(conf.ReadWritePaths, workspace)
+	}
+	if !hasRLimitConfig(sb) && !conf.enabled() {
 		return nil, nil, nil, nil
 	}
 	self, err := os.Executable()
@@ -139,22 +158,50 @@ func preparePlatformCommand(cmd *exec.Cmd, _ string, sb config.Sandbox, _ Capabi
 	targetPath := cmd.Path
 	targetArgv0 := cmd.Args[0]
 	targetArgs := append([]string(nil), cmd.Args[1:]...)
-	helperArgs := []string{
-		self,
-		rlimitHelperMarker,
-		coreFlag,
-		strconv.FormatUint(nofile, 10),
-		strconv.FormatUint(fsize, 10),
-		strconv.FormatUint(mem, 10),
-		targetPath,
-		targetArgv0,
+	var helperArgs []string
+	var preLabels []string
+	if conf.enabled() {
+		confJSON, jerr := json.Marshal(conf)
+		if jerr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("encode confinement spec: %w", jerr)
+		}
+		helperArgs = []string{
+			self,
+			confinementHelperMarker,
+			coreFlag,
+			strconv.FormatUint(nofile, 10),
+			strconv.FormatUint(fsize, 10),
+			strconv.FormatUint(mem, 10),
+			string(confJSON),
+			targetPath,
+			targetArgv0,
+		}
+		if conf.Landlock {
+			preLabels = append(preLabels, "landlock_pre_exec")
+		}
+		if conf.Seccomp {
+			preLabels = append(preLabels, "seccomp_bpf_pre_exec")
+		}
+	} else {
+		helperArgs = []string{
+			self,
+			rlimitHelperMarker,
+			coreFlag,
+			strconv.FormatUint(nofile, 10),
+			strconv.FormatUint(fsize, 10),
+			strconv.FormatUint(mem, 10),
+			targetPath,
+			targetArgv0,
+		}
 	}
 	helperArgs = append(helperArgs, targetArgs...)
 	cmd.Path = self
 	cmd.Args = helperArgs
 	// ExtraFiles[0] becomes fd 3 in the helper.
 	cmd.ExtraFiles = append(cmd.ExtraFiles, writeEnd)
-	return []string{"rlimit_pre_exec_helper"}, &linuxRLimitHandshake{read: readEnd, write: writeEnd}, cleanup, nil
+	preLabels = append([]string{"rlimit_pre_exec_helper"}, preLabels...)
+	return preLabels, &linuxRLimitHandshake{read: readEnd, write: writeEnd}, cleanup, nil
 }
 
 // init runs before main/test entry points in any process that imports this
@@ -167,10 +214,15 @@ func init() {
 }
 
 // MaybeRunHelper intercepts the private pre-exec argument marker, applies Linux
-// rlimits before execve, reports success/failure on the handshake pipe, and
-// then replaces itself with the requested target command.
+// rlimits and optional Landlock/seccomp kernel confinement before execve,
+// reports success/failure on the handshake pipe, and then replaces itself with
+// the requested target command.
 func MaybeRunHelper() (bool, int) {
-	if len(os.Args) < 2 || os.Args[1] != rlimitHelperMarker {
+	if len(os.Args) < 2 {
+		return false, 0
+	}
+	isV2 := os.Args[1] == confinementHelperMarker
+	if !isV2 && os.Args[1] != rlimitHelperMarker {
 		return false, 0
 	}
 	status := os.NewFile(3, "watchman-rlimit-status")
@@ -182,7 +234,11 @@ func MaybeRunHelper() (bool, int) {
 		_, _ = fmt.Fprintf(os.Stderr, "watchman rlimit helper: %s\n", message)
 		return 1
 	}
-	if len(os.Args) < 8 {
+	minArgs := 8
+	if isV2 {
+		minArgs = 9
+	}
+	if len(os.Args) < minArgs {
 		return true, fail("invalid helper arguments")
 	}
 	coreFlag := os.Args[2]
@@ -205,8 +261,17 @@ func MaybeRunHelper() (bool, int) {
 	if !ok {
 		return true, fail("invalid address-space limit")
 	}
-	targetPath := os.Args[6]
-	targetArgv0 := os.Args[7]
+	var conf ConfinementSpec
+	targetIdx := 6
+	if isV2 {
+		if err := json.Unmarshal([]byte(os.Args[6]), &conf); err != nil {
+			return true, fail("invalid confinement spec: " + err.Error())
+		}
+		targetIdx = 7
+	}
+	targetPath := os.Args[targetIdx]
+	targetArgv0 := os.Args[targetIdx+1]
+	targetArgStart := targetIdx + 2
 
 	apply := func(resource int, desired uint64, label string) error {
 		var cur syscall.Rlimit
@@ -241,6 +306,12 @@ func MaybeRunHelper() (bool, int) {
 		}
 	}
 
+	if conf.enabled() {
+		if _, err := applyConfinement(conf); err != nil {
+			return true, fail(err.Error())
+		}
+	}
+
 	if status != nil {
 		// Keep the status fd open through exec failure reporting, but close it
 		// automatically when execve succeeds so the parent sees a clean EOF.
@@ -250,7 +321,7 @@ func MaybeRunHelper() (bool, int) {
 			return true, fail("cannot write rlimit handshake: " + err.Error())
 		}
 	}
-	targetArgv := append([]string{targetArgv0}, os.Args[8:]...)
+	targetArgv := append([]string{targetArgv0}, os.Args[targetArgStart:]...)
 	if err := syscall.Exec(targetPath, targetArgv, os.Environ()); err != nil {
 		if status != nil {
 			_, _ = fmt.Fprintf(status, "ERR exec: %v\n", err)

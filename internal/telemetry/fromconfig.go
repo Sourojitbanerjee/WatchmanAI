@@ -24,7 +24,7 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 	var exporters []ExporterConfig
 
 	if cfg.Emit.Webhook.Enabled {
-		exp, err := buildHTTPExporter("webhook", ExporterWebhook, cfg.Emit.Webhook.URL, cfg.Emit.Webhook.TokenFile, cfg.Emit.Webhook.CAFile, "", "", "")
+		exp, err := buildHTTPExporter("webhook", ExporterWebhook, cfg.Emit.Webhook.URL, cfg.Emit.Webhook.TokenFile, cfg.Emit.Webhook.CAFile, "", "", "", true, 10*time.Second)
 		if err != nil {
 			return nil, err
 		}
@@ -32,7 +32,7 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 	}
 	if cfg.Emit.Splunk.Enabled {
 		exp, err := buildHTTPExporter("splunk", ExporterSplunk, cfg.Emit.Splunk.URL, cfg.Emit.Splunk.TokenFile, cfg.Emit.Splunk.CAFile,
-			cfg.Emit.Splunk.Index, cfg.Emit.Splunk.Source, cfg.Emit.Splunk.Sourcetype)
+			cfg.Emit.Splunk.Index, cfg.Emit.Splunk.Source, cfg.Emit.Splunk.Sourcetype, true, 10*time.Second)
 		if err != nil {
 			return nil, err
 		}
@@ -40,7 +40,19 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 	}
 	if cfg.Emit.Elastic.Enabled {
 		exp, err := buildHTTPExporter("elastic", ExporterElastic, cfg.Emit.Elastic.URL, cfg.Emit.Elastic.TokenFile, cfg.Emit.Elastic.CAFile,
-			cfg.Emit.Elastic.Index, "", "")
+			cfg.Emit.Elastic.Index, "", "", true, 10*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		exporters = append(exporters, exp)
+	}
+	if cfg.Emit.OTLP.Enabled {
+		timeout := time.Duration(cfg.Emit.OTLP.TimeoutSeconds) * time.Second
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		exp, err := buildHTTPExporter("otlp", ExporterOTLP, cfg.Emit.OTLP.Endpoint, cfg.Emit.OTLP.TokenFile, cfg.Emit.OTLP.CAFile,
+			"", firstNonEmpty(cfg.Emit.OTLP.ServiceName, "watchman"), "", cfg.Emit.OTLP.AllowPrivateNetworks, timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -90,7 +102,7 @@ func FromConfig(cfg *config.Config) (*Telemetry, error) {
 	})
 }
 
-func buildHTTPExporter(name, kind, url, tokenFile, caFile, index, source, sourcetype string) (ExporterConfig, error) {
+func buildHTTPExporter(name, kind, url, tokenFile, caFile, index, source, sourcetype string, allowPrivate bool, timeout time.Duration) (ExporterConfig, error) {
 	token, err := remote.LoadBearerToken(tokenFile)
 	if err != nil {
 		return ExporterConfig{}, fmt.Errorf("emit.%s.token_file: %w", name, err)
@@ -99,11 +111,14 @@ func buildHTTPExporter(name, kind, url, tokenFile, caFile, index, source, source
 	if err != nil {
 		return ExporterConfig{}, fmt.Errorf("emit.%s.ca_file: %w", name, err)
 	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
 	ep, err := remote.NewEndpoint(remote.EndpointConfig{
 		URL:                  url,
 		AllowInsecureHTTP:    isLoopbackURL(url),
-		AllowPrivateNetworks: true,
-		Timeout:              10 * time.Second,
+		AllowPrivateNetworks: allowPrivate,
+		Timeout:              timeout,
 		RootCAs:              pool,
 	})
 	if err != nil {

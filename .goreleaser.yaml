@@ -1,0 +1,82 @@
+# Copyright 2026 Sourojit Banerjee
+# SPDX-License-Identifier: Apache-2.0
+version: 2
+
+project_name: watchman
+
+before:
+  hooks:
+    - go mod tidy -diff
+    - go vet ./...
+
+builds:
+  - id: watchman
+    main: ./cmd/watchman
+    binary: watchman
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil.Version={{ .Version }}
+      - -X github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil.BuildDate={{ .Date }}
+      - -X github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil.GitCommit={{ .Commit }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+  - id: watchman-verifier
+    main: ./cmd/watchman-verifier
+    binary: watchman-verifier
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ .Tag }}-next"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

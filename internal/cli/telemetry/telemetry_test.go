@@ -57,8 +57,8 @@ func TestStatusDisabledTelemetryDefault(t *testing.T) {
 	if got.MetricsAuthRequired {
 		t.Fatal("expected MetricsAuthRequired=false when disabled")
 	}
-	if len(got.Exporters) != 4 {
-		t.Fatalf("expected 4 exporter entries, got %d", len(got.Exporters))
+	if len(got.Exporters) != 5 {
+		t.Fatalf("expected 5 exporter entries, got %d", len(got.Exporters))
 	}
 	for _, exp := range got.Exporters {
 		if exp.Enabled {
@@ -179,7 +179,7 @@ func TestStatusErrorHandling(t *testing.T) {
 			yaml: "version: [not-valid",
 		},
 		{
-			name: "otlp rejected",
+			name: "otlp missing endpoint rejected",
 			yaml: "version: 1\nmode: balanced\nenforce: true\nemit:\n  otlp:\n    enabled: true\n",
 		},
 		{

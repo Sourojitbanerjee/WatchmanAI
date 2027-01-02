@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "watchman.fullname" . }}-config
+  labels:
+    {{- include "watchman.labels" . | nindent 4 }}
+data:
+  watchman.yaml: |
+    version: 1
+    mode: {{ .Values.config.mode | quote }}
+    enforce: {{ .Values.config.enforce }}
+    fetch_proxy:
+      listen: "0.0.0.0:8888"
+    forward_proxy:
+      enabled: true
+      listen: "0.0.0.0:8889"
+    evidence:
+      enabled: true
+      storage_path: /var/lib/watchman/evidence
+      fail_policy: {{ .Values.config.evidenceFailPolicy | quote }}
+    budget:
+      enabled: {{ .Values.config.budgetEnabled }}
+      max_requests_per_session: {{ .Values.config.maxRequestsPerSession }}
+      max_identical_tool_calls: {{ .Values.config.maxIdenticalToolCalls }}
+    {{- if .Values.config.otlpEnabled }}
+    emit:
+      otlp:
+        enabled: true
+        endpoint: {{ .Values.config.otlpEndpoint | quote }}
+    {{- end }}

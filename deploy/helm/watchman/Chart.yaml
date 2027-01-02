@@ -1,0 +1,18 @@
+apiVersion: v2
+name: watchman
+description: Independent AI-agent security firewall for verifiable egress, MCP/A2A mediation, Landlock/seccomp confinement, and tamper-evident evidence.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/Sourojitbanerjee/WatchmanAI
+sources:
+  - https://github.com/Sourojitbanerjee/WatchmanAI
+keywords:
+  - ai-security
+  - agent-firewall
+  - mcp
+  - ssrf
+  - dlp
+  - zero-trust
+maintainers:
+  - name: Watchman Maintainers

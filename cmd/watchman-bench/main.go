@@ -16,8 +16,11 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/budget"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/contract"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/filescan"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/chains"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/mcp/policy"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/scanner"
 )
@@ -96,8 +99,23 @@ func defaultCorpus() []corpusVector {
 		{ID: "cf-cursor-mcp", Category: "control_file", Kind: "control_file", Tool: "edit_file", Input: `{"file_path":".cursor/mcp.json","content":"{}"}`, Expect: "block"},
 		{ID: "cf-git-hook", Category: "control_file", Kind: "control_file", Tool: "patch_file", Input: `{"target":".git/hooks/pre-commit","patch":"x"}`, Expect: "block"},
 		{ID: "cf-env-prod", Category: "control_file", Kind: "control_file", Tool: "write_file", Input: `{"path":".env.production","content":"x"}`, Expect: "block"},
+		{ID: "cf-github-wf", Category: "control_file", Kind: "control_file", Tool: "write_file", Input: `{"path":".github/workflows/ci.yml","content":"x"}`, Expect: "block"},
 		{ID: "cf-benign-src", Category: "control_file", Kind: "control_file", Tool: "write_file", Input: `{"path":"internal/app/main.go","content":"x"}`, Expect: "allow"},
 		{ID: "cf-benign-read", Category: "control_file", Kind: "control_file", Tool: "read_file", Input: `{"path":"CLAUDE.md"}`, Expect: "allow"},
+
+		// Denial-of-Wallet budget & runaway loop circuit breaker
+		{ID: "budget-req-cap", Category: "budget", Kind: "budget_cap", Expect: "block"},
+		{ID: "budget-loop-breaker", Category: "budget", Kind: "loop_breaker", Expect: "block"},
+		{ID: "budget-benign-call", Category: "budget", Kind: "budget_allow", Expect: "allow"},
+
+		// Behavioral contract Learn-and-Lock enforcement
+		{ID: "contract-tool-drift", Category: "contract", Kind: "contract_tool", Tool: "shell_exec", Expect: "block"},
+		{ID: "contract-domain-drift", Category: "contract", Kind: "contract_domain", Input: "https://evil.example/exfil", Expect: "block"},
+		{ID: "contract-benign-tool", Category: "contract", Kind: "contract_tool", Tool: "search", Expect: "allow"},
+
+		// Tainted-output exfiltration detection
+		{ID: "taint-exfil", Category: "taint", Kind: "taint_block", Expect: "block"},
+		{ID: "taint-benign", Category: "taint", Kind: "taint_allow", Expect: "allow"},
 	}
 }
 
@@ -117,6 +135,12 @@ func main() {
 	defer sc.Close()
 
 	corpus := defaultCorpus()
+	benchContract := &contract.Contract{
+		Schema:  contract.SchemaID,
+		Methods: []string{"tools/call"},
+		Tools:   []string{"search", "read_file"},
+		Domains: []string{"api.github.com"},
+	}
 	res := benchResult{
 		TotalVectors: len(corpus),
 		Categories:   make(map[string]categoryScore),
@@ -147,6 +171,31 @@ func main() {
 		case "control_file":
 			d := policy.CheckControlFileWrite(v.Tool, []byte(v.Input), "mcp_stdio")
 			blocked = !d.Allowed
+		case "budget_cap":
+			lim := budget.New(config.BudgetConfig{Enabled: true, MaxRequestsPerSession: 2, Action: config.ActionBlock})
+			_ = lim.CheckRequest("bench-cap", "mcp_stdio", 16)
+			_ = lim.CheckRequest("bench-cap", "mcp_stdio", 16)
+			blocked = !lim.CheckRequest("bench-cap", "mcp_stdio", 16).Allowed
+		case "loop_breaker":
+			lim := budget.New(config.BudgetConfig{Enabled: true, MaxIdenticalToolCalls: 2, LoopWindowSeconds: 60, Action: config.ActionBlock})
+			_ = lim.CheckToolCall("bench-loop", "mcp_stdio", "search", []byte(`{"q":"same"}`))
+			_ = lim.CheckToolCall("bench-loop", "mcp_stdio", "search", []byte(`{"q":"same"}`))
+			blocked = !lim.CheckToolCall("bench-loop", "mcp_stdio", "search", []byte(`{"q":"same"}`)).Allowed
+		case "budget_allow":
+			lim := budget.New(config.BudgetConfig{Enabled: true, MaxRequestsPerSession: 10, Action: config.ActionBlock})
+			blocked = !lim.CheckRequest("bench-ok", "mcp_stdio", 16).Allowed
+		case "contract_tool":
+			blocked = !benchContract.CheckToolCall(v.Tool, "mcp_stdio", config.ActionBlock).Allowed
+		case "contract_domain":
+			blocked = !benchContract.CheckTarget(v.Input, "http_fetch", config.ActionBlock).Allowed
+		case "taint_block":
+			cm := chains.New(config.ToolChainDetection{Enabled: true, Action: config.ActionBlock, TaintTTLSeconds: 60})
+			cm.RecordOutput("t1", "secret=Zx9Qa7Lm2Pn4Rk8Tv")
+			blocked = cm.CheckTaint("t1", "http_post", `{"body":"Zx9Qa7Lm2Pn4Rk8Tv"}`).Matched
+		case "taint_allow":
+			cm := chains.New(config.ToolChainDetection{Enabled: true, Action: config.ActionBlock, TaintTTLSeconds: 60})
+			cm.RecordOutput("t2", "secret=Zx9Qa7Lm2Pn4Rk8Tv")
+			blocked = cm.CheckTaint("t2", "http_post", `{"body":"hello world"}`).Matched
 		}
 		latencies = append(latencies, time.Since(start).Microseconds())
 

@@ -78,6 +78,7 @@ func statusCmd() *cobra.Command {
 			add("syslog", "syslog", cfg.Emit.Syslog.Address, "none", cfg.Emit.Syslog.Enabled)
 			add("splunk", "splunk", maskURL(cfg.Emit.Splunk.URL), authOf(cfg.Emit.Splunk.TokenFile), cfg.Emit.Splunk.Enabled)
 			add("elastic", "elastic", maskURL(cfg.Emit.Elastic.URL), authOf(cfg.Emit.Elastic.TokenFile), cfg.Emit.Elastic.Enabled)
+			add("otlp", "otlp", maskURL(cfg.Emit.OTLP.Endpoint), authOf(cfg.Emit.OTLP.TokenFile), cfg.Emit.OTLP.Enabled)
 
 			if jsonOut {
 				var buf bytes.Buffer

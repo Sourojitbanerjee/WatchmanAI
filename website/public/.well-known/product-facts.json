@@ -8,17 +8,19 @@
   "registered_egress_paths": 27,
   "source_repository": "https://github.com/Sourojitbanerjee/WatchmanAI",
   "transports": ["HTTP /fetch", "HTTP forward proxy", "CONNECT tunnel", "TLS MITM (opt-in)", "WebSocket", "SSE", "MCP stdio", "MCP Streamable HTTP", "MCP WebSocket", "A2A"],
-  "evidence_formats": ["Watchman receipt v1/v2 (Ed25519)", "RFC 8785 JCS DSSE v1 / in-toto Statement v1", "JSON/JSONL", "Self-contained offline HTML"],
+  "kernel_confinement": ["Linux Landlock ABI v1-v4 (opt-in)", "Linux seccomp-BPF syscall & network filter (opt-in)", "Linux CLONE_NEWNET / rlimit pre-exec helper", "macOS Seatbelt (opt-in)", "Windows JobObject"],
+  "telemetry_exporters": ["Prometheus /metrics", "Webhook", "Syslog RFC 5424", "Splunk HEC", "Elastic bulk", "OpenTelemetry OTLP/HTTP JSON (/v1/logs)"],
+  "evidence_formats": ["Watchman receipt v1/v2 (Ed25519)", "RFC 8785 JCS DSSE v1 / in-toto Statement v1", "JSON/JSONL", "Self-contained offline HTML", "Live read-only evidence serve console"],
+  "packaging": ["Dockerfile", "compose.yaml", "deploy/kubernetes", "deploy/helm/watchman", ".goreleaser.yaml", "action.yml"],
   "schemas": {
     "action_receipt_v2": "/schemas/action-receipt-v2.schema.json",
     "dsse_envelope_v1": "/schemas/dsse-envelope-v1.schema.json"
   },
-  "verifiers": ["watchman evidence verify", "watchman evidence verify-envelope", "cmd/watchman-verifier"],
+  "verifiers": ["watchman evidence verify", "watchman evidence verify-envelope", "watchman evidence serve", "cmd/watchman-verifier"],
   "known_open_boundaries": [
-    "R-01: default sandbox.network_mode is inherit (enable deny or OS firewall/NetworkPolicy)",
+    "R-01: default sandbox.network_mode is inherit (enable deny, landlock/seccomp, or OS firewall/NetworkPolicy)",
     "R-02: default tls_interception.enabled is false (opaque CONNECT tunnels)",
-    "Linux Landlock/seccomp confinement not yet implemented",
-    "OTLP export not yet implemented",
-    "Pre-release source only; no versioned binary release tag yet"
+    "Pre-release source only; no versioned binary release tag published yet",
+    "Native Linux Landlock/seccomp kernel execution and Windows T-14 runner require target-OS CI verification"
   ]
 }

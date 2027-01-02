@@ -1,0 +1,45 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "watchman.fullname" . }}
+  labels:
+    {{- include "watchman.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "watchman.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.service.fetchPort }}
+        - protocol: TCP
+          port: {{ .Values.service.forwardPort }}
+      {{- if .Values.networkPolicy.allowIngressFromNamespaceLabels }}
+      from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.allowIngressFromNamespaceLabels | nindent 14 }}
+      {{- end }}
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- range .Values.networkPolicy.allowEgressCIDRs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . }}
+            {{- if $.Values.networkPolicy.exceptEgressCIDRs }}
+            except:
+              {{- toYaml $.Values.networkPolicy.exceptEgressCIDRs | nindent 14 }}
+            {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+{{- end }}

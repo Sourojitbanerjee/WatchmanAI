@@ -1,0 +1,66 @@
+# Default values for Watchman (single-writer security posture).
+replicaCount: 1
+
+image:
+  repository: ghcr.io/sourojitbanerjee/watchmanai
+  pullPolicy: IfNotPresent
+  tag: "" # Defaults to Chart.appVersion
+
+serviceAccount:
+  create: true
+  automount: false
+  name: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  fetchPort: 8888
+  forwardPort: 8889
+
+resources:
+  limits:
+    cpu: "1"
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+persistence:
+  enabled: true
+  size: 5Gi
+  storageClassName: ""
+
+networkPolicy:
+  enabled: true
+  allowIngressFromNamespaceLabels: {}
+  allowEgressCIDRs:
+    - 0.0.0.0/0
+  exceptEgressCIDRs:
+    - 169.254.169.254/32
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+
+config:
+  mode: balanced
+  enforce: true
+  evidenceFailPolicy: fail_closed
+  budgetEnabled: true
+  maxRequestsPerSession: 500
+  maxIdenticalToolCalls: 8
+  otlpEnabled: false
+  otlpEndpoint: ""

@@ -76,25 +76,29 @@ const (
 	WSCapacityExceeded Reason = "ws_capacity_exceeded"
 
 	// MCP / tool / A2A layer.
-	MCPInputBlocked   Reason = "mcp_input_blocked"
-	ToolPoisoning     Reason = "tool_poisoning"
-	ToolDrift         Reason = "tool_drift"
-	ToolPolicyDeny    Reason = "tool_policy_deny"
-	ToolChainBlocked  Reason = "tool_chain_blocked"
-	MCPSessionBinding Reason = "mcp_session_binding"
-	MCPParseError     Reason = "mcp_parse_error"
-	MCPMethodDenied   Reason = "mcp_method_denied"
-	ApprovalRequired  Reason = "approval_required"
-	ApprovalExpired   Reason = "approval_expired"
-	ApprovalReplay    Reason = "approval_replay"
-	ApprovalMismatch  Reason = "approval_mismatch"
-	KillSwitch        Reason = "kill_switch"
-	SessionContained  Reason = "session_contained"
-	ProcessIsolation  Reason = "process_isolation"
-	A2ABlocked        Reason = "a2a_blocked"
-	A2ACardDrift      Reason = "a2a_card_drift"
-	EvidenceFailure   Reason = "evidence_failure"
-	InternalError     Reason = "internal_error"
+	MCPInputBlocked          Reason = "mcp_input_blocked"
+	ToolPoisoning            Reason = "tool_poisoning"
+	ToolDrift                Reason = "tool_drift"
+	ToolPolicyDeny           Reason = "tool_policy_deny"
+	ToolChainBlocked         Reason = "tool_chain_blocked"
+	MCPSessionBinding        Reason = "mcp_session_binding"
+	MCPParseError            Reason = "mcp_parse_error"
+	MCPMethodDenied          Reason = "mcp_method_denied"
+	ApprovalRequired         Reason = "approval_required"
+	ApprovalExpired          Reason = "approval_expired"
+	ApprovalReplay           Reason = "approval_replay"
+	ApprovalMismatch         Reason = "approval_mismatch"
+	KillSwitch               Reason = "kill_switch"
+	SessionContained         Reason = "session_contained"
+	ProcessIsolation         Reason = "process_isolation"
+	SandboxConfinementFailed Reason = "sandbox_confinement_failed"
+	BudgetExceeded           Reason = "budget_exceeded"
+	LoopCircuitBreaker       Reason = "loop_circuit_breaker"
+	ContractViolation        Reason = "contract_violation"
+	A2ABlocked               Reason = "a2a_blocked"
+	A2ACardDrift             Reason = "a2a_card_drift"
+	EvidenceFailure          Reason = "evidence_failure"
+	InternalError            Reason = "internal_error"
 )
 
 // Severity classifies a block impact.
@@ -165,6 +169,10 @@ var validReasons = map[Reason]struct{}{
 	KillSwitch:                 {},
 	SessionContained:           {},
 	ProcessIsolation:           {},
+	SandboxConfinementFailed:   {},
+	BudgetExceeded:             {},
+	LoopCircuitBreaker:         {},
+	ContractViolation:          {},
 	A2ABlocked:                 {},
 	A2ACardDrift:               {},
 	EvidenceFailure:            {},

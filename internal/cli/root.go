@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/canary"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/contract"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/diag"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/discover"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/doctor"
@@ -71,6 +72,7 @@ Quick start:
 
 	cmd.AddCommand(
 		canary.Cmd(),
+		contract.Cmd(),
 		diag.CheckCmd(),
 		diag.TestCmd(),
 		diag.HealthCmd(),

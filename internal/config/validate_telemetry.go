@@ -52,7 +52,12 @@ func (c *Config) validateTelemetry() error {
 		}
 	}
 	if c.Emit.OTLP.Enabled {
-		return fmt.Errorf("emit.otlp is not implemented; use emit.webhook, emit.syslog, emit.splunk, or emit.elastic")
+		if err := validateEmitterURL(c.Emit.OTLP.Endpoint, "emit.otlp.endpoint", true); err != nil {
+			return err
+		}
+		if c.Emit.OTLP.TimeoutSeconds < 0 || c.Emit.OTLP.TimeoutSeconds > 120 {
+			return fmt.Errorf("emit.otlp.timeout_seconds (%d) must be in 0..120", c.Emit.OTLP.TimeoutSeconds)
+		}
 	}
 
 	if strings.TrimSpace(c.MetricsListen) == "" {

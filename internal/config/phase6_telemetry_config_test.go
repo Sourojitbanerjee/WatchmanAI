@@ -46,6 +46,11 @@ emit:
     url: https://elastic.example.invalid:9200/_bulk
     token_file: /etc/watchman/elastic.token
     index: watchman-telemetry
+  otlp:
+    enabled: true
+    endpoint: https://collector.example.invalid:4318/v1/logs
+    token_file: /etc/watchman/otlp.token
+    service_name: watchman-edge
 `
 	cfg, err := config.LoadBytes([]byte(doc))
 	if err != nil {
@@ -67,7 +72,8 @@ func TestTelemetryConfigRejectsUnsafeSettings(t *testing.T) {
 		"bad_min_level":                 "version: 1\nemit:\n  min_level: verbose\n",
 		"bad_queue_size":                "version: 1\nemit:\n  queue_size: 200000\n",
 		"bad_retries":                   "version: 1\nemit:\n  max_retries: 50\n",
-		"otlp_unimplemented":            "version: 1\nemit:\n  otlp:\n    enabled: true\n    endpoint: https://collector.invalid\n",
+		"otlp_invalid_scheme":           "version: 1\nemit:\n  otlp:\n    enabled: true\n    endpoint: ftp://collector.invalid/v1/logs\n",
+		"otlp_embedded_creds":           "version: 1\nemit:\n  otlp:\n    enabled: true\n    endpoint: https://user:pass@collector.invalid/v1/logs\n",
 		"splunk_without_token":          "version: 1\nemit:\n  splunk:\n    enabled: true\n    url: https://splunk.example.invalid/services/collector\n",
 		"webhook_plain_http":            "version: 1\nemit:\n  webhook:\n    enabled: true\n    url: http://hooks.example.invalid/watchman\n",
 		"splunk_plain_http":             "version: 1\nemit:\n  splunk:\n    enabled: true\n    url: http://splunk.example.invalid/services/collector\n    token_file: /tmp/t\n",

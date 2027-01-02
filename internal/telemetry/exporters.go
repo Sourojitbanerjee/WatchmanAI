@@ -61,7 +61,7 @@ func NewExporter(cfg ExporterConfig) (Exporter, error) {
 		return nil, fmt.Errorf("telemetry exporter: name is required")
 	}
 	switch cfg.Type {
-	case ExporterWebhook, ExporterSplunk, ExporterElastic:
+	case ExporterWebhook, ExporterSplunk, ExporterElastic, ExporterOTLP:
 		if cfg.Endpoint == nil {
 			return nil, fmt.Errorf("telemetry exporter %q: endpoint is required", name)
 		}
@@ -151,6 +151,8 @@ func (e *httpExporter) payload(ev Event) ([]byte, error) {
 			return nil, err
 		}
 		return buf.Bytes(), nil
+	case ExporterOTLP:
+		return MarshalOTLPLogsPayload(e.source, ev)
 	default:
 		return ev.MarshalJSON()
 	}

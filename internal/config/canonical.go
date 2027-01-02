@@ -169,6 +169,8 @@ func (c *Config) Clone() *Config {
 	clone.Sandbox.DisableCoreDumps = cloneBoolPtr(c.Sandbox.DisableCoreDumps)
 	clone.Sandbox.KillProcessTree = cloneBoolPtr(c.Sandbox.KillProcessTree)
 	clone.Sandbox.CleanEnv = cloneBoolPtr(c.Sandbox.CleanEnv)
+	clone.Sandbox.LandlockReadOnlyPaths = slices.Clone(c.Sandbox.LandlockReadOnlyPaths)
+	clone.Sandbox.LandlockReadWritePaths = slices.Clone(c.Sandbox.LandlockReadWritePaths)
 
 	clone.FileSentry.WatchPaths = slices.Clone(c.FileSentry.WatchPaths)
 	clone.FileSentry.ScanContent = cloneBoolPtr(c.FileSentry.ScanContent)

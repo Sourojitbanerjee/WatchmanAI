@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Menu, Search, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { WatchmanMark } from '../components/ui/WatchmanMark';
 import { smoothScrollToAnchor } from '../lib/gsapEngine';
-import { NAV_LINKS } from './data';
+import { NAV_LINKS, REPO_URL } from './data';
 
-interface NavbarProps {
-  onOpenConsole: () => void;
-  onOpenCommand: () => void;
+function GitHubIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  );
 }
 
-export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
+export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -59,24 +62,21 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
           </ul>
 
           <div className="wm-nav-right">
-            <button
-              type="button"
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="wm-btn wm-btn-sm wm-btn-ghost"
-              onClick={onOpenCommand}
-              aria-label="Open command search"
             >
-              <Search size={12} strokeWidth={1.8} aria-hidden="true" />
-              <span>⌘K</span>
-            </button>
-            <button type="button" className="wm-btn wm-btn-sm wm-btn-ghost" onClick={onOpenConsole}>
-              Console
-            </button>
+              <GitHubIcon />
+              <span>GitHub</span>
+            </a>
             <button
               type="button"
               className="wm-btn wm-btn-sm wm-btn-primary"
               onClick={() => go('#install')}
             >
-              Install free
+              Install
             </button>
           </div>
 
@@ -106,22 +106,22 @@ export function Navbar({ onOpenConsole, onOpenCommand }: NavbarProps) {
               {item.label}
             </a>
           ))}
-          <button
-            type="button"
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="wm-btn wm-btn-sm wm-btn-ghost"
-            onClick={() => {
-              setOpen(false);
-              onOpenConsole();
-            }}
+            onClick={() => setOpen(false)}
           >
-            Open Console
-          </button>
+            <GitHubIcon />
+            <span>GitHub</span>
+          </a>
           <button
             type="button"
             className="wm-btn wm-btn-sm wm-btn-primary"
             onClick={() => go('#install')}
           >
-            Install free
+            Install
           </button>
         </div>
       )}

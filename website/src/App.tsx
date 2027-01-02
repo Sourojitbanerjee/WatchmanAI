@@ -127,10 +127,7 @@ export function App() {
         </Suspense>
       ) : (
         <div className="wm-site">
-          <Navbar
-            onOpenConsole={() => openConsole('overview')}
-            onOpenCommand={() => setCmdOpen(true)}
-          />
+          <Navbar />
           <main id="main-content">
             <Hero onOpenConsole={() => openConsole('overview')} />
             <TrustStrip />

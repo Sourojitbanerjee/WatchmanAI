@@ -8,8 +8,21 @@ Release tags use the form `vMAJOR.MINOR.PATCH`.
 
 ## [Unreleased]
 
+## [0.1.0] - 2027-01-02
+
 ### Added
 
+- Signed outbound **Mediation Envelope** (`internal/mediation`, `Watchman-Mediation` RFC 8941 Structured-Fields Dictionary header) with optional Ed25519 signing, `/fetch` and forward proxy injection, and `watchman mediation verify`.
+- Standalone evaluation-plane **Scan API** (`internal/scanapi`, `watchman scan-api`) serving `POST /api/v1/scan` (`url`, `dlp`, `prompt_injection`, `unicode`, `control_file`, `tool_call`) with constant-time bearer auth, peer-IP brute-force rate limiting, and duplicate-key JSON rejection.
+- Zero-config agent launcher **`watchman wrap -- <command> [args...]`** spinning up an ephemeral loopback proxy with sanitized env, loopback-only `NO_PROXY`, process supervision, and optional Landlock/seccomp confinement.
+- Linux **Landlock ABI v1–v4** filesystem/TCP confinement and architecture-verified (`amd64`/`arm64`) **seccomp-BPF** syscall and socket filtering inside the pre-exec helper before `execve`.
+- Native **OpenTelemetry OTLP/HTTP JSON** (`/v1/logs`) exporter (`emit.otlp`) with credential scrubbing, bearer-token auth, custom CA support, configurable timeout, and `allow_private_networks`.
+- **Denial-of-Wallet budgets & runaway loop circuit breaker** (`internal/budget`) across MCP and `enforce.Engine` with atomic hot reload.
+- Signed **Learn-and-Lock behavioral contracts** (`internal/contract`, `watchman contract learn|sign|verify|inspect`) using RFC 8785 JCS and Ed25519 `contract-compile-signing` keys.
+- Per-session **taint auto-escalation** (`internal/mcp/inspect.go`), escalating repeated tainted-output exfiltration attempts from `warn` to `block`.
+- Live read-only, CSP-hardened, bearer-authenticated **`watchman evidence serve`** console.
+- Strict parent **`forward_proxy.egress_proxy`** chaining with zero direct fallback (`egress_proxy_failed`), MCP control-file write guardrails (`internal/mcp/policy/control_files.go`), and `watchman mcp integrity` Ed25519 manifests.
+- **SARIF 2.1.0** (`watchman scan --format sarif`), **`watchman git scan-diff`**, **`watchman doctor`**, **`watchman discover`**, reusable **`action.yml`**, **RFC 8785 JCS / DSSE v1 / in-toto v1** receipt envelopes, offline HTML reports, standalone **`cmd/watchman-verifier`**, **`cmd/watchman-bench`** (40-vector zero-network corpus), Helm chart (`deploy/helm/watchman`), and `.goreleaser.yaml`.
 - Stage 23 critical integrity improvements: signed schema v2 receipt metadata with fail-closed correction receipts, strict release verification with negative tests, complete release artifact reproducibility, suspended-launch Windows Job Object supervision, Linux pre-exec rlimit helper, and lifetime-exclusive flight-recorder writer ownership.
 - Open-source governance files: contribution guide, code of conduct, issue and pull request templates, and CODEOWNERS.
 - Phase 9 security audit, remediation, adversarial validation, and closure reports.

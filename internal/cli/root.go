@@ -17,10 +17,12 @@ import (
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/evidence"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/generate"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/git"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/mediation"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/presets"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/rules"
 	cliruntime "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/runtime"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/scan"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/cli/scanapi"
 	clisigning "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/signing"
 	clitelemetry "github.com/Sourojitbanerjee/WatchmanAI/internal/cli/telemetry"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/cliutil"
@@ -82,9 +84,11 @@ Quick start:
 		explainCmd(),
 		generate.Cmd(),
 		git.Cmd(),
+		mediation.Cmd(),
 		presets.Cmd(),
 		rules.Cmd(),
 		scan.Cmd(),
+		scanapi.Cmd(),
 		clisigning.Cmd(),
 		clitelemetry.Cmd(),
 		skillScanCmd(),
@@ -98,6 +102,7 @@ Quick start:
 		cliruntime.ContainCmd(),
 		cliruntime.ApproveCmd(),
 		cliruntime.ExecCmd(),
+		cliruntime.WrapCmd(),
 		cliruntime.SandboxCmd(),
 	)
 

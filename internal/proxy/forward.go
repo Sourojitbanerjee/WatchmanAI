@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/blockreason"
+	"github.com/Sourojitbanerjee/WatchmanAI/internal/config"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/decision"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/destination"
 	"github.com/Sourojitbanerjee/WatchmanAI/internal/protocol"
@@ -514,6 +515,7 @@ func (p *Proxy) forwardHTTPRequest(
 	}
 	copyProxyHeaders(upReq.Header, r.Header)
 	responseencoding.RequestIdentity(upReq.Header)
+	attachMediationHeader(cfg, upReq.Header, r.Method, string(dec.Verdict), r.Header.Get(config.WatchmanAgentHeader), reqID, 0)
 	if bodyReader != nil {
 		upReq.ContentLength = int64(len(forwardBody))
 	}

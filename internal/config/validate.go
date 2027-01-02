@@ -745,6 +745,9 @@ func (c *Config) validateEnforcement() error {
 	if err := validateContractConfig(c.Contract); err != nil {
 		return err
 	}
+	if err := validateMediationEnvelopeConfig(c.MediationEnvelope); err != nil {
+		return err
+	}
 	if c.Sandbox.BestEffortExpiry != "" {
 		exp, err := time.Parse(time.RFC3339, c.Sandbox.BestEffortExpiry)
 		if err != nil {

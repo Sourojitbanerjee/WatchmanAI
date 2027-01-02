@@ -575,6 +575,7 @@ func (p *Proxy) handleFetch(w http.ResponseWriter, r *http.Request) {
 		upReq.Header.Set("User-Agent", cfg.FetchProxy.UserAgent)
 	}
 	responseencoding.RequestIdentity(upReq.Header)
+	attachMediationHeader(cfg, upReq.Header, r.Method, "allow", r.Header.Get(config.WatchmanAgentHeader), reqID, 0)
 
 	resp, err := client.Do(upReq)
 	if err != nil {

@@ -45,3 +45,13 @@ func validateContractConfig(c ContractConfig) error {
 	}
 	return nil
 }
+
+func validateMediationEnvelopeConfig(m MediationEnvelopeConfig) error {
+	if !m.Enabled {
+		return nil
+	}
+	if m.Sign && strings.TrimSpace(m.SigningKeyPath) == "" {
+		return fmt.Errorf("mediation_envelope.signing_key_path is required when mediation_envelope.sign is true")
+	}
+	return nil
+}

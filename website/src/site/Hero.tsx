@@ -36,6 +36,7 @@ export function Hero({ onOpenConsole }: HeroProps) {
       <div className="wm-hero-field" aria-hidden="true">
         <div className="wm-softbox-1" />
         <div className="wm-softbox-2" />
+        <div className="wm-dither" />
       </div>
 
       <div className="wm-hero-top">

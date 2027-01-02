@@ -602,12 +602,20 @@
   display: flex;
   gap: 8px;
   padding: 8px;
-  border-radius: 18px;
-  background: var(--bg-win);
+  border-radius: 20px;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(18, 19, 25, 0.48) 28%,
+    rgba(7, 8, 11, 0.86) 100%
+  );
+  backdrop-filter: blur(34px) saturate(150%);
+  -webkit-backdrop-filter: blur(34px) saturate(150%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 52px 124px -38px rgba(0, 0, 0, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 58px 136px -34px rgba(0, 0, 0, 1);
   transform-origin: 50% 0;
 }
 
@@ -759,13 +767,20 @@
   max-width: 460px;
   z-index: 3;
   padding: 18px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(20, 20, 24, 0.94) 0%, rgba(9, 9, 11, 0.97) 100%);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  border-radius: 16px;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(19, 20, 26, 0.72) 28%,
+    rgba(7, 8, 11, 0.92) 100%
+  );
+  backdrop-filter: blur(36px) saturate(155%);
+  -webkit-backdrop-filter: blur(36px) saturate(155%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    0 40px 96px -22px rgba(0, 0, 0, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 46px 104px -22px rgba(0, 0, 0, 1);
   overflow: hidden;
 }
 
@@ -1027,11 +1042,20 @@
 }
 
 .wm-plate {
-  border-radius: 14px;
-  background: var(--bg-panel);
+  border-radius: 16px;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(20, 21, 26, 0.56) 28%,
+    rgba(8, 9, 12, 0.86) 100%
+  );
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 32px 72px -34px rgba(0, 0, 0, 0.96);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 1px 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 36px 80px -30px rgba(0, 0, 0, 0.96);
   overflow: hidden;
 }
 
@@ -1676,10 +1700,8 @@
 
 .wm-chart-card {
   position: relative;
-  border-radius: 18px;
+  border-radius: 20px;
   padding: 20px;
-  background: #050507;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1691,31 +1713,39 @@
   max-width: 66%;
   padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  opacity: 0.56;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  opacity: 0.62;
 }
 
 .wm-chart-ghost span {
   display: block;
   font-size: 11px;
-  color: #7d7d86;
+  color: #86868e;
   margin-bottom: 4px;
 }
 
 .wm-chart-ghost p {
   font-size: 12.5px;
   line-height: 1.48;
-  color: #9e9ea7;
+  color: #a8a8b2;
 }
 
 .wm-chart-main {
   border-radius: 14px;
   padding: 22px 24px 18px;
-  background: linear-gradient(180deg, #111115 0%, #0b0b0e 100%);
+  background: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(16, 17, 22, 0.72) 45%,
+    rgba(8, 9, 12, 0.90) 100%
+  );
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 24px 56px -28px rgba(0, 0, 0, 0.96);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 28px 64px -28px rgba(0, 0, 0, 0.98);
 }
 
 .wm-chart-label {
@@ -1756,11 +1786,102 @@
 }
 
 /* =============================================================================
- * 2. Scroll-Linked 3D Tilt-Up OS Window (frames 1.4s–4.9s of recording)
+ * Liquid Smoked Optical Glass Utilities (zero muddy gray, velvety reflections)
+ * ========================================================================== */
+.wm-liquid-shell {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(24, 25, 32, 0.44) 22%,
+    rgba(8, 9, 13, 0.72) 56%,
+    rgba(4, 5, 8, 0.88) 100%
+  );
+  backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
+  -webkit-backdrop-filter: blur(36px) saturate(150%) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset -1px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 60px 140px -28px rgba(0, 0, 0, 1);
+}
+
+.wm-liquid-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(255, 255, 255, 0.14) 28%,
+    rgba(255, 255, 255, 0.05) 62%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.wm-corner-catch {
+  position: absolute;
+  top: 0;
+  width: 96px;
+  height: 1.5px;
+  pointer-events: none;
+  z-index: 7;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+}
+
+.wm-catch-l {
+  left: 6%;
+}
+
+.wm-catch-r {
+  right: 8%;
+  width: 112px;
+}
+
+.wm-glass-sweep {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 44%;
+  pointer-events: none;
+  z-index: 5;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.055) 48%,
+    rgba(255, 255, 255, 0.015) 62%,
+    transparent 100%
+  );
+  will-change: transform;
+}
+
+/* Micro-dither film grain eliminates 8-bit grey gradient banding */
+.wm-dither {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.04;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* =============================================================================
+ * 2. Scroll-Linked 3D Tilt-Up OS Window
  * ========================================================================== */
 .wm-pvx-tall {
   position: relative;
-  height: 280vh;
+  height: 310vh;
   background: #000000;
 }
 
@@ -1783,58 +1904,74 @@
   padding-block: 5rem;
 }
 
-/* Diagonal volumetric silver-platinum softbox shaft (monochrome) */
+/* Crisp velvety jet-black void left, directional platinum softbox top-right */
 .wm-studio-shaft {
   position: absolute;
-  inset: -12% -10% auto -10%;
-  height: 120%;
+  inset: -8% -8% -4% -8%;
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(28% 58% at 62% 22%, rgba(255, 255, 255, 0.16) 0%, rgba(210, 212, 220, 0.06) 44%, transparent 72%),
-    radial-gradient(18% 72% at 78% 48%, rgba(255, 255, 255, 0.10) 0%, transparent 70%),
-    linear-gradient(115deg, rgba(0, 0, 0, 0) 36%, rgba(255, 255, 255, 0.055) 56%, rgba(0, 0, 0, 0) 78%);
-  filter: blur(40px);
+    radial-gradient(30% 42% at 80% 10%, rgba(242, 244, 250, 0.28) 0%, rgba(190, 196, 212, 0.08) 46%, transparent 76%),
+    radial-gradient(24% 62% at 88% 36%, rgba(218, 224, 240, 0.14) 0%, rgba(140, 148, 168, 0.04) 48%, transparent 74%),
+    radial-gradient(50% 40% at 22% 88%, rgba(255, 255, 255, 0.025) 0%, transparent 70%);
+  filter: blur(28px);
 }
 
 .wm-pvx-head-float {
   position: absolute;
-  top: clamp(14vh, 18vh, 22vh);
+  top: clamp(11vh, 14vh, 18vh);
   left: 0;
   right: 0;
-  z-index: 1;
+  z-index: 3;
   padding-inline: var(--gut);
   pointer-events: none;
+}
+
+.wm-pv-h {
+  font-family: var(--font-sans);
+  font-size: clamp(2.35rem, 5vw, 4.4rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.042em;
+  max-width: 15.5em;
+  margin: 0 auto;
+  text-align: center;
+  text-wrap: balance;
+  color: #f8f8fa;
 }
 
 .wm-os-perspective {
   position: relative;
   z-index: 2;
-  width: min(1140px, 100%);
-  perspective: 1700px;
-  perspective-origin: 50% 45%;
+  width: min(1160px, 100%);
+  perspective: 1750px;
+  perspective-origin: 50% 38%;
 }
 
-/* Outer machined window — always shows crisp 1px wireframe partitions underneath */
+/* Outer machined liquid-glass window — wireframe partitions stay razor crisp */
 .wm-os-window {
   display: flex;
   gap: 8px;
   padding: 8px;
-  border-radius: 18px;
-  background: #060608;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
-    0 52px 128px -32px rgba(0, 0, 0, 1);
+  border-radius: 20px;
   will-change: transform, opacity;
 }
 
 .wm-os-rail {
-  width: 48px;
+  position: relative;
+  z-index: 4;
+  width: 50px;
   flex: none;
   padding: 10px 0;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.015);
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(12, 13, 18, 0.68) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 18px 40px -16px rgba(0, 0, 0, 0.85);
+  will-change: transform, opacity;
 }
 
 .wm-os-rail-inner {
@@ -1850,19 +1987,20 @@
   display: grid;
   place-items: center;
   border-radius: 8px;
-  color: #6e6e77;
+  color: #7d7d88;
 }
 
 .wm-os-ri.on {
-  background: rgba(255, 255, 255, 0.09);
-  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  color: #f8f8fa;
 }
 
 .wm-os-rail-sep {
   width: 18px;
   height: 1px;
   margin-block: 6px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.10);
 }
 
 .wm-os-agent {
@@ -1873,20 +2011,27 @@
   place-items: center;
   font-size: 9.5px;
   font-weight: 500;
-  color: #a8a8b2;
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  color: #c6c6d0;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .wm-os-main {
+  position: relative;
+  z-index: 2;
   flex: 1;
   min-width: 0;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  background: #08080a;
+  border-radius: 13px;
+  background: rgba(8, 9, 13, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.wm-os-top-frame {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: 44px;
 }
 
 .wm-os-top {
@@ -1895,11 +2040,15 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 500;
   color: #f5f5f7;
+}
+
+.wm-os-head-frame {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  min-height: 138px;
 }
 
 .wm-os-top-l,
@@ -1928,7 +2077,6 @@
 
 .wm-os-table-head {
   padding: 18px 20px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2123,10 +2271,15 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.028);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.018) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 12px 28px -18px rgba(0, 0, 0, 0.85);
 }
 
 .wm-step-icon {
@@ -2135,9 +2288,9 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  color: #e4e4e9;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color: #f5f5f7;
   flex: none;
 }
 

@@ -1,24 +1,8 @@
 import { useEffect, useState } from 'react';
-import { m, useReducedMotion } from 'motion/react';
-import {
-  Activity,
-  ArrowLeft,
-  Compass,
-  FileCode2,
-  LayoutDashboard,
-  Lock,
-  Menu,
-  Search,
-  Server,
-  ShieldAlert,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
-import { CONSOLE_EVENTS } from '../../data/consoleData';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import { ArrowLeft, Menu, Search, X } from 'lucide-react';
 import type { ConsoleVerdict, ConsoleViewId } from '../../data/consoleData';
 import { cn } from '../../lib/cn';
-import { lockPageScroll } from '../../lib/gsapEngine';
-import { DURATION, EASE_OUT } from '../../lib/motion';
 import { WatchmanMark } from '../ui';
 import { AgentActivityView } from './AgentActivityView';
 import { AuditEvidenceView, RemoteVerificationView } from './AuditAndRemoteViews';
@@ -35,50 +19,16 @@ interface ConsoleAppProps {
   onOpenCommand: () => void;
 }
 
-const NAV_GROUPS: readonly {
-  readonly label: string;
-  readonly items: readonly {
-    readonly id: ConsoleViewId;
-    readonly label: string;
-    readonly count?: string;
-    readonly icon: typeof LayoutDashboard;
-  }[];
-}[] = [
-  {
-    label: 'Monitor',
-    items: [
-      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'events', label: 'Security events', count: String(CONSOLE_EVENTS.length), icon: ShieldAlert },
-      { id: 'agents', label: 'Agent activity', count: '4', icon: Activity },
-    ],
-  },
-  {
-    label: 'Enforce & verify',
-    items: [
-      { id: 'policies', label: 'Policy decisions', icon: Lock },
-      { id: 'evidence', label: 'Audit evidence', count: 'v2', icon: ShieldCheck },
-      { id: 'remote', label: 'Remote verification', icon: Compass },
-    ],
-  },
-  {
-    label: 'Runtime',
-    items: [
-      { id: 'config', label: 'Configuration', count: '7', icon: FileCode2 },
-      { id: 'system', label: 'System status', count: '27', icon: Server },
-    ],
-  },
+const CONSOLE_TABS: readonly { readonly id: ConsoleViewId; readonly label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'events', label: 'Events' },
+  { id: 'policies', label: 'Policies' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'evidence', label: 'Evidence' },
+  { id: 'remote', label: 'Remote' },
+  { id: 'config', label: 'Config' },
+  { id: 'system', label: 'System' },
 ];
-
-const VIEW_LABELS: Record<ConsoleViewId, string> = {
-  overview: 'Overview',
-  events: 'Security events',
-  policies: 'Policy decisions',
-  agents: 'Agent activity',
-  evidence: 'Audit evidence',
-  remote: 'Remote verification',
-  config: 'Configuration',
-  system: 'System status',
-};
 
 export function ConsoleApp({
   initialView = 'overview',
@@ -89,13 +39,18 @@ export function ConsoleApp({
   const [view, setView] = useState<ConsoleViewId>(initialView);
   const [eventId, setEventId] = useState<string | undefined>(initialEventId);
   const [verdictFilter, setVerdictFilter] = useState<ConsoleVerdict | undefined>(undefined);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hoveredId, setHoveredId] = useState<ConsoleViewId | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const prefersReduced = useReducedMotion();
 
   useEffect(() => {
-    if (!drawerOpen) return;
-    return lockPageScroll();
-  }, [drawerOpen]);
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   const navigate = (
     nextView: ConsoleViewId,
@@ -105,167 +60,194 @@ export function ConsoleApp({
     setView(nextView);
     setEventId(nextEventId);
     setVerdictFilter(nextVerdict);
-    setDrawerOpen(false);
+    setMenuOpen(false);
     window.location.hash = nextView === 'overview' ? '/console' : `/console/${nextView}`;
     window.scrollTo({ top: 0 });
   };
 
-  const renderNav = (scope: 'desktop' | 'mobile') => (
-    <>
-      <div className={styles.brandRow}>
-        <button type="button" className={styles.brandBtn} onClick={() => navigate('overview')}>
-          <WatchmanMark size={24} tone="dark" />
-          <span className={styles.brandName}>WatchmanAI</span>
-        </button>
-        <span className={styles.schemaTag}>v2</span>
-      </div>
-
-      <nav className={styles.sideNav} aria-label="Console navigation">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.label} className={styles.navGroup}>
-            <span className={styles.groupLabel}>{group.label}</span>
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(styles.navBtn, active && styles.navBtnActive)}
-                  onClick={() => navigate(item.id)}
-                >
-                  {active && (
-                    <m.span
-                      layoutId={`console-active-pill-${scope}`}
-                      className={styles.navActivePill}
-                      transition={{
-                        duration: prefersReduced ? 0 : DURATION.short,
-                        ease: EASE_OUT,
-                      }}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className={styles.navBtnLeft}>
-                    <Icon size={16} strokeWidth={1.6} className={styles.navIcon} aria-hidden="true" />
-                    <span className={styles.navLabel}>{item.label}</span>
-                  </span>
-                  {item.count && <span className={styles.navCount}>{item.count}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
-
-      <div className={styles.sideFooter}>
-        <button type="button" className={styles.backLinkBtn} onClick={onExitConsole}>
-          <ArrowLeft size={14} strokeWidth={1.6} aria-hidden="true" />
-          <span>Back to website</span>
-        </button>
-        <p className={styles.sideNote}>Sample fixtures · no live daemon</p>
-      </div>
-    </>
-  );
+  const indicatorId = hoveredId ?? view;
 
   return (
     <div className={styles.shell}>
       <div className={styles.ambient} aria-hidden="true">
         <div className={styles.ambientKey} />
+        <div className={styles.ambientRim} />
         <div className={styles.ambientFill} />
         <div className={styles.ambientDither} />
       </div>
-      <aside className={styles.sidebar}>{renderNav('desktop')}</aside>
 
-      {drawerOpen && (
-        <>
-          <div
-            className={styles.drawerBackdrop}
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden="true"
+      <AnimatePresence>
+        {menuOpen && (
+          <m.button
+            key="console-scrim"
+            type="button"
+            className={styles.mobScrim}
+            aria-label="Close console menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setMenuOpen(false)}
           />
-          <aside className={styles.drawerPanel} aria-label="Mobile console navigation">
-            <div className={styles.drawerCloseRow}>
+        )}
+      </AnimatePresence>
+
+      {/* Floating centered liquid-glass top navigation pill — zero side menu */}
+      <header className={styles.navWrap}>
+        <nav
+          className={cn(styles.nav, menuOpen && styles.navOpen)}
+          aria-label="Console navigation"
+        >
+          <div className={styles.navBar}>
+            <button
+              type="button"
+              className={styles.brandBtn}
+              aria-label="WatchmanAI console overview"
+              onClick={() => navigate('overview')}
+            >
+              <WatchmanMark size={24} tone="dark" />
+              <span className={styles.brandName}>WatchmanAI</span>
+            </button>
+
+            <ul className={styles.navLinks}>
+              {CONSOLE_TABS.map((tab) => {
+                const isActive = view === tab.id;
+                const isHighlighted = indicatorId === tab.id;
+                return (
+                  <li key={tab.id}>
+                    <button
+                      type="button"
+                      aria-current={isActive ? 'page' : undefined}
+                      className={cn(styles.navTab, isActive && styles.navTabActive)}
+                      onMouseEnter={() => setHoveredId(tab.id)}
+                      onMouseLeave={() => setHoveredId((prev) => (prev === tab.id ? null : prev))}
+                      onFocus={() => setHoveredId(tab.id)}
+                      onBlur={() => setHoveredId((prev) => (prev === tab.id ? null : prev))}
+                      onClick={() => navigate(tab.id)}
+                    >
+                      {isHighlighted && (
+                        <m.span
+                          layoutId="console-top-morph-pill"
+                          className={styles.navPill}
+                          aria-hidden="true"
+                          transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.6 }}
+                        />
+                      )}
+                      <span className={styles.navLabel}>{tab.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className={styles.navRight}>
               <button
                 type="button"
-                className={styles.drawerCloseBtn}
-                aria-label="Close console menu"
-                onClick={() => setDrawerOpen(false)}
+                className={styles.searchBtn}
+                onClick={onOpenCommand}
+                aria-label="Search console"
               >
-                <X size={16} strokeWidth={1.6} aria-hidden="true" />
+                <Search size={14} strokeWidth={1.6} aria-hidden="true" />
+                <span>Search</span>
+              </button>
+              <button
+                type="button"
+                className={styles.exitBtn}
+                onClick={onExitConsole}
+              >
+                <ArrowLeft size={14} strokeWidth={1.7} aria-hidden="true" />
+                <span>Site</span>
               </button>
             </div>
-            {renderNav('mobile')}
-          </aside>
-        </>
-      )}
 
-      <div className={styles.main}>
-        <header className={styles.topBar}>
-          <div className={styles.topLeft}>
             <button
               type="button"
               className={styles.mobileMenuBtn}
-              aria-label="Open console menu"
-              onClick={() => setDrawerOpen(true)}
+              aria-expanded={menuOpen}
+              aria-controls="console-morph-panel"
+              aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+              onClick={() => setMenuOpen((p) => !p)}
             >
-              <Menu size={16} strokeWidth={1.6} aria-hidden="true" />
-            </button>
-            <div className={styles.crumb}>
-              <span className={styles.crumbRoot}>Console</span>
-              <span className={styles.crumbSep} aria-hidden="true">/</span>
-              <span className={styles.crumbCurrent}>{VIEW_LABELS[view]}</span>
-            </div>
-          </div>
-
-          <div className={styles.topRight}>
-            <span
-              className={styles.modeChip}
-              title="Browser-only workspace populated from repository fixtures and two modelled lifecycle states. No live Watchman daemon is attached."
-            >
-              <span className={styles.modeDot} aria-hidden="true" />
-              <span className={styles.modeText}>Fixture mode</span>
-              <span className="sr-only">Simulated local fixtures; no live Watchman daemon connected</span>
-            </span>
-
-            <button
-              type="button"
-              className={styles.cmdTrigger}
-              onClick={onOpenCommand}
-              aria-label="Open command menu (Cmd+K)"
-            >
-              <Search size={14} strokeWidth={1.6} aria-hidden="true" />
-              <span className={styles.cmdLabel}>Search</span>
-              <kbd className={styles.cmdKbd}>⌘K</kbd>
+              <span className={cn(styles.mobIcon, menuOpen && styles.mobIconOpen)} aria-hidden="true">
+                {menuOpen ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
+              </span>
             </button>
           </div>
-        </header>
 
-        <main id="main-content" className={styles.content}>
-          <m.div
-            key={view}
-            className={styles.viewStage}
-            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: prefersReduced ? 0 : DURATION.short, ease: EASE_OUT }}
-          >
-            {view === 'overview' && <ConsoleOverview onNavigate={navigate} />}
-            {view === 'events' && (
-              <SecurityEventsView
-                key={`${eventId ?? 'none'}-${verdictFilter ?? 'ALL'}`}
-                initialEventId={eventId}
-                initialVerdict={verdictFilter}
-              />
+          <AnimatePresence initial={false}>
+            {menuOpen && (
+              <m.div
+                id="console-morph-panel"
+                className={styles.mobPanel}
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className={styles.mobInner}>
+                  {CONSOLE_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      className={cn(styles.mobLink, view === tab.id && styles.mobLinkActive)}
+                      onClick={() => navigate(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                  <div className={styles.mobActions}>
+                    <button
+                      type="button"
+                      className={styles.searchBtn}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenCommand();
+                      }}
+                    >
+                      <Search size={14} strokeWidth={1.6} aria-hidden="true" />
+                      <span>Search</span>
+                    </button>
+                    <button type="button" className={styles.exitBtn} onClick={onExitConsole}>
+                      <ArrowLeft size={14} strokeWidth={1.7} aria-hidden="true" />
+                      <span>Back to site</span>
+                    </button>
+                  </div>
+                </div>
+              </m.div>
             )}
-            {view === 'policies' && <PolicyDecisionsView />}
-            {view === 'agents' && <AgentActivityView />}
-            {view === 'evidence' && <AuditEvidenceView />}
-            {view === 'remote' && <RemoteVerificationView />}
-            {view === 'config' && <ConfigurationView />}
-            {view === 'system' && <SystemStatusView />}
-          </m.div>
-        </main>
-      </div>
+          </AnimatePresence>
+        </nav>
+      </header>
+
+      <main id="main-content" className={styles.content}>
+        <m.div
+          key={view}
+          className={styles.viewStage}
+          initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: prefersReduced ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {view === 'overview' && <ConsoleOverview onNavigate={navigate} />}
+          {view === 'events' && (
+            <SecurityEventsView
+              key={`${eventId ?? 'none'}-${verdictFilter ?? 'ALL'}`}
+              initialEventId={eventId}
+              initialVerdict={verdictFilter}
+            />
+          )}
+          {view === 'policies' && <PolicyDecisionsView />}
+          {view === 'agents' && <AgentActivityView />}
+          {view === 'evidence' && <AuditEvidenceView />}
+          {view === 'remote' && <RemoteVerificationView />}
+          {view === 'config' && <ConfigurationView />}
+          {view === 'system' && <SystemStatusView />}
+        </m.div>
+      </main>
+
+      <footer className={styles.consoleFoot}>
+        <span>WatchmanAI v0.2.0 · Receipt schema v2</span>
+        <span>Sample fixture workspace · no live daemon connected</span>
+      </footer>
     </div>
   );
 }

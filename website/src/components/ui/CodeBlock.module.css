@@ -1,9 +1,7 @@
 .wrapper {
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(16, 16, 20, 0.72) 0%, rgba(4, 4, 6, 0.92) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.36);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
 
@@ -15,7 +13,7 @@
   min-height: 40px;
   padding: 8px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.025);
+  background: transparent;
 }
 
 .headerLeft {
@@ -29,14 +27,7 @@
   font-family: ui-monospace, "SF Mono", "SFMono-Regular", "Geist Mono Variable", Menlo, Consolas, monospace;
   font-size: 0.75rem;
   font-weight: 500;
-  color: #a3a3a3;
-  height: 24px;
-  padding-inline: 8px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #737373;
   flex-shrink: 0;
 }
 
@@ -123,7 +114,7 @@
 .note {
   padding: 8px 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.02);
+  background: transparent;
   font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Satoshi", system-ui, sans-serif;
   font-size: 0.75rem;
   line-height: 1.5;

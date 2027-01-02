@@ -169,7 +169,7 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
         </div>
       </section>
 
-      {/* Minimal 6-state enforcement matrix */}
+      {/* Minimal 6-state hairline enforcement strip */}
       <section className={styles.panel} aria-labelledby="matrix-heading">
         <div className={styles.panelHead}>
           <h2 id="matrix-heading" className={styles.panelTitle}>
@@ -177,42 +177,40 @@ export function ConsoleOverview({ onNavigate }: ConsoleOverviewProps) {
           </h2>
           <span className={styles.panelMeta}>Select a state to filter events</span>
         </div>
-        <div className={styles.panelBody}>
-          <div className={styles.stateGrid}>
-            {VERDICT_MATRIX.map((item) => {
-              const count = countByVerdict(item.verdict);
-              return (
-                <button
-                  key={item.verdict}
-                  type="button"
-                  className={styles.stateTile}
-                  onClick={() => onNavigate('events', undefined, item.verdict)}
-                >
-                  <div className={styles.stateHeaderRow}>
-                    <span className={styles.stateRank}>{item.rank}</span>
-                    <span
-                      className={cn(
-                        styles.stateDot,
-                        item.dot === 'solid' && styles.dotSolid,
-                        item.dot === 'ring' && styles.dotRing,
-                        item.dot === 'muted' && styles.dotMuted,
-                        item.dot === 'hollow' && styles.dotHollow,
-                      )}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <div className={styles.stateCountRow}>
-                    <SlidingNumber value={count} className={styles.stateCount} />
-                    <span className={styles.stateUnit}>
-                      {count === 1 ? 'event' : 'events'}
-                    </span>
-                  </div>
-                  <span className={styles.stateName}>{item.displayLabel}</span>
-                  <span className={styles.stateRole}>{item.role}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className={styles.stateGrid}>
+          {VERDICT_MATRIX.map((item) => {
+            const count = countByVerdict(item.verdict);
+            return (
+              <button
+                key={item.verdict}
+                type="button"
+                className={styles.stateTile}
+                onClick={() => onNavigate('events', undefined, item.verdict)}
+              >
+                <div className={styles.stateHeaderRow}>
+                  <span className={styles.stateRank}>{item.rank}</span>
+                  <span
+                    className={cn(
+                      styles.stateDot,
+                      item.dot === 'solid' && styles.dotSolid,
+                      item.dot === 'ring' && styles.dotRing,
+                      item.dot === 'muted' && styles.dotMuted,
+                      item.dot === 'hollow' && styles.dotHollow,
+                    )}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className={styles.stateCountRow}>
+                  <SlidingNumber value={count} className={styles.stateCount} />
+                  <span className={styles.stateUnit}>
+                    {count === 1 ? 'event' : 'events'}
+                  </span>
+                </div>
+                <span className={styles.stateName}>{item.displayLabel}</span>
+                <span className={styles.stateRole}>{item.role}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

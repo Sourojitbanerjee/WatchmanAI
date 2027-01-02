@@ -8,7 +8,7 @@ export const NAV_LINKS = [
   { label: 'Features', href: '#features' },
   { label: 'Security', href: '#security' },
   { label: 'FAQ', href: '#faq' },
-  { label: 'Docs', href: '#install' },
+  { label: 'Docs', href: '#docs' },
 ] as const;
 
 export interface HeroCase {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronDown, Minus, Plus } from 'lucide-react';
 import { WatchmanMark } from '../components/ui/WatchmanMark';
 import { isAnalyticsEnabled } from '../lib/analytics';
@@ -109,7 +109,7 @@ export function FaqAndDocs() {
   return (
     <section id="faq" className="wm-faq-band" aria-labelledby="faq-h">
       <div className="wm-wrap wm-faq-grid">
-        <div id="install" className="wm-faq-head">
+        <div id="docs" className="wm-faq-head">
           <span className="wm-kicker">Questions &amp; docs</span>
           <h2 id="faq-h" className="wm-faq-h">
             Straight answers before you install.
@@ -196,9 +196,52 @@ export function ClosingCta({ onOpenConsole }: { onOpenConsole: () => void }) {
 }
 
 export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
+  const innerRef = useRef<HTMLDivElement>(null);
+
+  // Subtle curtain parallax as <main> lifts away to reveal the sticky footer
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const isSticky = window.matchMedia('(min-width: 48rem) and (min-height: 640px)').matches;
+      if (!isSticky) {
+        inner.style.transform = '';
+        inner.style.opacity = '';
+        return;
+      }
+      const main = document.getElementById('main-content');
+      if (!main) return;
+      const footH = Math.max(1, inner.offsetHeight + 96);
+      const revealed = Math.max(0, Math.min(1, (window.innerHeight - main.getBoundingClientRect().bottom) / footH));
+      const y = (1 - revealed) * -24;
+      const op = 0.45 + revealed * 0.55;
+      inner.style.transform = revealed >= 0.995 ? 'translate3d(0,0,0)' : `translate3d(0,${y.toFixed(2)}px,0)`;
+      inner.style.opacity = op.toFixed(3);
+    };
+
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
   return (
-    <footer className="wm-footer">
-      <div className="wm-wrap">
+    <footer className="wm-footer wm-footer-reveal" aria-label="Site footer">
+      <div className="wm-footer-glow" aria-hidden="true" />
+      <div ref={innerRef} className="wm-wrap wm-footer-inner">
         <div className="wm-footer-cols">
           <div>
             <a
@@ -244,6 +287,33 @@ export function Footer({ onOpenConsole }: { onOpenConsole: () => void }) {
             </ul>
           </div>
         </div>
+
+        <svg
+          className="wm-footer-wordmark"
+          viewBox="0 0 1200 176"
+          aria-hidden="true"
+          preserveAspectRatio="xMidYMax meet"
+        >
+          <defs>
+            <linearGradient id="wm-foot-wm-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="rgba(255,255,255,0.11)" />
+              <stop offset="100%" stopColor="rgba(255,255,255,0.015)" />
+            </linearGradient>
+          </defs>
+          <text
+            x="600"
+            y="148"
+            textAnchor="middle"
+            fill="url(#wm-foot-wm-grad)"
+            fontFamily="-apple-system, BlinkMacSystemFont, Inter Variable, Satoshi, system-ui, sans-serif"
+            fontWeight="600"
+            fontSize="164"
+            letterSpacing="-8"
+          >
+            WatchmanAI
+          </text>
+        </svg>
+
         <div className="wm-footer-base">
           <span>© 2026 Sourojit Banerjee · Apache-2.0</span>
           <span>{isAnalyticsEnabled() ? 'Static site · privacy-first analytics' : 'Static site · no tracking enabled'}</span>

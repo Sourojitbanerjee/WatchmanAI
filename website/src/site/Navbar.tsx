@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import { Menu, X } from 'lucide-react';
 import { WatchmanMark } from '../components/ui/WatchmanMark';
 import { smoothScrollToAnchor } from '../lib/gsapEngine';
@@ -12,119 +13,228 @@ function GitHubIcon() {
   );
 }
 
+const SECTION_IDS = NAV_LINKS.map((item) => item.href.slice(1));
+
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  // Deterministic scroll-spy so the morphing glass pill stays strictly synced
+  // from hero (null) -> Product -> Workflows -> Features -> Security -> FAQ/Docs.
+  useEffect(() => {
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      setScrolled(window.scrollY > 40);
+      const marker = window.innerHeight * 0.34;
+      let current: string | null = null;
+      for (const id of SECTION_IDS) {
+        if (id === 'docs') continue; // Shares the same section row as #faq
+        const el = document.getElementById(id);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= marker) {
+          current = id;
+        }
+      }
+      // At bottom of page, highlight the last reachable section (FAQ/Docs)
+      if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 48) {
+        current = 'faq';
+      }
+      setActiveId(current);
+    };
+
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(sync);
+    };
+
+    sync();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
   const go = (href: string) => {
     setOpen(false);
-    smoothScrollToAnchor(href.slice(1));
+    const id = href.slice(1);
+    setActiveId(id === 'top' ? null : id);
+    smoothScrollToAnchor(id);
   };
+
+  const indicatorId = hoveredId ?? activeId;
 
   return (
     <>
+      <AnimatePresence>
+        {open && (
+          <m.button
+            key="wm-nav-scrim"
+            type="button"
+            className="wm-nav-scrim"
+            aria-label="Close navigation menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
       <header className="wm-nav-wrap">
-        <nav className={`wm-nav${scrolled ? ' is-scrolled' : ''}`} aria-label="Primary">
-          <a
-            href="#top"
-            className="wm-nav-brand"
-            aria-label="WatchmanAI home"
-            onClick={(e) => {
-              e.preventDefault();
-              go('#top');
-            }}
-          >
-            <WatchmanMark size={24} tone="dark" />
-            <span>WatchmanAI</span>
-          </a>
-
-          <ul className="wm-nav-links">
-            {NAV_LINKS.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(item.href);
-                  }}
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-
-          <div className="wm-nav-right">
+        <nav
+          className={`wm-nav${scrolled ? ' is-scrolled' : ''}${open ? ' is-open' : ''}`}
+          aria-label="Primary"
+        >
+          <div className="wm-nav-bar">
             <a
-              href={REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="wm-btn wm-btn-sm wm-btn-ghost"
+              href="#top"
+              className="wm-nav-brand"
+              aria-label="WatchmanAI home"
+              onClick={(e) => {
+                e.preventDefault();
+                go('#top');
+              }}
             >
-              <GitHubIcon />
-              <span>GitHub</span>
+              <WatchmanMark size={24} tone="dark" />
+              <span>WatchmanAI</span>
             </a>
+
+            <ul className="wm-nav-links">
+              {NAV_LINKS.map((item) => {
+                const id = item.href.slice(1);
+                const isHighlighted = indicatorId === id;
+                const isActive = activeId === id;
+                return (
+                  <li key={item.href}>
+                    <a
+                      href={item.href}
+                      className={isActive ? 'is-active' : undefined}
+                      onMouseEnter={() => setHoveredId(id)}
+                      onMouseLeave={() => setHoveredId((prev) => (prev === id ? null : prev))}
+                      onFocus={() => setHoveredId(id)}
+                      onBlur={() => setHoveredId((prev) => (prev === id ? null : prev))}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go(item.href);
+                      }}
+                    >
+                      {isHighlighted && (
+                        <m.span
+                          layoutId="wm-nav-morph-pill"
+                          className="wm-nav-morph-pill"
+                          aria-hidden="true"
+                          transition={{ type: 'spring', stiffness: 440, damping: 34, mass: 0.65 }}
+                        />
+                      )}
+                      <span className="wm-nav-link-label">{item.label}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="wm-nav-right">
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wm-btn wm-btn-sm wm-btn-ghost"
+              >
+                <GitHubIcon />
+                <span>GitHub</span>
+              </a>
+              <button
+                type="button"
+                className="wm-btn wm-btn-sm wm-btn-primary"
+                onClick={() => go('#install')}
+              >
+                Install
+              </button>
+            </div>
+
             <button
               type="button"
-              className="wm-btn wm-btn-sm wm-btn-primary"
-              onClick={() => go('#install')}
+              className="wm-nav-mob-btn"
+              aria-expanded={open}
+              aria-controls="wm-nav-morph-panel"
+              aria-label={open ? 'Close navigation' : 'Open navigation'}
+              onClick={() => setOpen((p) => !p)}
             >
-              Install
+              <span className={`wm-mob-icon${open ? ' is-open' : ''}`} aria-hidden="true">
+                {open ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
+              </span>
             </button>
           </div>
 
-          <button
-            type="button"
-            className="wm-nav-mob-btn"
-            aria-expanded={open}
-            aria-label={open ? 'Close navigation' : 'Open navigation'}
-            onClick={() => setOpen((p) => !p)}
-          >
-            {open ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
-          </button>
+          {/* In-place morphing mobile expansion inside the same obsidian capsule */}
+          <AnimatePresence initial={false}>
+            {open && (
+              <m.div
+                id="wm-nav-morph-panel"
+                className="wm-nav-morph-panel"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className="wm-nav-morph-inner">
+                  {NAV_LINKS.map((item, idx) => (
+                    <m.a
+                      key={item.href}
+                      href={item.href}
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, delay: idx * 0.03, ease: [0.22, 1, 0.36, 1] }}
+                      className={activeId === item.href.slice(1) ? 'is-active' : undefined}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go(item.href);
+                      }}
+                    >
+                      {item.label}
+                    </m.a>
+                  ))}
+                  <div className="wm-nav-morph-actions">
+                    <a
+                      href={REPO_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="wm-btn wm-btn-sm wm-btn-ghost"
+                      onClick={() => setOpen(false)}
+                    >
+                      <GitHubIcon />
+                      <span>GitHub</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="wm-btn wm-btn-sm wm-btn-primary"
+                      onClick={() => go('#install')}
+                    >
+                      Install
+                    </button>
+                  </div>
+                </div>
+              </m.div>
+            )}
+          </AnimatePresence>
         </nav>
       </header>
-
-      {open && (
-        <div className="wm-mob-drawer" aria-label="Mobile navigation">
-          {NAV_LINKS.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              onClick={(e) => {
-                e.preventDefault();
-                go(item.href);
-              }}
-            >
-              {item.label}
-            </a>
-          ))}
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="wm-btn wm-btn-sm wm-btn-ghost"
-            onClick={() => setOpen(false)}
-          >
-            <GitHubIcon />
-            <span>GitHub</span>
-          </a>
-          <button
-            type="button"
-            className="wm-btn wm-btn-sm wm-btn-primary"
-            onClick={() => go('#install')}
-          >
-            Install
-          </button>
-        </div>
-      )}
     </>
   );
 }

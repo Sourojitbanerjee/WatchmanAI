@@ -139,7 +139,7 @@ export function App() {
       ) : (
         <div className="wm-site">
           <Navbar />
-          <main id="main-content">
+          <main id="main-content" className="wm-curtain-main">
             <Hero onOpenConsole={() => openConsole('overview')} />
             <TrustStrip />
             <AnimatedBenchmarkStrip />

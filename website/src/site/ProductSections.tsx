@@ -1,13 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState, type PointerEvent } from 'react';
 import {
   Activity,
-  Archive,
+  ArrowUpRight,
   Bot,
   Box,
   Check,
   Code2,
   Cpu,
-  FileCheck2,
   Gauge,
   GitBranch,
   Layers,
@@ -16,11 +15,10 @@ import {
   PlugZap,
   Server,
   Shield,
-  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
-import { ECOSYSTEM_TOOLS, INSTALL_COMMANDS } from './data';
+import { ECOSYSTEM_TOOLS, INSTALL_COMMANDS, REPO_URL } from './data';
 export { AnimatedBenchmarkStrip, ProductUnveil } from './ShowcaseStage';
 
 const TOOL_ICONS = [
@@ -253,6 +251,26 @@ export function BentoGrid() {
   const [installId, setInstallId] = useState<(typeof INSTALL_COMMANDS)[number]['id']>(defaultInstall.id);
   const { status, copy } = useCopyToClipboard();
   const activeInstall = INSTALL_COMMANDS.find((c) => c.id === installId) ?? defaultInstall;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef(0);
+
+  // Single-listener pointer glow updating CSS vars on each cell (zero re-renders)
+  const onPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const cells = grid.querySelectorAll<HTMLElement>('.wm-bento-card');
+      for (const cell of cells) {
+        const rect = cell.getBoundingClientRect();
+        cell.style.setProperty('--mx', `${(clientX - rect.left).toFixed(1)}px`);
+        cell.style.setProperty('--my', `${(clientY - rect.top).toFixed(1)}px`);
+      }
+    });
+  }, []);
 
   return (
     <section id="features" className="wm-grid-band" aria-labelledby="features-h">
@@ -262,75 +280,21 @@ export function BentoGrid() {
       </div>
       <div className="wm-wrap">
         <div className="wm-grid-head">
-          <span className="wm-kicker">Complete runtime</span>
-          <h2 id="features-h">Every layer built into one small binary.</h2>
-          <p>Zero sidecars to babysit, zero split enterprise license. Inspect every control in Go under Apache-2.0.</p>
+          <span className="wm-kicker">Architecture</span>
+          <h2 id="features-h">One small binary. Nothing extra to run.</h2>
+          <p>Every layer ships in Go 1.26 under Apache-2.0 with zero split license.</p>
         </div>
 
-        <div className="wm-hair-grid">
-          <article className="wm-cell span-8">
-            <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.7} /> Transports</span>
-            <h3>HTTP, WebSocket, SSE, MCP, A2A &amp; Scan API</h3>
-            <p>
-              Inspect every agent transport from one tool, including two-way MCP checks and a rate-limited POST /api/v1/scan endpoint for CI and eval pipelines.
-            </p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              {['HTTP /fetch', 'Forward proxy', 'CONNECT', 'TLS MITM (opt-in)', 'WebSocket', 'SSE', 'MCP stdio', 'MCP HTTP', 'MCP WS', 'A2A', 'Scan API'].map((p, i) => (
-                <span key={p} className={`wm-sp${i < 3 || i === 6 ? ' ring' : ' quiet'}`}>{p}</span>
-              ))}
-            </div>
-          </article>
-
-          <article className="wm-cell">
-            <span className="wm-cell-k"><Lock size={14} strokeWidth={1.7} /> Confinement</span>
-            <h3>OS-level sandboxing</h3>
-            <p>Confine files and sockets before execve across Linux, macOS, and Windows.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              {['Landlock', 'seccomp-BPF', 'CLONE_NEWNET', 'Seatbelt', 'JobObject'].map((x) => (
-                <span key={x} className="wm-acc">{x}</span>
-              ))}
-            </div>
-          </article>
-
-          <article className="wm-cell">
-            <span className="wm-cell-k"><Gauge size={14} strokeWidth={1.7} /> Budgets</span>
-            <h3>Spending &amp; loop caps</h3>
-            <p>Stop runaway tool loops before they drain API credits.</p>
-            <div className="wm-cell-foot">
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--tx-mu)', fontSize: 'var(--t-meta)' }}>
-                <span>Session budget</span>
-                <span className="wm-acc">68%</span>
-              </div>
-              <div className="wm-bar-track"><span className="wm-bar-fill" /></div>
-            </div>
-          </article>
-
-          <article className="wm-cell">
-            <span className="wm-cell-k"><Archive size={14} strokeWidth={1.7} /> Contracts</span>
-            <h3>Learn &amp; lock manifests</h3>
-            <p>Sign approved tool schemas and escalate tainted inputs automatically.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="wm-sp ring">watchman contract</span>
-              <span className="wm-sp quiet">mcp integrity</span>
-            </div>
-          </article>
-
-          <article className="wm-cell">
-            <span className="wm-cell-k"><FileCheck2 size={14} strokeWidth={1.7} /> Telemetry</span>
-            <h3>Native OTLP &amp; SIEM sinks</h3>
-            <p>Stream structured decisions to OpenTelemetry, Prometheus, Syslog, Splunk, or Elastic.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              {['OTLP/HTTP', 'Prometheus', 'Syslog', 'Splunk', 'Elastic'].map((s) => (
-                <span key={s} className="wm-acc">{s}</span>
-              ))}
-            </div>
-          </article>
-
-          <article className="wm-cell span-6">
-            <span className="wm-cell-k"><ShieldCheck size={14} strokeWidth={1.7} /> Install</span>
-            <h3>Start in under a minute</h3>
-            <p>Wrap Claude Code, install via Go 1.26+, download a signed binary, or run non-root Docker.</p>
-            <div className="wm-cell-foot">
+        <div
+          ref={gridRef}
+          className="wm-bento"
+          onPointerMove={onPointerMove}
+        >
+          {/* 1. Primary Install (span 7) */}
+          <article id="install" className="wm-bento-card span-7">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <div className="wm-bento-top">
+              <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.6} /> Install</span>
               <div className="wm-tabs-inline" role="tablist" aria-label="Install methods">
                 {INSTALL_COMMANDS.map((c) => (
                   <button
@@ -345,25 +309,85 @@ export function BentoGrid() {
                   </button>
                 ))}
               </div>
+            </div>
+            <h3>Start in under a minute</h3>
+            <p>Wrap Claude Code directly, install with Go, or pull a signed release binary.</p>
+            <div className="wm-cell-foot">
               <div className="wm-code-strip">
                 <code>{activeInstall.cmd}</code>
                 <button type="button" onClick={() => void copy(activeInstall.cmd)}>
-                  {status === 'copied' ? <Check size={11} strokeWidth={2} /> : 'Copy'}
+                  {status === 'copied' ? <Check size={12} strokeWidth={2} /> : 'Copy'}
                 </button>
               </div>
             </div>
           </article>
 
-          <article className="wm-cell span-6">
-            <span className="wm-cell-k"><Terminal size={14} strokeWidth={1.7} /> Supply chain</span>
-            <h3>Small footprint, zero paywall</h3>
-            <p>Auditable Go codebase with signed cross-platform archives, CycloneDX 1.6 SBOMs, Helm chart, and browser WASM verifier.</p>
-            <div className="wm-cell-foot" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="wm-sp solid">Apache-2.0</span>
-              <span className="wm-acc">Go 1.26</span>
-              <span className="wm-acc">5 direct deps</span>
-              <span className="wm-acc">WASM verifier</span>
+          {/* 2. Latency Hero Stat (span 5) */}
+          <article className="wm-bento-card span-5 wm-bento-stat-card">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <span className="wm-cell-k"><Activity size={14} strokeWidth={1.6} /> Scanner speed</span>
+            <div className="wm-bento-num">14 µs</div>
+            <p className="wm-cell-foot">
+              Median check time. 37 / 37 offline attacks blocked with 0 / 13 false positives.
+            </p>
+          </article>
+
+          {/* 3. Transports (span 4) */}
+          <article className="wm-bento-card span-4">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <span className="wm-cell-k"><PlugZap size={14} strokeWidth={1.6} /> Transports</span>
+            <h3>Every agent path</h3>
+            <p>HTTP, WebSocket, SSE, two-way MCP, and A2A in one local proxy.</p>
+            <span className="wm-bento-meta wm-cell-foot">POST /api/v1/scan</span>
+          </article>
+
+          {/* 4. Sandboxing (span 4) */}
+          <article className="wm-bento-card span-4">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <span className="wm-cell-k"><Lock size={14} strokeWidth={1.6} /> Isolation</span>
+            <h3>OS sandboxing</h3>
+            <p>Confine files and sockets before execve across Linux, macOS, and Windows.</p>
+            <span className="wm-bento-meta wm-cell-foot">Landlock · seccomp · Seatbelt · JobObject</span>
+          </article>
+
+          {/* 5. Budgets (span 4) */}
+          <article className="wm-bento-card span-4">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <span className="wm-cell-k"><Gauge size={14} strokeWidth={1.6} /> Controls</span>
+            <h3>Spending caps</h3>
+            <p>Pause runaway tool loops before they drain API credits.</p>
+            <div className="wm-cell-foot">
+              <div className="wm-bento-meter-row">
+                <span className="wm-bento-meta">Session cap</span>
+                <span className="wm-bento-meta" style={{ color: '#f5f5f5' }}>68%</span>
+              </div>
+              <div className="wm-bar-track"><span className="wm-bar-fill" /></div>
             </div>
+          </article>
+
+          {/* 6. Minimal Footer Spec Strip (span 12) */}
+          <article className="wm-bento-card span-12 wm-bento-strip">
+            <span className="wm-edge-glow" aria-hidden="true" />
+            <div className="wm-bento-facts">
+              <span>Apache-2.0</span>
+              <span aria-hidden="true">·</span>
+              <span>Go 1.26</span>
+              <span aria-hidden="true">·</span>
+              <span>5 direct deps</span>
+              <span aria-hidden="true">·</span>
+              <span>WASM verifier</span>
+              <span aria-hidden="true">·</span>
+              <span>OTLP / SIEM ready</span>
+            </div>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="wm-bento-link"
+            >
+              <span>Inspect source</span>
+              <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
+            </a>
           </article>
         </div>
       </div>
